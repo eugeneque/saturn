@@ -9,6 +9,7 @@
 | [`saturnios`](saturnios) | Приложение для iOS / iPadOS |
 | [`saturnandroid`](saturnandroid) | Приложение для Android |
 | [`saturnwin`](saturnwin) | Приложение для Windows |
+| [`saturnweb`](saturnweb) | Веб-версия: всё из macOS, кроме Saturn в вырезе камеры (адрес `/app/`) |
 | [`saturnsite`](saturnsite) | Публичный сайт: лендинг, запись на тестирование, скачивание |
 | [`saturnadmin`](saturnadmin) | Сервер аккаунтов и админ-панель: заявки на тест, пользователи, подписки |
 
@@ -23,6 +24,7 @@
 | | |
 |---|---|
 | API и админка | `https://139-100-236-186.sslip.io` (админка — `/admin`) |
+| Веб-версия | `https://139-100-236-186.sslip.io/app/` |
 | Ключ подписи токенов (Ed25519, вшивается в приложения) | `rXrqOo75JXc3987MH/5VAz72dbhSAxvlfJGfbNkWdg8=` |
 
 Push в `main` с изменениями в `saturnadmin/` сам выкладывается на сервер (GitHub Actions), подробности — в

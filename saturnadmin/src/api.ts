@@ -17,7 +17,7 @@ const platform = (v: unknown) => {
     return PLATFORMS.has(p) ? p : '';
 };
 
-function appUser(c: Ctx): { user: User; token: string } {
+export function appUser(c: Ctx): { user: User; token: string } {
     const token = bearer(c.req.headers.authorization);
     const s = findSession(token, 'app');
     const user = s && getUser(s.subject);
@@ -40,6 +40,13 @@ function requireAccess(user: User | undefined) {
     if (status === 'waiting') throw new HttpError(403, 'Заявка ещё на проверке — напишем на почту, как только откроем доступ', 'beta_waiting');
     if (status === 'rejected') throw new HttpError(403, 'Пока не можем открыть доступ: мест в бете мало. Напишем, когда они появятся', 'beta_rejected');
     throw new HttpError(403, 'Для этой почты доступа пока нет. Оставьте заявку на сайте Saturn — мы её рассмотрим', 'beta_none');
+}
+
+/** Пользователь с открытым доступом — для данных рабочего пространства (веб-версия). */
+export function member(c: Ctx) {
+    const { user } = appUser(c);
+    if (betaStatus(user) !== 'approved') throw new HttpError(403, 'Доступ к Saturn закрыт', 'beta_' + betaStatus(user));
+    return user;
 }
 
 function me(user: User) {

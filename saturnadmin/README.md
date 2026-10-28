@@ -69,6 +69,13 @@ ssh deploy@139.100.236.186 'cd /opt/saturn/app/deploy && docker compose logs -f 
 
 Персональные данные пользователей из РФ по 152-ФЗ должны храниться в России.
 
+## Веб-версия
+
+`saturnweb` хранит данные здесь: `/v1/w/*` (страницы, пространства, виджеты, настройки, события, файлы, почта по IMAP,
+прокси CalDAV, модели, новости) и `/v1/mcp` — Saturn MCP по HTTP. Нужен одобренный доступ в бету.
+Пароли и ключи — в `w_secrets`, зашифрованы ключом `DATA_DIR/vault-key` (**бэкапить вместе с базой**).
+Файлы — `DATA_DIR/files`, кэш писем — `DATA_DIR/mail`. Для разработки `WEB_DIR=../saturnweb` — сервер сам отдаёт `/app/`.
+
 ## API для приложений
 
 Все платформы (macOS, iOS, Android, Windows) ходят в одно API. Авторизация — `Authorization: Bearer <token>`.

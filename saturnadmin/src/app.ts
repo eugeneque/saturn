@@ -1,10 +1,17 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
+import { extname, join, normalize } from 'node:path';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { admin, sendHtml } from './admin/routes.ts';
 import { html, page } from './admin/html.ts';
 import { api } from './api.ts';
+import { config } from './config.ts';
+import { download, upload } from './files.ts';
 import { link, LINK_HEADERS } from './link.ts';
-import { clientIp, HttpError, json, readBody, redirect, type Ctx } from './http.ts';
+import { clientIp, HttpError, json, readBody, redirect, Router, type Ctx } from './http.ts';
+import './mailbox.ts';
+import { mcp } from './mcp.ts';
+import './services.ts';
+import { ws } from './workspace.ts';
 
 const ASSETS: Record<string, [string, string]> = {
     'admin.css': ['text/css; charset=utf-8', readFileSync(new URL('../public/admin.css', import.meta.url), 'utf8')],
@@ -18,15 +25,46 @@ const ADMIN_HEADERS = {
     'x-frame-options': 'DENY',
 };
 
+/** Файлы веб-версии: загрузка с токеном, выдача — по длинной случайной ссылке. */
+const files = new Router().on('POST', '/v1/w/files', upload).on('GET', '/v1/f/:id', download);
+
+function routerFor(path: string) {
+    if (path === '/v1/w/files' || path.startsWith('/v1/f/')) return files;
+    if (path.startsWith('/v1/w/')) return ws;
+    if (path === '/v1/mcp') return mcp;
+    if (path.startsWith('/v1/')) return api;
+    return path.startsWith('/auth/') ? link : admin;
+}
+
+const TYPES: Record<string, string> = {
+    '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+    '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.json': 'application/json',
+};
+
+/** Веб-версия при разработке (WEB_DIR=../saturnweb): /app → index.html и файлы рядом. */
+function serveWeb(path: string, res: ServerResponse) {
+    if (path === '/app') return redirect(res, '/app/');
+    const rel = normalize(decodeURIComponent(path.slice('/app/'.length)) || 'index.html').replace(/^(\.\.[/\\])+/, '');
+    const file = join(config.webDir, rel);
+    try {
+        if (!file.startsWith(config.webDir) || !statSync(file).isFile()) throw new Error();
+        res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-cache' });
+        res.end(readFileSync(file));
+    } catch {
+        res.writeHead(404).end();
+    }
+}
+
 async function handle(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url ?? '/', 'http://local');
     const path = url.pathname;
+    if (config.webDir && (path === '/app' || path.startsWith('/app/'))) return serveWeb(path, res);
     const isApi = path.startsWith('/v1/');
     const isLink = path.startsWith('/auth/');
 
     if (isApi) {
         res.setHeader('access-control-allow-origin', '*');
-        res.setHeader('access-control-allow-headers', 'authorization, content-type, x-saturn-platform, x-saturn-version, x-saturn-os');
+        res.setHeader('access-control-allow-headers', 'authorization, content-type, x-saturn-platform, x-saturn-version, x-saturn-os, mcp-protocol-version, mcp-session-id');
         res.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
         if (req.method === 'OPTIONS') return void res.writeHead(204).end();
     } else if (path.startsWith('/admin')) {
@@ -49,9 +87,12 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
             throw new HttpError(403, 'Запрос с чужого сайта');
         }
 
-        const found = (isApi ? api : isLink ? link : admin).match(req.method ?? 'GET', path);
+        const found = routerFor(path).match(req.method ?? 'GET', path);
         if (!found) throw new HttpError(404, 'Не найдено');
-        const ctx: Ctx = { req, res, url, params: found.params, body: await readBody(req), ip: clientIp(req) };
+        // Файлы читают тело сами; данные веб-версии (страницы целиком) — до 8 МБ, остальное — 64 КБ.
+        const raw = path === '/v1/w/files' || path === '/v1/w/ai/transcribe';
+        const max = path.startsWith('/v1/w/') || path === '/v1/mcp' ? 8 * 1024 * 1024 : undefined;
+        const ctx: Ctx = { req, res, url, params: found.params, body: raw ? {} : await readBody(req, max), ip: clientIp(req) };
         await found.handler(ctx);
     } catch (err) {
         const known = err instanceof HttpError;

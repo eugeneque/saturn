@@ -48,16 +48,21 @@ export class Router {
 
 const MAX_BODY = 64 * 1024;
 
-export async function readBody(req: IncomingMessage): Promise<Body> {
-    if (req.method === 'GET' || req.method === 'HEAD') return {};
+/** Тело целиком. Файлы (`/v1/w/files`) читают его сами — им нужен Buffer и свой лимит. */
+export async function readRaw(req: IncomingMessage, max: number) {
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const chunk of req) {
         size += chunk.length;
-        if (size > MAX_BODY) throw new HttpError(413, 'Слишком большой запрос');
+        if (size > max) throw new HttpError(413, 'Слишком большой запрос');
         chunks.push(chunk);
     }
-    const raw = Buffer.concat(chunks).toString('utf8');
+    return Buffer.concat(chunks);
+}
+
+export async function readBody(req: IncomingMessage, max = MAX_BODY): Promise<Body> {
+    if (req.method === 'GET' || req.method === 'HEAD') return {};
+    const raw = (await readRaw(req, max)).toString('utf8');
     if (!raw) return {};
     const type = req.headers['content-type'] ?? '';
     if (type.includes('application/json')) {

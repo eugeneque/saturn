@@ -1,0 +1,69 @@
+// Точка входа: вход в бету → онбординг → оболочка приложения. Аналог RootView в UI/Gate.swift.
+import { useEffect, useState } from '../vendor/preact-htm.js';
+import { onUnauthorized, token, upload } from './api.js';
+import { access, account, refresh, signOut, useAccount } from './account.js';
+import { Gate } from './gate.js';
+import { Onboarding } from './onboarding.js';
+import { Shell } from './shell.js';
+import { db, flushPages, reload, seed, setting } from './store.js';
+import { accentFor, html, Moment, render, SaturnMascot, toast } from './ui.js';
+import { loadTabs } from './workspace.js';
+
+// Редактор во фрейме грузит файлы через приложение — у него тот же токен.
+window.saturnApp = { upload, token: () => token.get() };
+
+onUnauthorized(() => { signOut(); });
+
+function applyTheme() {
+  const t = db.settings['appearance.theme'];
+  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+  else delete document.documentElement.dataset.theme;
+  document.documentElement.style.setProperty('--accent', accentFor(db.settings['saturn.planet'] || 'sky'));
+}
+
+function App() {
+  const a = useAccount();
+  const state = access();
+  const [phase, setPhase] = useState('loading'); // loading | onboarding | ready | error
+  const [error, setError] = useState('');
+
+  useEffect(() => { if (token.get()) refresh(); }, []);
+
+  useEffect(() => {
+    if (state !== 'granted') { setPhase('loading'); return; }
+    let alive = true;
+    (async () => {
+      try {
+        await reload();
+        loadTabs(a.me.user.id);
+        applyTheme();
+        if (!a.me.user.onboarded) { if (alive) setPhase('onboarding'); return; }
+        // Аккаунт заполнен (например, в macOS), а в вебе данных ещё нет — создаём стартовые.
+        if (!setting('web.seeded') && !db.spaces.length) await seed([]);
+        if (alive) setPhase('ready');
+      } catch (e) {
+        if (alive) { setError(e.message); setPhase('error'); }
+      }
+    })();
+    return () => { alive = false; };
+  }, [state, a.me?.user?.id]);
+
+  // Раз в день — свежий статус беты и подписки, как в macOS.
+  useEffect(() => { const t = setInterval(refresh, 6 * 3600_000); return () => clearInterval(t); }, []);
+  useEffect(() => {
+    const save = () => { if (document.visibilityState === 'hidden') flushPages(); };
+    document.addEventListener('visibilitychange', save);
+    return () => document.removeEventListener('visibilitychange', save);
+  }, []);
+
+  if (state !== 'granted') return html`<${Gate} />`;
+  if (phase === 'onboarding') return html`<${Onboarding} onDone=${() => { applyTheme(); setPhase('ready'); }} />`;
+  if (phase === 'error') return html`<${Moment} style="height:100%"><div style="height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center">
+    <${SaturnMascot} size=${64} /><div class="serif" style="font-size:30px">Нет связи с <em>Saturn</em></div>
+    <div style="color:rgba(255,255,255,.6)">${error}</div><button class="gate-btn" style="width:200px" onClick=${() => location.reload()}>Повторить</button></div><//>`;
+  if (phase === 'loading') return html`<${Moment} style="height:100%"><div style="height:100%;display:flex;align-items:center;justify-content:center"><${SaturnMascot} size=${64} /></div><//>`;
+  return html`<${Shell} onTheme=${applyTheme} />`;
+}
+
+render(html`<${App} />`, document.getElementById('app'));
+window.addEventListener('unhandledrejection', (e) => { if (e.reason?.message) toast(e.reason.message, true); });

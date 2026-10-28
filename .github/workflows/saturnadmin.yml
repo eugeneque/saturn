@@ -1,4 +1,4 @@
-# Сервер аккаунтов и лендинг: тесты на каждый push/PR, выкладка на сервер — после push в main.
+# Сервер аккаунтов, лендинг и веб-версия: тесты на каждый push/PR, выкладка на сервер — после push в main.
 # Секреты репозитория: DEPLOY_HOST, DEPLOY_SSH_KEY (приватный ключ пользователя deploy), DEPLOY_KNOWN_HOSTS.
 # Сервер готовится один раз скриптом saturnadmin/deploy/setup-server.sh.
 name: saturnadmin
@@ -6,9 +6,9 @@ name: saturnadmin
 on:
   push:
     branches: [main]
-    paths: ['saturnadmin/**', 'saturnsite/**', '.github/workflows/saturnadmin.yml']
+    paths: ['saturnadmin/**', 'saturnsite/**', 'saturnweb/**', '.github/workflows/saturnadmin.yml']
   pull_request:
-    paths: ['saturnadmin/**', 'saturnsite/**', '.github/workflows/saturnadmin.yml']
+    paths: ['saturnadmin/**', 'saturnsite/**', 'saturnweb/**', '.github/workflows/saturnadmin.yml']
   workflow_dispatch:
 
 defaults:
@@ -46,11 +46,12 @@ jobs:
         run: |
           rsync -az --delete --exclude node_modules --exclude 'data*' --exclude .env ./ deploy@${{ secrets.DEPLOY_HOST }}:/opt/saturn/app/
           rsync -az --delete --exclude README.md ../saturnsite/ deploy@${{ secrets.DEPLOY_HOST }}:/opt/saturn/site/
+          rsync -az --delete --exclude README.md ../saturnweb/ deploy@${{ secrets.DEPLOY_HOST }}:/opt/saturn/web/
       - name: Пересборка и перезапуск
         run: |
           ssh deploy@${{ secrets.DEPLOY_HOST }} '
             set -e
-            mkdir -p /opt/saturn/downloads
+            mkdir -p /opt/saturn/downloads /opt/saturn/web
             cd /opt/saturn/app/deploy
             docker compose up -d --build --remove-orphans
             # Caddyfile примонтирован файлом, а rsync кладёт новый файл вместо старого: без перезапуска Caddy его не увидит.

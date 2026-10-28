@@ -25,7 +25,8 @@
       "port": 8787,
       "env": {
         "ADMIN_EMAILS": "dev@saturn.test",
-        "DATA_DIR": "data-dev"
+        "DATA_DIR": "data-dev",
+        "WEB_DIR": "../saturnweb"
       }
     },
     {

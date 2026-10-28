@@ -22,6 +22,8 @@ export const config = {
     /** Срок Pro, который предлагается по умолчанию при одобрении заявки. */
     betaDays: Number(env.BETA_DEFAULT_DAYS ?? 90),
     timeZone: env.DISPLAY_TZ ?? 'Europe/Moscow',
+    /** Папка saturnweb для разработки: сервер сам отдаёт /app/. На боевом сервере веб-версию отдаёт Caddy. */
+    webDir: env.WEB_DIR ? resolve(env.WEB_DIR) : '',
 };
 
 /** Установщик macOS — ссылка уходит в письме об одобрении. На сервере его раздаёт Caddy из /opt/saturn/downloads. */
