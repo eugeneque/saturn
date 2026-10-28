@@ -222,6 +222,7 @@ a { color: var(--accent); }
 .widget .w-head { display: flex; align-items: center; gap: 7px; font: 600 11px var(--sans); letter-spacing: .04em; text-transform: uppercase; color: rgba(242,241,236,.55); margin-bottom: 8px; }
 .widget .w-head .svg-i { color: var(--a); font-size: 13px; }
 .widget .w-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.widget .w-body.row { flex-direction: row; }
 .widget .big { font-family: var(--serif); font-size: 34px; line-height: 1; letter-spacing: -.02em; }
 .widget .dim { color: rgba(242,241,236,.55); }
 .widget .faint { color: rgba(242,241,236,.35); }

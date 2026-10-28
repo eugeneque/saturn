@@ -138,6 +138,8 @@ export function modal(content, opts = {}) {
   const Wrapper = () => html`<div class="modal-back" onMouseDown=${(e) => { if (e.target === e.currentTarget && !opts.sticky) close(); }}>
     <div class=${'modal ' + (opts.size || '')}>${content(close)}</div></div>`;
   render(html`<${Wrapper} />`, el);
+  // autofocus срабатывает только при загрузке страницы — в окнах фокус ставим сами.
+  requestAnimationFrame(() => el.querySelector('[autofocus]')?.focus());
   return close;
 }
 
