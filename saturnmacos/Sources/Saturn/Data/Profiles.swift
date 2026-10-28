@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Security
 
@@ -10,12 +11,20 @@ struct Profile: Codable, Identifiable, Hashable {
     var color: String
     var plan: Plan
     var created: Date
+    /// Ник в аккаунте Saturn (без @). Поля ниже — опциональные, чтобы читались profiles.json старых версий.
+    var nickname: String?
+    /// Файл аватара в папке профиля (имя меняется при каждой замене — так кэш картинок не путается).
+    var avatar: String?
+    /// Первый вход пройден: профиль заполнен, пространства созданы.
+    var onboarded: Bool?
 
     enum Plan: String, Codable {
         case free, pro
         /// Из старых версий (ключ после оплаты). Читается как бесплатный, при входе в аккаунт заменяется.
         case pending
     }
+
+    var avatarURL: URL? { avatar.map { AppPaths.profileDirectory(id).appendingPathComponent($0) } }
 
     var initials: String {
         let parts = name.split(separator: " ").prefix(2)
@@ -92,6 +101,30 @@ final class ProfileStore: ObservableObject {
         change(&current)
         if let i = profiles.firstIndex(where: { $0.id == current.id }) { profiles[i] = current }
         save()
+    }
+
+    /// Новый аватар текущего профиля: квадрат по центру, 512 px, PNG в папке профиля; nil — вернуть инициалы.
+    func setAvatar(_ image: NSImage?) {
+        let dir = AppPaths.profileDirectory(current.id)
+        if let old = current.avatarURL { try? FileManager.default.removeItem(at: old) }
+        var name: String?
+        if let image, let png = Self.squarePNG(image, side: 512) {
+            let file = "avatar-\(Int(Date().timeIntervalSince1970)).png"
+            if (try? png.write(to: dir.appendingPathComponent(file), options: .atomic)) != nil { name = file }
+        }
+        update { $0.avatar = name }
+    }
+
+    private static func squarePNG(_ image: NSImage, side: CGFloat) -> Data? {
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let w = CGFloat(cg.width), h = CGFloat(cg.height), s = min(w, h)
+        guard let crop = cg.cropping(to: CGRect(x: (w - s) / 2, y: (h - s) / 2, width: s, height: s)),
+              let ctx = CGContext(data: nil, width: Int(side), height: Int(side), bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.draw(crop, in: CGRect(x: 0, y: 0, width: side, height: side))
+        guard let out = ctx.makeImage() else { return nil }
+        return NSBitmapImageRep(cgImage: out).representation(using: .png, properties: [:])
     }
 
     /// Удаляет профиль вместе с его данными; текущий профиль удалить нельзя.

@@ -1,7 +1,7 @@
 import { bearer, createSession, deleteSession, findSession, requestCode, verifyCode } from './auth.ts';
 import { email, HttpError, json, limit, Router, str, type Ctx } from './http.ts';
 import { issueLicense, publicKeyRaw } from './license.ts';
-import { applyBeta, betaRequest, ensureUser, getUser, planStatus, touchUser, userByEmail, type User } from './store.ts';
+import { applyBeta, betaRequest, ensureUser, getUser, planStatus, setProfile, touchUser, userByEmail, type User } from './store.ts';
 
 /**
  * API для приложений (macOS, iOS, Android, Windows) и сайта. Авторизация — `Authorization: Bearer <token>`,
@@ -24,11 +24,24 @@ function appUser(c: Ctx): { user: User; token: string } {
     return { user, token: token! };
 }
 
+/**
+ * Saturn в закрытой бете: войти в приложение можно, только если заявку одобрили в админке.
+ * Код на почту остальным не уходит; по `code` приложение решает, что предложить (подождать или оставить заявку).
+ */
+function requireAccess(user: User | undefined) {
+    if (user?.blocked) throw new HttpError(403, 'Аккаунт заблокирован', 'blocked');
+    const status = user && betaRequest(user.id)?.status;
+    if (status === 'approved') return user!;
+    if (status === 'waiting') throw new HttpError(403, 'Заявка ещё на проверке — напишем на почту, как только откроем доступ', 'beta_waiting');
+    if (status === 'rejected') throw new HttpError(403, 'Пока не можем открыть доступ: мест в бете мало. Напишем, когда они появятся', 'beta_rejected');
+    throw new HttpError(403, 'Для этой почты доступа пока нет. Оставьте заявку на сайте Saturn — мы её рассмотрим', 'beta_none');
+}
+
 function me(user: User) {
     const beta = betaRequest(user.id)?.status ?? 'none';
     const plan = planStatus(user.id);
     return {
-        user: { id: user.id, email: user.email, name: user.name },
+        user: { id: user.id, email: user.email, name: user.name, nickname: user.nickname, onboarded: user.onboarded_at !== null },
         beta,
         plan: plan ?? { plan: 'free', until: null },
         license: issueLicense({ sub: user.id, email: user.email, plan: plan?.plan ?? 'free', until: plan?.until ?? null, beta }),
@@ -37,22 +50,22 @@ function me(user: User) {
 
 api.on('GET', '/v1/license/public-key', (c) => json(c.res, 200, { alg: 'Ed25519', key: publicKeyRaw }));
 
-/** Шаг 1 входа: код на почту. Ответ одинаковый для новых и известных адресов. */
+/** Шаг 1 входа: код на почту — только тем, кого пустили в бету. */
 api.on('POST', '/v1/auth/request', async (c) => {
     const e = email(c.body.email);
     limit(`code:ip:${c.ip}`, 10, 10 * 60_000);
-    if (userByEmail(e)?.blocked) throw new HttpError(403, 'Аккаунт заблокирован');
+    requireAccess(userByEmail(e));
     await requestCode(e, 'app');
     json(c.res, 200, { ok: true });
 });
 
-/** Шаг 2: код → токен сессии. Аккаунт создаётся здесь же, при первом входе. */
+/** Шаг 2: код → токен сессии. Аккаунт к этому моменту уже есть — его создала заявка. */
 api.on('POST', '/v1/auth/verify', (c) => {
     const e = email(c.body.email);
     limit(`verify:ip:${c.ip}`, 30, 10 * 60_000);
     verifyCode(e, 'app', str(c.body.code, 10));
-    const user = ensureUser(e, str(c.body.name, 100));
-    if (user.blocked) throw new HttpError(403, 'Аккаунт заблокирован');
+    // Доступ могли закрыть, пока человек ждал письмо.
+    const user = requireAccess(userByEmail(e));
     const p = platform(c.body.platform);
     touchUser(user.id, { platform: p, appVersion: str(c.body.appVersion, 40), osVersion: str(c.body.osVersion, 60) }, true);
     const token = createSession('app', user.id, str(c.body.device, 100), p);
@@ -64,7 +77,10 @@ api.on('POST', '/v1/auth/logout', (c) => {
     json(c.res, 200, { ok: true });
 });
 
-/** Приложение зовёт раз в день и при старте: статус беты, план и свежий подписанный токен. */
+/**
+ * Приложение зовёт раз в день и при старте: статус беты, план и свежий подписанный токен.
+ * Сеанс живёт, даже если доступ закрыли: приложение само закрывается по `beta` и откроется, если пустят снова.
+ */
 api.on('GET', '/v1/me', (c) => {
     const { user } = appUser(c);
     const h = c.req.headers;
@@ -72,9 +88,19 @@ api.on('GET', '/v1/me', (c) => {
     json(c.res, 200, me(user));
 });
 
+/** Первый вход: имя и никнейм из онбординга приложения. Аватар и пространства остаются на устройстве. */
+api.on('POST', '/v1/me/profile', (c) => {
+    const { user } = appUser(c);
+    requireAccess(user);
+    json(c.res, 200, me(setProfile(user.id, { name: str(c.body.name, 100), nickname: str(c.body.nickname, 40) })));
+});
+
+const yes = (v: unknown) => v === true || v === 'on' || v === '1' || v === 'true';
+
 /**
  * Запись на тест. С токеном — из приложения (почта уже подтверждена).
- * Без токена — форма на сайте: { email, name, comment, platform }; почта подтвердится при первом входе.
+ * Без токена — анкета на сайте: { email, name, occupation?, comment?, contact?, platform?, consent }; почта подтвердится при первом входе.
+ * Поле website — ловушка для ботов: люди его не видят и не заполняют.
  */
 api.on('POST', '/v1/beta/apply', (c) => {
     const fields = { platform: platform(c.body.platform), comment: str(c.body.comment, 1000) };
@@ -84,8 +110,15 @@ api.on('POST', '/v1/beta/apply', (c) => {
         return json(c.res, 200, { status: r.status });
     }
     limit(`apply:ip:${c.ip}`, 5, 60 * 60_000);
-    const user = ensureUser(email(c.body.email), str(c.body.name, 100));
-    if (!user.blocked) applyBeta(user.id, { ...fields, source: 'site' });
+    const e = email(c.body.email);
+    const name = str(c.body.name, 100);
+    if (!name) throw new HttpError(400, 'Как к вам обращаться?');
+    if (!yes(c.body.consent)) throw new HttpError(400, 'Нужно согласие на обработку персональных данных');
+    if (str(c.body.website, 200)) return json(c.res, 200, { ok: true });
+    const user = ensureUser(e, name);
+    if (!user.blocked) {
+        applyBeta(user.id, { ...fields, occupation: str(c.body.occupation, 200), contact: str(c.body.contact, 100), consent: true, source: 'site' });
+    }
     // Сайту не сообщаем статус чужой почты.
     json(c.res, 200, { ok: true });
 });

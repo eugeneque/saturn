@@ -390,17 +390,23 @@ struct TreeRow<Label: View, Trailing: View>: View {
     }
 }
 
-/// Аватар профиля: инициалы на цвете профиля, у Pro — градиентное кольцо.
+/// Аватар профиля: фото или инициалы на цвете профиля, у Pro — градиентное кольцо.
+/// `image` подменяет сохранённое фото — для превью в онбординге и настройках.
 struct ProfileAvatar: View {
     let profile: Profile
     var size: CGFloat = 28
+    var image: NSImage?
 
     var body: some View {
         let paint = Paint(rawValue: profile.color) ?? .sky
         let c = Theme.accent(paint)
         ZStack {
-            Circle().fill(LinearGradient(colors: [c, c.opacity(0.7)], startPoint: .topLeading, endPoint: .bottomTrailing))
-            Text(profile.initials).font(.system(size: size * 0.38, weight: .semibold)).foregroundStyle(.white)
+            if let photo = image ?? AvatarCache.image(profile.avatarURL) {
+                Image(nsImage: photo).resizable().scaledToFill().clipShape(Circle())
+            } else {
+                Circle().fill(LinearGradient(colors: [c, c.opacity(0.7)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                Text(profile.initials).font(.system(size: size * 0.38, weight: .semibold)).foregroundStyle(.white)
+            }
         }
         .frame(width: size, height: size)
         .padding(profile.plan == .pro ? 2 : 0)
@@ -409,6 +415,20 @@ struct ProfileAvatar: View {
                 Circle().strokeBorder(AngularGradient(colors: [.pink, .orange, .yellow, .pink], center: .center), lineWidth: 1.6)
             }
         }
+    }
+}
+
+/// Аватары читаются с диска один раз: имя файла меняется при замене, так что кэш по пути не устаревает.
+@MainActor
+enum AvatarCache {
+    private static var images: [URL: NSImage] = [:]
+
+    static func image(_ url: URL?) -> NSImage? {
+        guard let url else { return nil }
+        if let cached = images[url] { return cached }
+        let img = NSImage(contentsOf: url)
+        images[url] = img
+        return img
     }
 }
 

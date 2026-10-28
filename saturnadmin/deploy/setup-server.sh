@@ -25,7 +25,7 @@ grep -qxF "$DEPLOY_KEY" /home/deploy/.ssh/authorized_keys 2>/dev/null || echo "$
 chown deploy:deploy /home/deploy/.ssh/authorized_keys
 chmod 600 /home/deploy/.ssh/authorized_keys
 
-install -d -o deploy -g deploy /opt/saturn /opt/saturn/app
+install -d -o deploy -g deploy /opt/saturn /opt/saturn/app /opt/saturn/site /opt/saturn/downloads
 install -d /opt/saturn/caddy/data /opt/saturn/caddy/config
 install -d -m 700 -o 1000 -g 1000 /opt/saturn/data   # в контейнере — пользователь node (uid 1000)
 

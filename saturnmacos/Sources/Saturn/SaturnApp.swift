@@ -137,6 +137,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
         }
 
         if CommandLine.arguments.contains("--show") { showMain() }
+        // Закрытая бета: без одобренного аккаунта сразу открываем окно со входом (аккаунт подключается в очереди выше).
+        DispatchQueue.main.async { [weak self] in
+            guard let self, CommandLine.arguments.count == 1, self.account.access != .granted else { return }
+            self.showMain()
+        }
         // Saturn ставится без модели: при первом запуске ведём в Настройки → «Автоматизация и ИИ», где её загружают.
         if !UserDefaults.standard.bool(forKey: ModelStore.onboardedKey), CommandLine.arguments.count == 1 {
             UserDefaults.standard.set(true, forKey: ModelStore.onboardedKey)
@@ -193,7 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
 
     func showMain(_ route: Route? = nil) {
         if mainWindow == nil {
-            let view = AppShell()
+            let view = RootView()
                 .environmentObject(profiles)
                 .environmentObject(workspace)
                 .environmentObject(mail)
@@ -229,6 +234,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
 
     /// Новая страница в первом пространстве — из меню-бара и чёлки.
     func newPage() {
+        guard account.access == .granted else { return showMain() }
         let lib = profiles.library
         let space = lib.spaces.first?.id ?? lib.createSpace(name: "Личное", icon: "🪐")
         showMain(.page(lib.createPage(space: space, folder: nil)))

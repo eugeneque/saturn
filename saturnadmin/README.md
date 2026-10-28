@@ -3,7 +3,8 @@
 Сервер аккаунтов Saturn и админ-панель. Один процесс на Node 24 без сборки (TypeScript запускается напрямую),
 база — встроенный в Node SQLite, из зависимостей только `nodemailer`.
 
-- **Запись на тест**: из приложения (после входа по коду) или с сайта (только почта).
+- **Закрытая бета**: анкета на лендинге (`saturnsite`) → заявка в админке → «Пустить» (письмо со ссылкой на установщик) →
+  вход в приложение по коду. Код на почту уходит **только одобренным**; остальным API отвечает 403 с `code`.
 - **Админка** `/admin`: заявки (пустить / отклонить, сразу с Pro на выбранный срок), пользователи с поиском,
   карточка (подписка, история периодов, устройства, блокировка, заметки), журнал действий.
 - **Подписки**: выдать на N дней, до даты или бессрочно; повторная выдача продлевает с конца текущего срока; любой период можно отозвать.
@@ -48,7 +49,13 @@ ADMIN_EMAILS=you@example.com npm run dev
 | `/opt/saturn/data` | `DATA_DIR`: база и ключ подписи — **бэкапить** |
 | `/opt/saturn/app` | код из репозитория, перезаписывается каждым деплоем |
 
-Перед приложением — Caddy с HTTPS (`deploy/Caddyfile`, сертификат Let's Encrypt для `DOMAIN`).
+Перед приложением — Caddy с HTTPS (`deploy/Caddyfile`, сертификат Let's Encrypt для `DOMAIN`). Он же отдаёт лендинг
+(`/opt/saturn/site`, копия `saturnsite/` при каждом деплое) и установщики `/download/*` из `/opt/saturn/downloads` —
+ссылка `DOWNLOAD_URL` (по умолчанию `PUBLIC_URL/download/Saturn.dmg`) уходит в письме об одобрении:
+
+```bash
+scp saturnmacos/build/Saturn.dmg deploy@139.100.236.186:/opt/saturn/downloads/Saturn.dmg
+```
 Сменить домен: A-запись на сервер, поменять `DOMAIN` и `PUBLIC_URL` в `.env`, `docker compose up -d`.
 
 Логи и коды входа (пока не задан `SMTP_URL`):
@@ -69,14 +76,16 @@ ssh deploy@139.100.236.186 'cd /opt/saturn/app/deploy && docker compose logs -f 
 
 | Метод | Что делает |
 |---|---|
-| `POST /v1/auth/request` `{email}` | Отправить 6-значный код на почту (не чаще раза в минуту) |
-| `POST /v1/auth/verify` `{email, code, device?, platform?, appVersion?, osVersion?}` | Код → `{token, user, beta, plan, license}`. Аккаунт создаётся при первом входе |
-| `GET /v1/me` | `{user, beta, plan, license}` — звать при старте и раз в день. Заголовки `X-Saturn-Platform`, `X-Saturn-Version`, `X-Saturn-OS` по желанию |
-| `POST /v1/beta/apply` `{platform?, comment?}` | Записаться на тест → `{status}`. Без токена (сайт): `{email, name?, comment?, platform?}` → `{ok}` |
+| `POST /v1/auth/request` `{email}` | Отправить 6-значный код на почту (не чаще раза в минуту). Только если заявку одобрили, иначе 403: `code` = `beta_waiting`, `beta_rejected`, `beta_none` или `blocked` |
+| `POST /v1/auth/verify` `{email, code, device?, platform?, appVersion?, osVersion?}` | Код → `{token, user, beta, plan, license}` |
+| `GET /v1/me` | `{user, beta, plan, license}` — звать при старте и раз в день. Если доступ закрыли, сеанс жив, но `beta` ≠ `approved` — приложение показывает экран входа. Заголовки `X-Saturn-Platform`, `X-Saturn-Version`, `X-Saturn-OS` по желанию |
+| `POST /v1/me/profile` `{name?, nickname}` | Онбординг: имя и ник (3–24 символа `a-z0-9_.`, уникален; 409 `nickname_taken`) → как `/v1/me` |
+| `POST /v1/beta/apply` `{platform?, comment?}` | Записаться на тест → `{status}`. Без токена (лендинг): `{email, name, occupation?, comment?, contact?, platform?, consent: true, website: ""}` → `{ok}`; `website` — ловушка для ботов |
 | `POST /v1/auth/logout` | Завершить сеанс |
 | `GET /v1/license/public-key` | `{alg: "Ed25519", key}` — 32 байта в base64, вшиваются в приложение |
 
 `platform` — `macos`, `ios`, `android`, `windows` или `web`. `beta` — `none`, `waiting`, `approved`, `rejected`.
+`user` — `{id, email, name, nickname, onboarded}`. Ошибки могут нести машинный `code` рядом с `error`.
 
 ### Токен подписки (`license`)
 

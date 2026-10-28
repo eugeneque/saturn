@@ -24,5 +24,8 @@ export const config = {
     timeZone: env.DISPLAY_TZ ?? 'Europe/Moscow',
 };
 
+/** Установщик macOS — ссылка уходит в письме об одобрении. На сервере его раздаёт Caddy из /opt/saturn/downloads. */
+export const downloadUrl = env.DOWNLOAD_URL ?? `${config.publicUrl}/download/Saturn.dmg`;
+
 export const secureCookies = config.publicUrl.startsWith('https://');
 export const isAdminEmail = (email: string) => config.adminEmails.includes(email);

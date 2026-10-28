@@ -55,7 +55,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         const status = known ? err.status : 500;
         const message = known ? err.message : 'Что-то сломалось на сервере';
         if (res.headersSent) return void res.end();
-        if (isApi) return json(res, status, { error: message });
+        if (isApi) return json(res, status, known && err.code ? { error: message, code: err.code } : { error: message });
         if (status === 401) return redirect(res, '/admin/login');
         sendHtml(res, status, page('Ошибка', html`<div class="card login"><h1>${status === 404 ? 'Не найдено' : 'Не получилось'}</h1><p>${message}</p><p><a href="/admin">На главную</a></p></div>`));
     }

@@ -149,11 +149,12 @@ admin.on('GET', '/admin/requests', (c) => {
 ${rows.length === 0
         ? html`<div class="empty">${status === 'waiting' ? 'Новых заявок нет.' : 'Пусто.'}</div>`
         : html`<div class="table-wrap"><table>
-  <thead><tr><th>Кто</th><th>Платформа</th><th>Комментарий</th><th>Откуда</th><th>Когда</th><th></th></tr></thead>
+  <thead><tr><th>Кто</th><th>Чем занимается</th><th>Зачем Saturn</th><th>Платформа</th><th>Откуда</th><th>Когда</th><th></th></tr></thead>
   <tbody>${rows.map((r) => html`<tr>
-    <td><a href="/admin/users/${r.user_id}">${r.email}</a>${r.name ? html`<div class="muted">${r.name}</div>` : ''}</td>
-    <td>${platformName(r.platform)}</td>
+    <td><a href="/admin/users/${r.user_id}">${r.email}</a>${r.name ? html`<div>${r.name}</div>` : ''}${r.contact ? html`<div class="muted">${r.contact}</div>` : ''}</td>
+    <td class="comment">${r.occupation || html`<span class="muted">—</span>`}</td>
     <td class="comment">${r.comment || html`<span class="muted">—</span>`}</td>
+    <td>${platformName(r.platform)}</td>
     <td>${r.source === 'site' ? 'Сайт' : r.source === 'app' ? 'Приложение' : 'Админка'}</td>
     <td title="${fmt(r.created_at)}">${ago(r.created_at)}</td>
     <td class="actions">${r.status === 'waiting'
@@ -213,22 +214,27 @@ ${rows.length === 0
 </table></div>`}
 <details class="card add">
   <summary>Добавить пользователя вручную</summary>
-  <p class="muted">Например, чтобы выдать Pro до того, как человек войдёт в приложение. Аккаунт привяжется к почте при первом входе.</p>
+  <p class="muted">Например, чтобы пустить человека без анкеты с сайта или выдать Pro заранее. Войти в приложение можно только тем, кого пустили в бету.</p>
   <form method="post" action="/admin/users" class="row">${csrfField(a)}
     <input type="email" name="email" placeholder="Почта" required aria-label="Почта">
     <input name="name" placeholder="Имя (необязательно)" aria-label="Имя">
+    <label class="check"><input type="checkbox" name="approve" value="1" checked> Сразу пустить в бету</label>
     <button class="primary">Добавить</button>
   </form>
 </details>`;
     send(c.res, 200, page('Пользователи', body, a, 'users', flash(c)));
 });
 
-admin.on('POST', '/admin/users', (c) => {
+admin.on('POST', '/admin/users', async (c) => {
     const a = requireAdmin(c);
     const e = email(c.body.email);
     const existed = userByEmail(e);
     const u = ensureUser(e, str(c.body.name, 100));
     if (!existed) audit(a.email, 'user.create', u.id);
+    if (c.body.approve === '1' && betaRequest(u.id)?.status !== 'approved') {
+        setBetaStatus(u.id, 'approved', a.email);
+        await sendMail(approvedMail(u.email, planStatus(u.id)?.until));
+    }
     redirect(c.res, `/admin/users/${u.id}${existed ? '' : '?done=created'}`);
 });
 
@@ -251,7 +257,7 @@ admin.on('GET', '/admin/users/:id', (c) => {
 
     const body = html`
 <div class="head">
-  <div><a href="/admin/users" class="muted">← Пользователи</a><h1>${u.name || u.email}</h1>${u.name ? html`<div class="muted">${u.email}</div>` : ''}</div>
+  <div><a href="/admin/users" class="muted">← Пользователи</a><h1>${u.name || u.email}</h1><div class="muted">${u.nickname ? `@${u.nickname} · ` : ''}${u.name ? u.email : ''}</div></div>
   <div class="chips">${planChip(status)} ${betaChip(beta?.status)} ${u.blocked ? html`<span class="chip chip-rejected">Заблокирован</span>` : ''}</div>
 </div>
 
@@ -290,6 +296,8 @@ admin.on('GET', '/admin/users/:id', (c) => {
       <dt>Почта подтверждена</dt><dd>${u.verified_at ? fmt(u.verified_at) : 'нет — ещё не входил'}</dd>
       <dt>Последний раз</dt><dd>${fmt(u.last_seen_at)}</dd>
       <dt>Платформа</dt><dd>${platformName(u.platform)} ${u.app_version} <span class="muted">${u.os_version}</span></dd>
+      <dt>Никнейм</dt><dd>${u.nickname ? '@' + u.nickname : html`<span class="muted">не заполнен</span>`}</dd>
+      <dt>Профиль в приложении</dt><dd>${u.onboarded_at ? 'заполнен ' + fmt(u.onboarded_at) : html`<span class="muted">ещё нет</span>`}</dd>
     </dl>
     <form method="post" action="/admin/users/${u.id}/profile" class="stack">${csrfField(a)}
       <label>Имя<input name="name" value="${u.name}" maxlength="100"></label>
@@ -302,6 +310,12 @@ admin.on('GET', '/admin/users/:id', (c) => {
     <h2>Бета</h2>
     ${beta
         ? html`<p>${betaChip(beta.status)} <span class="muted">заявка ${ago(beta.created_at)} · ${beta.source === 'site' ? 'с сайта' : beta.source === 'app' ? 'из приложения' : 'из админки'}${beta.decided_by ? html` · решил ${beta.decided_by}` : ''}</span></p>
+      <dl>
+        ${beta.occupation ? html`<dt>Чем занимается</dt><dd>${beta.occupation}</dd>` : ''}
+        ${beta.contact ? html`<dt>Связь</dt><dd>${beta.contact}</dd>` : ''}
+        ${beta.platform ? html`<dt>Платформа</dt><dd>${platformName(beta.platform)}</dd>` : ''}
+        ${beta.consent_at ? html`<dt>Согласие на ПДн</dt><dd>${fmt(beta.consent_at)}</dd>` : ''}
+      </dl>
       ${beta.comment ? html`<blockquote>${beta.comment}</blockquote>` : ''}`
         : html`<p class="muted">Заявки нет.</p>`}
     <div class="row">${betaButton('approved', 'Пустить')}${betaButton('rejected', 'Отклонить')}${beta ? betaButton('waiting', 'Вернуть в ожидание') : ''}</div>
@@ -343,10 +357,13 @@ admin.on('POST', '/admin/entitlements/:id/revoke', (c) => {
     redirect(c.res, `/admin/users/${e.user_id}?done=revoked`);
 });
 
-admin.on('POST', '/admin/users/:id/beta', (c) => {
+admin.on('POST', '/admin/users/:id/beta', async (c) => {
     const a = requireAdmin(c);
     const u = userOr404(c.params.id);
-    setBetaStatus(u.id, str(c.body.status, 20), a.email);
+    const status = str(c.body.status, 20);
+    const was = betaRequest(u.id)?.status;
+    setBetaStatus(u.id, status, a.email);
+    if (status === 'approved' && was !== 'approved') await sendMail(approvedMail(u.email, planStatus(u.id)?.until));
     redirect(c.res, `/admin/users/${u.id}?done=status`);
 });
 
@@ -388,6 +405,7 @@ const ACTIONS: Record<string, string> = {
     'plan.revoke': 'Отозван период',
     'user.create': 'Добавлен вручную',
     'user.edit': 'Изменён профиль',
+    'user.profile': 'Заполнил профиль в приложении',
     'user.sessions.revoke': 'Завершены сеансы',
     'user.block': 'Заблокирован',
     'user.unblock': 'Разблокирован',

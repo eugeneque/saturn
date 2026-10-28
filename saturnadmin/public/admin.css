@@ -124,6 +124,7 @@ input, select, textarea, button {
 }
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
 label input, label textarea { color: var(--text); font-size: 14px; }
+label.check { flex-direction: row; align-items: center; gap: 6px; font-size: 13px; color: var(--text); }
 textarea { resize: vertical; }
 button { cursor: pointer; background: var(--bg); }
 button:hover { border-color: var(--muted); }

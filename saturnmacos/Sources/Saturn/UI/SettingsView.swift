@@ -1,6 +1,7 @@
 import AppKit
 import ServiceManagement
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum SettingsSection: String, CaseIterable, Identifiable {
     case general, profile, saturn, ai, models, mail, mcp, privacy, subscription, about
@@ -193,8 +194,11 @@ private struct GeneralSettings: View {
 
 private struct ProfileSettings: View {
     @EnvironmentObject var profiles: ProfileStore
+    @EnvironmentObject var account: AccountCenter
     @State private var name = ""
     @State private var email = ""
+    @State private var nickname = ""
+    @State private var nicknameSaved = false
     @State private var newProfile = false
     @State private var pendingDelete: Profile?
 
@@ -207,6 +211,18 @@ private struct ProfileSettings: View {
             }
         }
         .padding(.bottom, 10)
+        SettingRow(title: "Аватар", subtitle: "Фото хранится только на этом Mac.") {
+            HStack {
+                Button("Выбрать фото…", action: pickPhoto).buttonStyle(QuietButtonStyle())
+                if profiles.current.avatar != nil {
+                    Button("Убрать") { profiles.setAvatar(nil) }.buttonStyle(QuietButtonStyle())
+                }
+            }
+        }
+        SettingRow(title: "Никнейм", subtitle: nicknameSaved ? "Сохранено" : account.error ?? "Ваш адрес в Saturn. Латиница, цифры, точка и подчёркивание.") {
+            TextField("", text: $nickname, prompt: Text("nickname")).textFieldStyle(.roundedBorder).frame(width: 240)
+                .onSubmit(saveNickname)
+        }
         SettingRow(title: "Имя", subtitle: "Так Saturn обращается к вам на дашборде.") {
             TextField("", text: $name).textFieldStyle(.roundedBorder).frame(width: 240)
                 .onSubmit { profiles.update { $0.name = name } }
@@ -240,13 +256,39 @@ private struct ProfileSettings: View {
             Button { newProfile = true } label: { Label("Новый профиль", systemImage: "plus") }
                 .buttonStyle(QuietButtonStyle()).padding(.top, 14)
         }
-        .onAppear { name = profiles.current.name; email = profiles.current.email }
-        .onChange(of: profiles.current.id) { name = profiles.current.name; email = profiles.current.email }
+        .onAppear(perform: load)
+        .onChange(of: profiles.current.id) { load() }
         .sheet(isPresented: $newProfile) { NewProfileSheet() }
         .alert("Удалить профиль «\(pendingDelete?.name ?? "")»?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } })) {
             Button("Удалить", role: .destructive) { if let p = pendingDelete { profiles.delete(p.id) } }
             Button("Отмена", role: .cancel) {}
         } message: { Text("Все страницы, ящики и ключи этого профиля будут удалены.") }
+    }
+
+    private func load() {
+        name = profiles.current.name
+        email = profiles.current.email
+        nickname = profiles.current.nickname ?? ""
+        nicknameSaved = false
+    }
+
+    private func saveNickname() {
+        let nick = nickname.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "@", with: "").lowercased()
+        guard nick != profiles.current.nickname else { return }
+        Task {
+            if await account.saveProfile(name: profiles.current.name, nickname: nick) {
+                profiles.update { $0.nickname = account.user?.nickname ?? nick }
+                nickname = profiles.current.nickname ?? nick
+                nicknameSaved = true
+            }
+        }
+    }
+
+    private func pickPhoto() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.message = "Фото для аватара"
+        if panel.runModal() == .OK, let url = panel.url, let image = NSImage(contentsOf: url) { profiles.setAvatar(image) }
     }
 }
 
@@ -374,8 +416,8 @@ private struct SubscriptionSettings: View {
     @AppStorage(AccountAPI.serverKey, store: AppPaths.defaults) private var server = ""
 
     var body: some View {
-        SettingRow(title: "Аккаунт", subtitle: account.phase == .signedIn ? account.email : "Не выполнен вход — войти и записаться на тест можно на странице Pro.") {
-            Button(account.phase == .signedIn ? "Открыть" : "Войти") { workspace.open(.pro) }.buttonStyle(QuietButtonStyle())
+        SettingRow(title: "Аккаунт", subtitle: account.email) {
+            Button("Выйти") { Task { await account.signOut() } }.buttonStyle(QuietButtonStyle())
         }
         SettingRow(title: "План", subtitle: AccountPanel.planLine(account.license)) {
             Button(profiles.current.plan == .pro ? "Управлять" : "Узнать о Pro") { workspace.open(.pro) }.buttonStyle(PrimaryButtonStyle())

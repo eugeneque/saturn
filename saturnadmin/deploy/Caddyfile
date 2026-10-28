@@ -1,4 +1,22 @@
+# Один домен на всё: API и админка — saturnadmin, установщики — /download/*, остальное — лендинг (saturnsite).
 {$DOMAIN} {
     encode zstd gzip
-    reverse_proxy saturnadmin:8787
+
+    @app path /v1/* /admin /admin/* /healthz
+    handle @app {
+        reverse_proxy saturnadmin:8787
+    }
+
+    # Установщики кладутся руками: scp Saturn.dmg deploy@HOST:/opt/saturn/downloads/
+    handle_path /download/* {
+        root * /srv/downloads
+        header Content-Disposition attachment
+        file_server
+    }
+
+    handle {
+        root * /srv/site
+        header Cache-Control "no-cache"
+        file_server
+    }
 }

@@ -1,5 +1,5 @@
 import type { Transporter } from 'nodemailer';
-import { config } from './config.ts';
+import { config, downloadUrl } from './config.ts';
 
 export interface Mail { to: string; subject: string; text: string }
 
@@ -30,5 +30,6 @@ export const approvedMail = (to: string, until: number | null | undefined): Mail
     text:
         'Здравствуйте!\n\nМы открыли вам доступ к тестированию Saturn.' +
         (until === undefined ? '' : until === null ? ' Saturn Pro подключён бессрочно.' : ` Saturn Pro подключён до ${new Date(until).toLocaleDateString('ru-RU', { timeZone: config.timeZone })}.`) +
-        '\n\nВойдите в приложении по этой почте — всё включится само.\n\nКоманда Saturn',
+        `\n\nСкачайте Saturn для macOS: ${downloadUrl}\n` +
+        'Откройте приложение и войдите по этой почте — придёт код. При первом входе Saturn предложит настроить профиль и пространства.\n\nКоманда Saturn',
 });

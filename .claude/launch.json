@@ -27,6 +27,17 @@
         "ADMIN_EMAILS": "dev@saturn.test",
         "DATA_DIR": "data-dev"
       }
+    },
+    {
+      "name": "site",
+      "runtimeExecutable": "/opt/homebrew/bin/python3.11",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8790"
+      ],
+      "port": 8790,
+      "cwd": "saturnsite"
     }
   ]
 }

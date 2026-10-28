@@ -25,28 +25,35 @@ const form = (path: string, body: Record<string, string>, cookie: string) =>
     fetch(base + path, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', cookie }, body: new URLSearchParams(body) });
 
 let appToken = '';
+let cookie = '';
+let csrf = '';
 
-test('вход в приложение по коду и заявка на тест', async () => {
-    assert.equal((await post('/v1/auth/request', { email: 'Tester@Mail.test' })).status, 200);
-    assert.equal((await post('/v1/auth/request', { email: 'tester@mail.test' })).status, 429, 'повторный код раньше минуты');
+const apply = (body: object) => post('/v1/beta/apply', body);
 
-    const bad = await post('/v1/auth/verify', { email: 'tester@mail.test', code: '000000' });
-    assert.equal(bad.status, 400);
+test('анкета с сайта: обязательные поля, ловушка для ботов', async () => {
+    assert.equal((await apply({ email: 'tester@mail.test', consent: true })).status, 400, 'без имени');
+    assert.equal((await apply({ email: 'tester@mail.test', name: 'Тестер' })).status, 400, 'без согласия');
 
-    const ok = await post('/v1/auth/verify', { email: 'tester@mail.test', code: lastCode('tester@mail.test'), platform: 'macos', appVersion: '0.1', device: 'MacBook' });
-    const me = await ok.json();
-    assert.equal(ok.status, 200);
-    assert.equal(me.beta, 'none');
-    assert.equal(me.plan.plan, 'free');
-    appToken = me.token;
+    const r = await apply({
+        email: 'Tester@Mail.test', name: 'Тестер', occupation: 'Продакт в стартапе', contact: '@tester',
+        comment: 'Хочу тестить встречи', platform: 'macos', consent: true,
+    });
+    assert.deepEqual(await r.json(), { ok: true });
+    assert.equal((await apply({ email: 'site@mail.test', name: 'Аня', platform: 'ios', consent: 'on' })).status, 200);
 
-    const r = await post('/v1/beta/apply', { comment: 'Хочу тестить встречи', platform: 'macos' }, { authorization: `Bearer ${appToken}` });
-    assert.deepEqual(await r.json(), { status: 'waiting' });
+    // Бот заполнил скрытое поле: отвечаем «ок», но заявку не создаём.
+    assert.equal((await apply({ email: 'bot@mail.test', name: 'Bot', consent: true, website: 'http://spam' })).status, 200);
 });
 
-test('заявка с сайта без входа', async () => {
-    const r = await post('/v1/beta/apply', { email: 'site@mail.test', name: 'Аня', platform: 'ios' });
-    assert.deepEqual(await r.json(), { ok: true });
+test('до одобрения код не уходит, вход закрыт', async () => {
+    const before = outbox.length;
+    const waiting = await post('/v1/auth/request', { email: 'tester@mail.test' });
+    assert.equal(waiting.status, 403);
+    assert.equal((await waiting.json()).code, 'beta_waiting');
+
+    const stranger = await post('/v1/auth/request', { email: 'nobody@mail.test' });
+    assert.equal((await stranger.json()).code, 'beta_none');
+    assert.equal(outbox.length, before, 'писем с кодом нет');
 });
 
 test('админка: вход, одобрение с Pro, продление и отзыв; приложение видит подписку', async () => {
@@ -60,13 +67,16 @@ test('админка: вход, одобрение с Pro, продление и
     await form('/admin/login', { email: 'boss@saturn.test' }, '');
     const login = await form('/admin/login/verify', { email: 'boss@saturn.test', code: lastCode('boss@saturn.test') }, '');
     assert.equal(login.status, 303);
-    const cookie = login.headers.get('set-cookie')!.split(';')[0];
+    cookie = login.headers.get('set-cookie')!.split(';')[0];
 
     const list = await (await fetch(base + '/admin/requests', { headers: { cookie } })).text();
     assert.match(list, /tester@mail\.test/);
     assert.match(list, /site@mail\.test/);
     assert.match(list, /Хочу тестить встречи/);
-    const csrf = /name="_csrf" value="([^"]+)"/.exec(list)![1];
+    assert.match(list, /Продакт в стартапе/);
+    assert.match(list, /@tester/);
+    assert.doesNotMatch(list, /bot@mail\.test/);
+    csrf = /name="_csrf" value="([^"]+)"/.exec(list)![1];
     const reqId = /\/admin\/requests\/(\d+)\/approve/.exec(list)![1];
 
     // Без CSRF-токена и с чужого Origin — отказ.
@@ -80,6 +90,24 @@ test('админка: вход, одобрение с Pro, продление и
 
     assert.equal((await form(`/admin/requests/${reqId}/approve`, { _csrf: csrf, days: '30' }, cookie)).status, 303);
     assert.match(outbox.at(-1)!.subject, /бете/);
+    assert.match(outbox.at(-1)!.text, /download\/Saturn\.dmg/);
+
+    // Теперь пускает: код, вход, профиль из онбординга.
+    assert.equal((await post('/v1/auth/request', { email: 'Tester@Mail.test' })).status, 200);
+    assert.equal((await post('/v1/auth/request', { email: 'tester@mail.test' })).status, 429, 'повторный код раньше минуты');
+    assert.equal((await post('/v1/auth/verify', { email: 'tester@mail.test', code: '000000' })).status, 400);
+    const ok = await post('/v1/auth/verify', { email: 'tester@mail.test', code: lastCode('tester@mail.test'), platform: 'macos', appVersion: '0.1', device: 'MacBook' });
+    const me0 = await ok.json();
+    assert.equal(ok.status, 200);
+    assert.equal(me0.user.onboarded, false);
+    appToken = me0.token;
+    const auth = { authorization: `Bearer ${appToken}` };
+
+    assert.equal((await post('/v1/me/profile', { name: 'Тест', nickname: 'no' }, auth)).status, 400, 'короткий никнейм');
+    const prof = await post('/v1/me/profile', { name: 'Тестер Т.', nickname: '@Tester.One' }, auth);
+    const meP = await prof.json();
+    assert.equal(meP.user.nickname, 'tester.one');
+    assert.equal(meP.user.onboarded, true);
 
     const me1 = await (await fetch(base + '/v1/me', { headers: { authorization: `Bearer ${appToken}` } })).json();
     assert.equal(me1.beta, 'approved');
@@ -103,11 +131,17 @@ test('админка: вход, одобрение с Pro, продление и
     const card = await (await fetch(base + `/admin/users/${userId}`, { headers: { cookie } })).text();
     assert.match(card, /за баг-репорт/);
     assert.match(card, /MacBook/);
+    assert.match(card, /@tester\.one/);
     for (const id of [...card.matchAll(/\/admin\/entitlements\/(\d+)\/revoke/g)].map((m) => m[1])) {
         await form(`/admin/entitlements/${id}/revoke`, { _csrf: csrf }, cookie);
     }
     const me3 = await (await fetch(base + '/v1/me', { headers: { authorization: `Bearer ${appToken}` } })).json();
     assert.equal(me3.plan.plan, 'free');
+
+    // Вернули в ожидание: сеанс жив, но приложение видит, что доступа нет.
+    await form(`/admin/users/${userId}/beta`, { _csrf: csrf, status: 'waiting' }, cookie);
+    assert.equal((await (await fetch(base + '/v1/me', { headers: { authorization: `Bearer ${appToken}` } })).json()).beta, 'waiting');
+    await form(`/admin/users/${userId}/beta`, { _csrf: csrf, status: 'approved' }, cookie);
 
     // Блокировка рвёт сеансы приложения.
     await form(`/admin/users/${userId}/block`, { _csrf: csrf, blocked: '1' }, cookie);
@@ -116,6 +150,16 @@ test('админка: вход, одобрение с Pro, продление и
     const log = await (await fetch(base + '/admin/audit', { headers: { cookie } })).text();
     assert.match(log, /Выдана подписка/);
     assert.match(log, /Заблокирован/);
+});
+
+test('никнейм уникален; ручное добавление сразу пускает', async () => {
+    const add = await form('/admin/users', { _csrf: csrf, email: 'friend@mail.test', approve: '1' }, cookie);
+    assert.equal(add.status, 303);
+    assert.equal((await post('/v1/auth/request', { email: 'friend@mail.test' })).status, 200);
+    const me = await (await post('/v1/auth/verify', { email: 'friend@mail.test', code: lastCode('friend@mail.test') })).json();
+    const taken = await post('/v1/me/profile', { nickname: 'tester.one' }, { authorization: `Bearer ${me.token}` });
+    assert.equal(taken.status, 409);
+    assert.equal((await taken.json()).code, 'nickname_taken');
 });
 
 test('HTML в данных экранируется', async () => {

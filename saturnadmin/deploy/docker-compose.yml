@@ -1,5 +1,6 @@
 # Боевой запуск на сервере: /opt/saturn/app/deploy/docker-compose.yml.
-# Настройки — /opt/saturn/.env (см. ../.env.example и DOMAIN ниже), данные — /opt/saturn/data.
+# Настройки — /opt/saturn/.env (см. ../.env.example и DOMAIN ниже), данные — /opt/saturn/data,
+# лендинг — /opt/saturn/site (копия saturnsite/), установщики — /opt/saturn/downloads.
 # Код сюда кладёт GitHub Actions (.github/workflows/saturnadmin.yml), руками не правится.
 name: saturn
 
@@ -33,6 +34,8 @@ services:
       - "443:443/udp"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - /opt/saturn/site:/srv/site:ro
+      - /opt/saturn/downloads:/srv/downloads:ro
       - /opt/saturn/caddy/data:/data
       - /opt/saturn/caddy/config:/config
     depends_on:

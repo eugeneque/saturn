@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saturn — личная база знаний для Mac</title>
+<meta name="description" content="Saturn собирает заметки, почту, календарь и встречи в одну локальную базу на вашем Mac. Закрытая бета — оставьте заявку.">
+<meta name="theme-color" content="#0B0C10">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+
+<header class="hero">
+  <canvas class="stars" aria-hidden="true"></canvas>
+  <div class="corners" aria-hidden="true">
+    <span>Saturn · закрытая бета</span>
+    <span>macOS</span>
+  </div>
+  <nav class="top">
+    <a class="brand" href="#"><svg class="planet-mark" viewBox="0 0 40 40" aria-hidden="true"><use href="#planet"/></svg>Saturn</a>
+    <a class="pill" href="#apply">Записаться</a>
+  </nav>
+
+  <div class="hero-body">
+    <svg class="planet" viewBox="0 0 40 40" aria-hidden="true"><use href="#planet"/></svg>
+    <p class="mono">Личная база знаний · для Mac</p>
+    <h1>Всё, что вы держите <em>в голове</em>, — в одном месте.</h1>
+    <p class="lead">Заметки, почта, календарь, встречи и сессии ИИ-агентов собираются в одну локальную базу и связываются сами. А Saturn живёт в вырезе камеры и показывает, чем вы заняты.</p>
+    <div class="cta">
+      <a class="button primary" href="#apply">Оставить заявку</a>
+      <a class="button ghost" href="#features">Что внутри</a>
+    </div>
+  </div>
+  <div class="corners bottom" aria-hidden="true">
+    <span>Ask questions.</span>
+    <span>Get answers.</span>
+  </div>
+</header>
+
+<main>
+  <section class="promises">
+    <article>
+      <p class="mono">01 · Контроль</p>
+      <h3>Одна база <em>на всё</em></h3>
+      <p>Письма, встречи, страницы и работа агентов попадают в одно место — и связываются между собой: дата в заметке видит календарь, задачи из встречи встают на дашборд.</p>
+    </article>
+    <article>
+      <p class="mono">02 · Эффективность</p>
+      <h3>Что важно <em>сейчас</em></h3>
+      <p>Дашборд из виджетов отвечает на главный вопрос дня: встречи, задачи, почта, погода и курсы. Поиск находит что угодно в пару нажатий.</p>
+    </article>
+    <article>
+      <p class="mono">03 · Приватность</p>
+      <h3>Остаётся <em>на Mac</em></h3>
+      <p>Данные лежат на вашем компьютере. Расшифровка встреч и саммари — локальными моделями, без отправки звука в облако.</p>
+    </article>
+  </section>
+
+  <section id="features" class="features">
+    <div class="section-head">
+      <p class="mono">Что внутри</p>
+      <h2>Notion, почта и диктофон, <em>которые знают друг о друге</em></h2>
+    </div>
+    <div class="grid">
+      <article>
+        <span class="icon" aria-hidden="true">▤</span>
+        <h3>Пространства и страницы</h3>
+        <p>Блочный редактор с меню «/»: заголовки, чек-листы, таблицы, колонки, базы данных с видами «Таблица» и «Доска», формулы и встраивания.</p>
+      </article>
+      <article>
+        <span class="icon" aria-hidden="true">✉</span>
+        <h3>Почта</h3>
+        <p>Несколько ящиков по IMAP в одном списке: Яндекс, Gmail, Mail.ru, iCloud, корпоративные. Письма раскладываются по своим папкам.</p>
+      </article>
+      <article>
+        <span class="icon" aria-hidden="true">◷</span>
+        <h3>Календарь</h3>
+        <p>Яндекс Календарь и любой CalDAV. Даты в тексте подсвечиваются: «в пятницу в 15:00» — одним кликом событие со ссылкой на заметку.</p>
+      </article>
+      <article>
+        <span class="icon" aria-hidden="true">◉</span>
+        <h3>Встречи</h3>
+        <p>Saturn замечает звонок в Телемосте, Zoom или Discord, записывает его и пишет страницу: суть, решения, задачи и темы с таймкодами.</p>
+      </article>
+      <article>
+        <span class="icon" aria-hidden="true">✦</span>
+        <h3>Saturn в вырезе</h3>
+        <p>Маскот над камерой: слушает, думает, работает и радуется вместе с агентом, танцует под музыку и показывает плеер.</p>
+      </article>
+      <article>
+        <span class="icon" aria-hidden="true">⌘</span>
+        <h3>Saturn MCP</h3>
+        <p>Claude Code, Codex и Cursor читают вашу базу через MCP — а с вашего разрешения дописывают в неё страницы.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="moment">
+    <div class="corners" aria-hidden="true"><span>Как попасть в бету</span><span>4 шага</span></div>
+    <h2>Мы открываем Saturn <em>постепенно</em></h2>
+    <ol class="steps">
+      <li><b>Заявка</b><span>Расскажите о себе в форме ниже — это пара минут.</span></li>
+      <li><b>Проверка</b><span>Мы читаем каждую заявку сами и открываем доступ небольшими группами.</span></li>
+      <li><b>Письмо</b><span>Придёт на вашу почту — со ссылкой на установщик для macOS.</span></li>
+      <li><b>Первый вход</b><span>Входите по той же почте, ставите аватар и никнейм, создаёте пространства.</span></li>
+    </ol>
+  </section>
+
+  <section id="apply" class="apply">
+    <div class="section-head">
+      <p class="mono">Заявка на тестирование</p>
+      <h2>Расскажите о себе — <em>мы напишем</em></h2>
+      <p class="muted">Войти в приложение можно будет с той почтой, которую вы укажете здесь.</p>
+    </div>
+
+    <form class="form" novalidate>
+      <div class="two">
+        <label>Как к вам обращаться<input name="name" required maxlength="100" autocomplete="name" placeholder="Имя"></label>
+        <label>Почта<input name="email" type="email" required maxlength="254" autocomplete="email" placeholder="you@example.com"></label>
+      </div>
+      <label><span>Чем вы занимаетесь <span class="opt">необязательно</span></span><input name="occupation" maxlength="200" placeholder="Например: продакт-менеджер, студент, исследователь"></label>
+      <label><span>Что хотите делать в Saturn <span class="opt">необязательно</span></span><textarea name="comment" rows="4" maxlength="1000" placeholder="Какие задачи хотите решить, чем пользуетесь сейчас"></textarea></label>
+      <div class="two">
+        <label><span>Telegram или другой контакт <span class="opt">необязательно</span></span><input name="contact" maxlength="100" placeholder="@username"></label>
+        <label>Устройство
+          <select name="platform">
+            <option value="macos" selected>Mac</option>
+            <option value="ios">iPhone или iPad — подожду</option>
+            <option value="android">Android — подожду</option>
+            <option value="windows">Windows — подожду</option>
+          </select>
+        </label>
+      </div>
+      <!-- Ловушка для ботов: люди это поле не видят. -->
+      <label class="trap" aria-hidden="true">Сайт<input name="website" tabindex="-1" autocomplete="off"></label>
+      <label class="consent"><input type="checkbox" name="consent" required> <span>Согласен(на) на обработку персональных данных по <a href="privacy.html" target="_blank">политике конфиденциальности</a></span></label>
+      <p class="error" role="alert" hidden></p>
+      <button class="button primary" type="submit">Отправить заявку</button>
+    </form>
+
+    <div class="done" hidden>
+      <svg class="planet" viewBox="0 0 40 40" aria-hidden="true"><use href="#planet"/></svg>
+      <h3>Заявка <em>у нас</em></h3>
+      <p>Спасибо! Мы прочитаем её и напишем на <b class="done-email"></b>, как только откроем доступ. Письмо придёт со ссылкой на установщик.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span>© Saturn</span>
+  <a href="privacy.html">Политика конфиденциальности</a>
+</footer>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="planet-fill" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7cc4f2"/>
+      <stop offset="1" stop-color="#8b6cf0"/>
+    </linearGradient>
+    <symbol id="planet" viewBox="0 0 40 40">
+      <ellipse cx="20" cy="21" rx="18.5" ry="6" fill="none" stroke="url(#planet-fill)" stroke-width="1.6" transform="rotate(-18 20 21)" opacity=".55"/>
+      <circle cx="20" cy="20" r="10.5" fill="url(#planet-fill)"/>
+      <circle cx="16.6" cy="19" r="1.15" fill="#0B0C10"/>
+      <circle cx="23.4" cy="19" r="1.15" fill="#0B0C10"/>
+      <path d="M17.6 23.2 Q20 25 22.4 23.2" fill="none" stroke="#0B0C10" stroke-width="1.1" stroke-linecap="round"/>
+      <path d="M2.6 26.6 A18.5 6 -18 0 0 37.4 15.4" fill="none" stroke="url(#planet-fill)" stroke-width="1.6" transform="rotate(0)" />
+    </symbol>
+  </defs>
+</svg>
+</body>
+</html>

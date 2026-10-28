@@ -18,6 +18,8 @@ export interface User {
     app_version: string;
     os_version: string;
     blocked: number;
+    nickname: string;
+    onboarded_at: number | null;
 }
 
 export interface BetaRequest {
@@ -27,6 +29,9 @@ export interface BetaRequest {
     source: string;
     platform: string;
     comment: string;
+    occupation: string;
+    contact: string;
+    consent_at: number | null;
     created_at: number;
     decided_at: number | null;
     decided_by: string | null;
@@ -56,7 +61,8 @@ export const userByEmail = (email: string) => one<User>('SELECT * FROM users WHE
 
 export function ensureUser(email: string, name = '') {
     const existing = userByEmail(email);
-    if (existing) return existing;
+    if (existing && name && !existing.name) run('UPDATE users SET name = ? WHERE id = ?', name, existing.id);
+    if (existing) return getUser(existing.id)!;
     const id = 'u_' + randomBytes(9).toString('base64url');
     run('INSERT INTO users (id, email, name, created_at) VALUES (?, ?, ?, ?)', id, email, name, Date.now());
     return getUser(id)!;
@@ -77,17 +83,37 @@ export function touchUser(id: string, info: { platform?: string; appVersion?: st
 
 export const betaRequest = (userId: string) => one<BetaRequest>('SELECT * FROM beta_requests WHERE user_id = ?', userId);
 
-/** Повторная заявка ничего не сбрасывает: решение уже принятой остаётся, у ждущей обновляется комментарий. */
-export function applyBeta(userId: string, f: { source: string; platform: string; comment: string }) {
+export interface BetaForm { source: string; platform: string; comment: string; occupation?: string; contact?: string; consent?: boolean }
+
+/** Повторная заявка ничего не сбрасывает: решение уже принятой остаётся, у ждущей обновляются заполненные поля анкеты. */
+export function applyBeta(userId: string, f: BetaForm) {
     const existing = betaRequest(userId);
+    const consentAt = f.consent ? Date.now() : null;
     if (existing) {
-        if (existing.status === 'waiting' && f.comment) run('UPDATE beta_requests SET comment = ? WHERE id = ?', f.comment, existing.id);
+        if (existing.status === 'waiting') {
+            run(`UPDATE beta_requests SET comment = COALESCE(NULLIF(?, ''), comment), occupation = COALESCE(NULLIF(?, ''), occupation),
+                    contact = COALESCE(NULLIF(?, ''), contact), platform = COALESCE(NULLIF(?, ''), platform), consent_at = COALESCE(consent_at, ?)
+                 WHERE id = ?`,
+                f.comment, f.occupation ?? '', f.contact ?? '', f.platform, consentAt, existing.id);
+        }
         return betaRequest(userId)!;
     }
-    run('INSERT INTO beta_requests (user_id, status, source, platform, comment, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-        userId, 'waiting', f.source, f.platform, f.comment, Date.now());
+    run('INSERT INTO beta_requests (user_id, status, source, platform, comment, occupation, contact, consent_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        userId, 'waiting', f.source, f.platform, f.comment, f.occupation ?? '', f.contact ?? '', consentAt, Date.now());
     audit(f.source, 'beta.apply', userId, f.platform);
     return betaRequest(userId)!;
+}
+
+/** Никнейм: латиница, цифры, точка и подчёркивание, 3–24 символа; уникален без учёта регистра (храним в нижнем). */
+export function setProfile(userId: string, f: { name: string; nickname: string }) {
+    const nick = f.nickname.replace(/^@/, '').toLowerCase();
+    if (!/^[a-z0-9_.]{3,24}$/.test(nick)) throw new HttpError(400, 'Никнейм — 3–24 символа: латиница, цифры, точка или подчёркивание', 'nickname_invalid');
+    const taken = one<{ id: string }>('SELECT id FROM users WHERE nickname = ? AND id != ?', nick, userId);
+    if (taken) throw new HttpError(409, `@${nick} уже занят — попробуйте другой`, 'nickname_taken');
+    const before = getUser(userId)!;
+    run('UPDATE users SET name = COALESCE(NULLIF(?, \'\'), name), nickname = ?, onboarded_at = COALESCE(onboarded_at, ?) WHERE id = ?', f.name, nick, Date.now(), userId);
+    if (before.nickname !== nick || (f.name && before.name !== f.name)) audit('app', 'user.profile', userId, `@${nick}${f.name ? ' · ' + f.name : ''}`);
+    return getUser(userId)!;
 }
 
 export function setBetaStatus(userId: string, status: string, actor: string) {

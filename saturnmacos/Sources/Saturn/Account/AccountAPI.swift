@@ -23,10 +23,16 @@ enum AccountAPI {
     struct Failure: LocalizedError {
         let message: String
         let status: Int
+        /// Машинный код ошибки от сервера: beta_waiting, beta_none, nickname_taken…
+        var code: String?
         var errorDescription: String? { message }
     }
 
-    struct User: Decodable { let id, email, name: String }
+    struct User: Decodable {
+        let id, email, name: String
+        let nickname: String?
+        let onboarded: Bool?
+    }
     struct Me: Decodable {
         let user: User
         let beta: String
@@ -57,8 +63,8 @@ enum AccountAPI {
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
-            let message = (try? JSONDecoder().decode([String: String].self, from: data))?["error"] ?? "Сервер ответил \(status)"
-            throw Failure(message: message, status: status)
+            let err = try? JSONDecoder().decode([String: String].self, from: data)
+            throw Failure(message: err?["error"] ?? "Сервер ответил \(status)", status: status, code: err?["code"])
         }
         return try JSONDecoder().decode(T.self, from: data)
     }
@@ -69,6 +75,9 @@ enum AccountAPI {
         return "macOS \(v.majorVersion).\(v.minorVersion).\(v.patchVersion)"
     }
     static var deviceName: String { Host.current().localizedName ?? "Mac" }
+
+    /// Лендинг с анкетой на тест: на боевом сервере он на том же домене, что и API.
+    static var applyURL: URL { URL(string: "#apply", relativeTo: server)?.absoluteURL ?? server }
 }
 
 /// Токен подписки от сервера: `base64url(JSON).base64url(подпись Ed25519)`.

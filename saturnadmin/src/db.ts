@@ -88,6 +88,20 @@ CREATE TABLE IF NOT EXISTS audit (
 CREATE INDEX IF NOT EXISTS audit_user ON audit(user_id);
 `);
 
+/** Колонки, появившиеся после первого запуска: в старой базе их добавляем, в новой — тоже здесь. */
+function addColumn(table: string, column: string, def: string) {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
+}
+// Профиль, который человек заполняет при первом входе в приложение.
+addColumn('users', 'nickname', "TEXT NOT NULL DEFAULT ''");
+addColumn('users', 'onboarded_at', 'INTEGER');
+// Анкета с сайта: чем занимается, как связаться, согласие на обработку данных.
+addColumn('beta_requests', 'occupation', "TEXT NOT NULL DEFAULT ''");
+addColumn('beta_requests', 'contact', "TEXT NOT NULL DEFAULT ''");
+addColumn('beta_requests', 'consent_at', 'INTEGER');
+db.exec("CREATE UNIQUE INDEX IF NOT EXISTS users_nickname ON users(nickname) WHERE nickname != ''");
+
 export const one = <T>(sql: string, ...params: SQLInputValue[]) => db.prepare(sql).get(...params) as T | undefined;
 export const all = <T>(sql: string, ...params: SQLInputValue[]) => db.prepare(sql).all(...params) as T[];
 export const run = (sql: string, ...params: SQLInputValue[]) => db.prepare(sql).run(...params);
