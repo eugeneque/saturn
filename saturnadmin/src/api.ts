@@ -1,4 +1,5 @@
 import { bearer, createSession, deleteSession, findSession, requestCode, verifyCode } from './auth.ts';
+import { isAdminEmail } from './config.ts';
 import { email, HttpError, json, limit, Router, str, type Ctx } from './http.ts';
 import { issueLicense, publicKeyRaw } from './license.ts';
 import { applyBeta, betaRequest, ensureUser, getUser, planStatus, setProfile, touchUser, userByEmail, type User } from './store.ts';
@@ -24,13 +25,16 @@ function appUser(c: Ctx): { user: User; token: string } {
     return { user, token: token! };
 }
 
+/** Админы из ADMIN_EMAILS в бете всегда — заявка им не нужна. */
+const betaStatus = (user: User) => (isAdminEmail(user.email) ? 'approved' : betaRequest(user.id)?.status ?? 'none');
+
 /**
  * Saturn в закрытой бете: войти в приложение можно, только если заявку одобрили в админке.
  * Код на почту остальным не уходит; по `code` приложение решает, что предложить (подождать или оставить заявку).
  */
 function requireAccess(user: User | undefined) {
     if (user?.blocked) throw new HttpError(403, 'Аккаунт заблокирован', 'blocked');
-    const status = user && betaRequest(user.id)?.status;
+    const status = user && betaStatus(user);
     if (status === 'approved') return user!;
     if (status === 'waiting') throw new HttpError(403, 'Заявка ещё на проверке — напишем на почту, как только откроем доступ', 'beta_waiting');
     if (status === 'rejected') throw new HttpError(403, 'Пока не можем открыть доступ: мест в бете мало. Напишем, когда они появятся', 'beta_rejected');
@@ -38,7 +42,7 @@ function requireAccess(user: User | undefined) {
 }
 
 function me(user: User) {
-    const beta = betaRequest(user.id)?.status ?? 'none';
+    const beta = betaStatus(user);
     const plan = planStatus(user.id);
     return {
         user: { id: user.id, email: user.email, name: user.name, nickname: user.nickname, onboarded: user.onboarded_at !== null },
@@ -54,7 +58,8 @@ api.on('GET', '/v1/license/public-key', (c) => json(c.res, 200, { alg: 'Ed25519'
 api.on('POST', '/v1/auth/request', async (c) => {
     const e = email(c.body.email);
     limit(`code:ip:${c.ip}`, 10, 10 * 60_000);
-    requireAccess(userByEmail(e));
+    // У админа аккаунта может ещё не быть: заявку он не оставлял.
+    requireAccess(isAdminEmail(e) ? ensureUser(e) : userByEmail(e));
     await requestCode(e, 'app');
     json(c.res, 200, { ok: true });
 });

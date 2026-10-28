@@ -166,3 +166,9 @@ test('HTML в данных экранируется', async () => {
     const { html } = await import('../src/admin/html.ts');
     assert.equal(html`<b title="${'"x'}">${'<script>'}</b>`.value, '<b title="&quot;x">&lt;script&gt;</b>');
 });
+
+test('админ входит в приложение без заявки', async () => {
+    assert.equal((await post('/v1/auth/request', { email: 'boss@saturn.test' })).status, 200);
+    const me = await (await post('/v1/auth/verify', { email: 'boss@saturn.test', code: lastCode('boss@saturn.test'), platform: 'macos' })).json();
+    assert.equal(me.beta, 'approved');
+});
