@@ -5,6 +5,13 @@ import Foundation
 struct MeetingSummary: Codable {
     struct Task: Codable, Hashable { var who: String; var what: String; var due: String }
     struct Topic: Codable, Hashable { var time: String; var title: String }
+    /// Договорённость на конкретный день: «when» — как сказано, date — когда это (считая от дня встречи).
+    struct Agreed: Codable, Hashable {
+        var when: String
+        var what: String
+        var date: Date?
+        var hasTime: Bool?
+    }
 
     var title: String
     var summary: String
@@ -12,6 +19,8 @@ struct MeetingSummary: Codable {
     var tasks: [Task]
     var questions: [String]
     var topics: [Topic]
+    /// Даты и сроки из разговора (в старых саммари их нет).
+    var dates: [Agreed]?
 }
 
 /// Заметки модели о части встречи — из них собирается саммари и ищутся ответы на вопросы.
@@ -22,6 +31,7 @@ struct MeetingNotes: Codable {
     var tasks: [MeetingSummary.Task]
     var questions: [String]
     var topics: [MeetingSummary.Topic]
+    var dates: [MeetingSummary.Agreed]?
 }
 
 enum MeetingSummarizer {
@@ -34,6 +44,7 @@ enum MeetingSummarizer {
     }
     private static let task = object(["who": string, "what": string, "due": string])
     private static let topic = object(["time": string, "title": string])
+    private static let agreed = object(["when": string, "what": string])
 
     static func stamp(_ t: TimeInterval) -> String {
         let s = Int(t)
@@ -61,7 +72,7 @@ enum MeetingSummarizer {
                           progress: @escaping (Double) -> Void) async throws -> (MeetingSummary, [MeetingNotes]) {
         let groups = Dictionary(grouping: phrases) { Int($0.start / chunk) }.sorted { $0.key < $1.key }
         let schema = object(["topics": array(topic), "decisions": array(string), "tasks": array(task),
-                             "questions": array(string), "notes": string])
+                             "questions": array(string), "dates": array(agreed), "notes": string])
         var parts: [MeetingNotes] = []
         for (i, (key, group)) in groups.enumerated() {
             let r = try await LocalLLM.shared.json(
@@ -71,12 +82,15 @@ enum MeetingSummarizer {
                     + "задачи — только то, что кто-то явно пообещал сделать или ему поручили: who — «Я» для автора записи, "
                     + "иначе имя участника, если оно звучит или есть в списке, иначе «Собеседник»; what — коротко, с глагола, 3–12 слов, "
                     + "без пояснений, кто это; due — срок как сказано или «без срока»; "
-                    + "вопросы — только те, что на встрече прямо назвали открытыми или оставили без ответа; краткий пересказ. "
+                    + "вопросы — только те, что на встрече прямо назвали открытыми или оставили без ответа; "
+                    + "даты — только явно названные дни и сроки, о которых договорились (следующая встреча, дедлайн, демо, созвон): "
+                    + "when — дата и время так, как сказано («в пятницу в 15:00», «30 октября»), what — что в этот срок, 3–10 слов; "
+                    + "краткий пересказ. "
                     + "Поручение — это задача, а не решение. Ничего не выдумывай и не додумывай.",
                 user: lines(group).joined(separator: "\n"), schema: schema)
             parts.append(MeetingNotes(from: TimeInterval(key) * chunk, notes: r["notes"] as? String ?? "",
                                       decisions: strings(r["decisions"]), tasks: decode(r["tasks"]),
-                                      questions: strings(r["questions"]), topics: decode(r["topics"])))
+                                      questions: strings(r["questions"]), topics: decode(r["topics"]), dates: decode(r["dates"])))
             progress(Double(i + 1) / Double(groups.count + 1))
         }
 
@@ -92,7 +106,8 @@ enum MeetingSummarizer {
                                      decisions: unique(parts.flatMap(\.decisions)) { $0 },
                                      tasks: unique(parts.flatMap(\.tasks)) { $0.who + " " + $0.what },
                                      questions: unique(parts.flatMap(\.questions)) { $0 },
-                                     topics: parts.flatMap(\.topics))
+                                     topics: parts.flatMap(\.topics),
+                                     dates: unique(parts.flatMap { $0.dates ?? [] }) { $0.when + " " + $0.what })
         return (summary, parts)
     }
 

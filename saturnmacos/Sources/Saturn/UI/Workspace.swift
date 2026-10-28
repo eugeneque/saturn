@@ -7,11 +7,20 @@ enum Route: Hashable, Codable {
     case folder(String)
     case page(String)
     case mail
+    case calendar
     case news
     case apps
     case mcp
     case settings
     case pro
+
+    /// Вкладками открываются только страницы из пространств; разделы приложения показываются без вкладки.
+    var isTabbable: Bool {
+        switch self {
+        case .space, .folder, .page: return true
+        default: return false
+        }
+    }
 }
 
 struct OpenTab: Identifiable, Hashable, Codable {
@@ -19,34 +28,47 @@ struct OpenTab: Identifiable, Hashable, Codable {
     var route: Route
 }
 
-/// Открытые вкладки окна. Каждая страница, папка или раздел открывается своей вкладкой; повторное открытие — переключает.
+/// Открытые вкладки окна. Каждая страница или папка пространства открывается своей вкладкой; повторное открытие — переключает.
+/// Разделы (дашборд, почта, новости…) вкладок не создают: они показываются поверх, пока не выбрана вкладка.
 @MainActor
 final class Workspace: ObservableObject {
     @Published private(set) var tabs: [OpenTab] = []
     @Published var active: UUID?
+    /// Открытый раздел вне вкладок; nil — показывается активная вкладка.
+    @Published private(set) var section: Route? = .dashboard
     /// Раздел настроек, который открыть при переходе в «Настройки».
     @Published var settingsSection: SettingsSection = .general
     /// «Настройки» открываются отдельным окном поверх приложения, как карточки в «Приложениях», а не вкладкой.
     @Published var settingsOpen = false
 
     private var profileID = ""
+    private(set) var loaded = false
 
-    var activeRoute: Route? { tabs.first { $0.id == active }?.route }
+    var activeRoute: Route? { section ?? tabs.first { $0.id == active }?.route }
+
+    /// Вкладка, выделенная в панели вкладок (нет, пока открыт раздел).
+    var selectedTab: UUID? { section == nil ? active : nil }
 
     func load(profile: String) {
         profileID = profile
         tabs = []
         if let data = AppPaths.defaults.data(forKey: key), let saved = try? JSONDecoder().decode([OpenTab].self, from: data) {
-            tabs = saved.filter { $0.route != .settings }
-        }
-        if tabs.isEmpty {
-            tabs = [OpenTab(route: .dashboard)]
+            tabs = saved.filter { $0.route.isTabbable }
         }
         active = tabs.first?.id
+        section = .dashboard
+        loaded = true
+    }
+
+    func select(_ id: UUID) {
+        active = id
+        section = nil
     }
 
     func open(_ route: Route) {
         if route == .settings { settingsOpen = true; return }
+        guard route.isTabbable else { section = route; return }
+        section = nil
         if let t = tabs.first(where: { $0.route == route }) {
             active = t.id
         } else {
@@ -62,6 +84,8 @@ final class Workspace: ObservableObject {
     /// Открывает в текущей вкладке, не плодя новые (⌥-клик и переходы внутри раздела).
     func replace(with route: Route) {
         if route == .settings { settingsOpen = true; return }
+        guard route.isTabbable else { section = route; return }
+        if section != nil { open(route); return }
         if let i = tabs.firstIndex(where: { $0.id == active }) {
             if let existing = tabs.first(where: { $0.route == route }), existing.id != active { active = existing.id } else {
                 tabs[i].route = route
@@ -75,16 +99,20 @@ final class Workspace: ObservableObject {
     func close(_ id: UUID) {
         guard let i = tabs.firstIndex(where: { $0.id == id }) else { return }
         tabs.remove(at: i)
-        if tabs.isEmpty { tabs = [OpenTab(route: .dashboard)] }
-        if active == id { active = tabs[min(i, tabs.count - 1)].id }
+        if tabs.isEmpty {
+            active = nil
+            section = .dashboard
+        } else if active == id {
+            active = tabs[min(i, tabs.count - 1)].id
+        }
         persist()
     }
 
-    func closeActive() { if let active { close(active) } }
+    func closeActive() { if let selectedTab { close(selectedTab) } }
 
     func closeOthers(_ id: UUID) {
         tabs.removeAll { $0.id != id }
-        active = id
+        select(id)
         persist()
     }
 
@@ -92,8 +120,8 @@ final class Workspace: ObservableObject {
     func prune(_ exists: (Route) -> Bool) {
         let before = tabs.count
         tabs.removeAll { !exists($0.route) }
-        if tabs.isEmpty { tabs = [OpenTab(route: .dashboard)] }
         if !tabs.contains(where: { $0.id == active }) { active = tabs.last?.id }
+        if active == nil { section = .dashboard }
         if tabs.count != before { persist() }
     }
 
@@ -107,7 +135,9 @@ final class Workspace: ObservableObject {
 
     func selectNext(_ delta: Int) {
         guard let i = tabs.firstIndex(where: { $0.id == active }), !tabs.isEmpty else { return }
-        active = tabs[(i + delta + tabs.count) % tabs.count].id
+        // Из раздела — сначала к текущей вкладке, дальше по кругу.
+        if section != nil { select(tabs[i].id); return }
+        select(tabs[(i + delta + tabs.count) % tabs.count].id)
     }
 
     private var key: String { "saturn.tabs.\(profileID)" }

@@ -1,6 +1,9 @@
 // Мост между редактором и Saturn: Swift зовёт window.saturn.load(...), редактор шлёт изменения в webkit.messageHandlers.saturn.
 (function () {
   const post = (msg) => window.webkit?.messageHandlers?.saturn?.postMessage(msg);
+  // Ошибки редактора — в системный журнал Saturn (Console.app, «Saturn: editor»).
+  window.addEventListener('error', (e) => post({ type: 'jsError', text: `${e.message} @ ${e.filename?.split('/').pop()}:${e.lineno}` }));
+  window.addEventListener('unhandledrejection', (e) => post({ type: 'jsError', text: String(e.reason?.stack || e.reason) }));
   const $ = (id) => document.getElementById(id);
   let editor = null;
   let saveTimer = null;
@@ -101,6 +104,7 @@
   function scheduleSave() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(saveNow, 350);
+    window.SaturnDates.schedule();
   }
 
   async function saveNow() {
@@ -140,6 +144,7 @@
     await editor.isReady;
     releaseEditor?.();
     releaseEditor = UI.Editors.add(editor, $('editor'));
+    window.SaturnDates.configure(doc.dates);
     if (!doc.title) $('title').focus();
   }
 
@@ -188,6 +193,8 @@
     reply(id, value) { UI.Bridge.reply(id, value); },
     setMeta(text) { $('meta').textContent = text || ''; },
     focusTitle() { $('title').focus(); },
+    refreshDates() { window.SaturnDates.refresh(); },
+    insertTodos(blockId, items) { window.SaturnDates.insertTodos(editor, blockId, items); },
   };
   post({ type: 'ready' });
 })();

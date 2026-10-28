@@ -56,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
     private let mail = MailCenter()
     private let calendars = CalendarCenter()
     private let integrations = Integrations()
+    private let account = AccountCenter()
     let meetings = MeetingRecorder()
     private var hub: ActivityHub!
     private var music: MusicHub!
@@ -84,6 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
                     self.mail.attach(library: lib, profile: self.profiles.current.id)
                     self.calendars.attach(library: lib, profile: self.profiles.current.id)
                     self.integrations.attach(library: lib, profile: self.profiles.current.id)
+                    self.account.attach(profiles: self.profiles)
                     self.lastMCP = lib.db.scalar("SELECT MAX(id) FROM mcp_log")
                 }
             }
@@ -111,6 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
         }
         meetings.ownerName = { [weak self] in self?.profiles?.current.name ?? "" }
         meetings.openPage = { [weak self] in self?.showMain(.page($0)) }
+        calendars.openPage = { [weak self] in self?.showMain(.page($0)) }
         // `--retranscribe <папка встречи>` — заново расшифровать записанную встречу (и пересчитать саммари),
         // `--summarize <папка встречи>` — пересчитать только саммари; обе обновляют страницу встречи.
         if let flag = ["--retranscribe", "--summarize"].first(where: CommandLine.arguments.contains),
@@ -134,6 +137,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
         }
 
         if CommandLine.arguments.contains("--show") { showMain() }
+        // Saturn ставится без модели: при первом запуске ведём в Настройки → «Автоматизация и ИИ», где её загружают.
+        if !UserDefaults.standard.bool(forKey: ModelStore.onboardedKey), CommandLine.arguments.count == 1 {
+            UserDefaults.standard.set(true, forKey: ModelStore.onboardedKey)
+            if !ModelStore.isActive {
+                workspace.settingsSection = .ai
+                showMain(.settings)
+            }
+        }
         if let i = CommandLine.arguments.firstIndex(of: "--icon"), i + 1 < CommandLine.arguments.count {
             Snapshot.icon(to: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
             NSApp.terminate(nil)
@@ -188,6 +199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
                 .environmentObject(mail)
                 .environmentObject(calendars)
                 .environmentObject(integrations)
+                .environmentObject(account)
                 .environmentObject(hub)
                 .environmentObject(music)
                 .environmentObject(meetings)
@@ -207,7 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
             mainWindow = window
         }
         if let route {
-            if workspace.tabs.isEmpty { workspace.load(profile: profiles.current.id) }
+            if !workspace.loaded { workspace.load(profile: profiles.current.id) }
             workspace.open(route)
         }
         NSApp.setActivationPolicy(.regular)
@@ -227,12 +239,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
         notch?.setVisible(notchVisible)
     }
 
-    /// saturn://pro/activate?key=… — возврат из браузера после оплаты.
+    /// saturn://pro/activate — возврат из браузера после оплаты;
+    /// saturn://page/<id> — ссылка на заметку из события в Яндекс Календаре или другом CalDAV.
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls where url.scheme == "saturn" {
-            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-            if url.host == "pro", let key = items.first(where: { $0.name == "key" })?.value, !key.isEmpty {
-                ProPlan.activate(key: key, profiles: profiles)
+            if url.host == "page", let id = url.pathComponents.dropFirst().first, profiles.library.page(id) != nil {
+                showMain(.page(id))
+                continue
+            }
+            // Подписку выдаёт сервер, поэтому после оплаты достаточно спросить его заново.
+            if url.host == "pro" {
+                Task { await account.refresh() }
                 showMain(.pro)
             }
         }

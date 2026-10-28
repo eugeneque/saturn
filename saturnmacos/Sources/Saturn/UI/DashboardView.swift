@@ -11,6 +11,7 @@ struct DashboardView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     header
+                    AIBanner()
 
                     if library.widgets.isEmpty {
                         VStack(spacing: 12) {

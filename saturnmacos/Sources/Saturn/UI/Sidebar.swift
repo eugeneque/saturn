@@ -101,6 +101,7 @@ struct Sidebar: View {
             SidebarRow(symbol: "square.grid.2x2", title: "Дашборд", selected: workspace.activeRoute == .dashboard) { workspace.open(.dashboard) }
             SidebarRow(symbol: "envelope", title: "Почта", count: mail.unread > 0 ? mail.unread : nil,
                        selected: workspace.activeRoute == .mail) { workspace.open(.mail) }
+            SidebarRow(symbol: "calendar", title: "Календарь", selected: workspace.activeRoute == .calendar) { workspace.open(.calendar) }
             SidebarRow(symbol: "newspaper", title: "Новости", selected: workspace.activeRoute == .news) { workspace.open(.news) }
             SidebarRow(symbol: "puzzlepiece.extension", title: "Приложения", selected: workspace.activeRoute == .apps) { workspace.open(.apps) }
             SidebarRow(symbol: "point.3.connected.trianglepath.dotted", title: "Saturn MCP",

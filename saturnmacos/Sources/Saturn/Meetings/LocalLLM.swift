@@ -7,10 +7,11 @@ actor LocalLLM {
     static let shared = LocalLLM()
 
     private static var binary: URL? { Bundle.main.url(forAuxiliaryExecutable: "llama-server") }
-    private static var model: URL? { Bundle.main.url(forResource: "Qwen3-4B-Instruct-2507-Q4_K_M", withExtension: "gguf", subdirectory: "models") }
+    private static var model: URL? { ModelStore.path(ModelStore.files[0].name) }
 
+    /// Модель скачана и активирована в Настройках → «Автоматизация и ИИ».
     nonisolated static var available: Bool {
-        [binary, model].allSatisfy { $0.map { FileManager.default.fileExists(atPath: $0.path) } ?? false }
+        ModelStore.isActive && binary.map { FileManager.default.fileExists(atPath: $0.path) } == true
     }
 
     private var process: Process?
@@ -48,7 +49,7 @@ actor LocalLLM {
 
     private func start() async throws {
         if process?.isRunning == true { return }
-        guard let binary = Self.binary, let model = Self.model else { throw MeetingError("Модель для встреч не найдена в сборке") }
+        guard let binary = Self.binary, let model = Self.model else { throw MeetingError("Модель не загружена — Настройки → «Автоматизация и ИИ»") }
         port = Self.freePort()
         let p = Process()
         // Сторож в sh гасит сервер, если Saturn закрылся или был убит: иначе 2,5 ГБ памяти остались бы висеть.

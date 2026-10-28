@@ -1,6 +1,7 @@
 import Foundation
 
-/// Минимальный CalDAV-клиент: находит календари пользователя и забирает события за период. Только чтение.
+/// Минимальный CalDAV-клиент: находит календари пользователя, забирает события за период
+/// и записывает события из календаря Saturn (PUT/DELETE одного .ics).
 struct CalDAVClient {
     struct RemoteCalendar: Hashable {
         let url: URL
@@ -69,6 +70,31 @@ struct CalDAVClient {
             """
         return try await request(calendar, method: "REPORT", depth: 1, body: body)
             .compactMap { $0.prop("calendar-data")?.text }
+    }
+
+    /// Кладёт событие в календарь; возвращает адрес созданного .ics — по нему же событие удаляется.
+    func put(ics: String, uid: String, in calendar: URL) async throws -> URL {
+        let safe = uid.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-_."))) ?? UUID().uuidString
+        let url = calendar.appendingPathComponent(safe + ".ics")
+        try await send(url, method: "PUT", body: ics, type: "text/calendar; charset=utf-8")
+        return url
+    }
+
+    func delete(_ url: URL) async throws {
+        do { try await send(url, method: "DELETE", body: nil, type: nil) } catch CalDAVError.http(404) {}
+    }
+
+    private func send(_ url: URL, method: String, body: String?, type: String?) async throws {
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.httpBody = body.map { Data($0.utf8) }
+        if let type { req.setValue(type, forHTTPHeaderField: "Content-Type") }
+        req.setValue("Basic " + Data("\(username):\(password)".utf8).base64EncodedString(), forHTTPHeaderField: "Authorization")
+        let response: URLResponse
+        do { (_, response) = try await Self.session.data(for: req) } catch { throw CalDAVError.network(error.localizedDescription) }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 401 || code == 403 { throw CalDAVError.auth }
+        guard (200..<300).contains(code) else { throw CalDAVError.http(code) }
     }
 
     // MARK: - WebDAV
@@ -194,6 +220,45 @@ enum ICS {
     private struct Event {
         var props: [String: [Prop]] = [:]
         func first(_ name: String) -> Prop? { props[name]?.first }
+    }
+
+    /// Одно событие из календаря Saturn в iCalendar: время — в UTC, событие на весь день — датами.
+    static func event(uid: String, title: String, start: Date, end: Date, allDay: Bool, notes: String, url: String) -> String {
+        let utc = DateFormatter()
+        utc.locale = Locale(identifier: "en_US_POSIX")
+        utc.timeZone = TimeZone(identifier: "UTC")
+        utc.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
+        let day = DateFormatter()
+        day.locale = Locale(identifier: "en_US_POSIX")
+        day.dateFormat = "yyyyMMdd"
+        func esc(_ s: String) -> String {
+            s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: ";", with: "\\;")
+                .replacingOccurrences(of: ",", with: "\\,").replacingOccurrences(of: "\n", with: "\\n")
+        }
+        var lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Saturn//Saturn//RU", "CALSCALE:GREGORIAN", "BEGIN:VEVENT",
+                     "UID:\(uid)", "DTSTAMP:\(utc.string(from: Date()))"]
+        if allDay {
+            lines += ["DTSTART;VALUE=DATE:\(day.string(from: start))", "DTEND;VALUE=DATE:\(day.string(from: max(end, start.addingTimeInterval(86_400))))"]
+        } else {
+            lines += ["DTSTART:\(utc.string(from: start))", "DTEND:\(utc.string(from: end))"]
+        }
+        lines.append("SUMMARY:\(esc(title))")
+        if !notes.isEmpty { lines.append("DESCRIPTION:\(esc(notes))") }
+        if !url.isEmpty { lines.append("URL:\(url)") }
+        lines += ["END:VEVENT", "END:VCALENDAR"]
+        return lines.map(fold).joined(separator: "\r\n") + "\r\n"
+    }
+
+    /// Строки длиннее 75 байт переносятся с пробелом в начале — не разрывая символы UTF-8.
+    private static func fold(_ line: String) -> String {
+        var out = "", count = 0
+        for ch in line {
+            let n = String(ch).utf8.count
+            if count + n > 75 { out += "\r\n "; count = 1 }
+            out.append(ch)
+            count += n
+        }
+        return out
     }
 
     static func occurrences(_ text: String, from: Date, to: Date) -> [Occurrence] {

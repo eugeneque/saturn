@@ -4,8 +4,29 @@
     {
       "name": "editor",
       "runtimeExecutable": "python3",
-      "runtimeArgs": ["-m", "http.server", "8765", "-d", "Resources/editor"],
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8765",
+        "-d",
+        "saturnmacos/Resources/editor"
+      ],
       "port": 8765
+    },
+    {
+      "name": "admin",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "--env-file-if-exists=.env",
+        "--watch",
+        "src/server.ts"
+      ],
+      "cwd": "saturnadmin",
+      "port": 8787,
+      "env": {
+        "ADMIN_EMAILS": "dev@saturn.test",
+        "DATA_DIR": "data-dev"
+      }
     }
   ]
 }

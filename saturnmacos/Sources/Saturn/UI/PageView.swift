@@ -27,6 +27,10 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
     private let media = MediaSchemeHandler()
     /// Открыть другую страницу (ссылка на страницу, строка базы данных).
     var onOpenPage: ((String) -> Void)?
+    /// Даты в тексте сверяются с календарём; «Добавить в календарь» открывает лист в PageView.
+    weak var calendars: CalendarCenter?
+    var onDateAdd: ((EventDraft) -> Void)?
+    var onOpenCalendar: (() -> Void)?
 
     override init() {
         let config = WKWebViewConfiguration()
@@ -58,6 +62,7 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
             "accent": accent.hexString,
             "pages": sentIndex,
             "cover": coverObject(library.cover(of: page)) ?? NSNull(),
+            "dates": AIPolicy(library).dates,
         ]
         if ready { send(doc) } else { pending = doc }
     }
@@ -69,6 +74,47 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
     }
 
     func pickIcon() { webView.evaluateJavaScript("window.saturn.pickIcon()") }
+
+    /// Календарь изменился — даты на странице перекрашиваются.
+    func refreshDates() { if ready { webView.evaluateJavaScript("window.saturn.refreshDates()") } }
+
+    func insertTodos(after block: String, _ items: [String]) { call("window.saturn.insertTodos", [block, items]) }
+
+    /// Даты в полях страницы и что на них в календаре — ответ на запрос dates.js.
+    private func dates(_ texts: [String], id: String) {
+        guard let library, AIPolicy(library).dates else { return reply(id, []) }
+        let ai = AIPolicy(library).draftTodos
+        let hm = Date.FormatStyle().hour().minute()
+        var out: [[String: Any]] = []
+        for (i, text) in texts.enumerated() where !text.isEmpty {
+            for m in DateDetector.detect(text) {
+                let status = calendars?.status(of: m, page: pageID) ?? DateStatus(state: .free, events: [])
+                guard status.state != .past else { continue }
+                out.append([
+                    "i": i, "from": m.range.location, "to": m.range.location + m.range.length, "text": m.text,
+                    "start": m.start.timeIntervalSince1970 * 1000, "end": m.end.map { $0.timeIntervalSince1970 * 1000 } ?? NSNull(),
+                    "hasTime": m.hasTime, "label": m.label, "state": status.state.rawValue, "ai": ai,
+                    "events": status.events.prefix(4).map { e in
+                        ["title": e.title, "page": e.pageID,
+                         "time": e.allDay ? "весь день" : e.start.formatted(hm)] as [String: Any]
+                    },
+                ])
+            }
+        }
+        reply(id, out)
+    }
+
+    private func dateAdd(_ body: [String: Any]) {
+        guard let start = (body["start"] as? Double).map({ Date(timeIntervalSince1970: $0 / 1000) }) else { return }
+        let own = body["context"] as? String ?? ""
+        let around = body["around"] as? String ?? ""
+        let context = around.isEmpty ? own : "Абзац с датой:\n\(own)\n\nСоседние абзацы (только для понимания):\n\(around)"
+        let text = body["text"] as? String ?? ""
+        onDateAdd?(EventDraft(title: Automation.fallbackTitle(own, match: text), start: start,
+                              end: (body["end"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) },
+                              hasTime: body["hasTime"] as? Bool ?? false, context: context, page: pageID,
+                              blockId: body["blockId"] as? String ?? ""))
+    }
 
     /// Названия и значки страниц для ссылок «/» и строк баз — отправляем, только если что-то поменялось.
     func updatePages() {
@@ -227,6 +273,10 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
                 if let library, let file = body["file"] as? String, !file.contains("/") {
                     NSWorkspace.shared.open(library.mediaDirectory.appendingPathComponent(file))
                 }
+            case "dates": dates(body["texts"] as? [String] ?? [], id: body["requestId"] as? String ?? "")
+            case "dateAdd": dateAdd(body)
+            case "openCalendar": onOpenCalendar?()
+            case "jsError": NSLog("Saturn: editor \(text)")
             case "open": if let url = URL(string: body["url"] as? String ?? ""), url.scheme != "file" { NSWorkspace.shared.open(url) }
             default: break
             }
@@ -342,6 +392,7 @@ struct PageView: View {
     @EnvironmentObject var workspace: Workspace
     @EnvironmentObject var integrations: Integrations
     @EnvironmentObject var meetings: MeetingRecorder
+    @EnvironmentObject var calendars: CalendarCenter
     let pageID: String
 
     @AppStorage(Paint.planetKey) private var planet = Paint.sky
@@ -350,35 +401,22 @@ struct PageView: View {
     @State private var processing: AIAction?
     @State private var aiError: String?
     @State private var confirmAction: AIAction?
+    @State private var eventDraft: EventDraft?
 
     var body: some View {
         if let page = library.page(pageID) {
             VStack(spacing: 0) {
                 toolbar(page)
-                ZStack(alignment: .top) {
-                    EditorWebView(controller: editor)
-                    if let processing {
-                        HStack(spacing: 8) {
-                            ProgressView().controlSize(.small)
-                            Text("\(integrations.defaultModel?.title ?? "Модель") · \(processing.title.lowercased())…")
-                                .font(Theme.text(12.5))
-                        }
-                        .padding(.horizontal, 14).frame(height: 34)
-                        .background(Capsule().fill(Theme.surface))
-                        .overlay(Capsule().strokeBorder(Theme.line))
-                        .shadow(color: .black.opacity(0.08), radius: 10, y: 4)
-                        .padding(.top, 12)
-                    }
-                }
-                .overlay(alignment: .bottom) {
-                    if meetings.folder(of: pageID) != nil { MeetingAskBar(pageID: pageID) }
-                }
+                editorArea
             }
             .onChange(of: meetings.touched) { _, t in
                 if t.page == pageID { editor.reload(accent: Theme.accent(planet)) }
             }
             .onAppear {
                 editor.onOpenPage = { [workspace] in workspace.open(.page($0)) }
+                editor.calendars = calendars
+                editor.onDateAdd = { eventDraft = $0 }
+                editor.onOpenCalendar = { [workspace] in workspace.open(.calendar) }
                 editor.open(pageID, library: library, integrations: integrations, accent: Theme.accent(planet))
             }
             .onChange(of: library.pages) { editor.updatePages() }
@@ -405,6 +443,36 @@ struct PageView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    private var editorArea: some View {
+        ZStack(alignment: .top) {
+            EditorWebView(controller: editor)
+            if let processing {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("\(integrations.defaultModel?.title ?? "Модель") · \(processing.title.lowercased())…")
+                        .font(Theme.text(12.5))
+                }
+                .padding(.horizontal, 14).frame(height: 34)
+                .background(Capsule().fill(Theme.surface))
+                .overlay(Capsule().strokeBorder(Theme.line))
+                .shadow(color: .black.opacity(0.08), radius: 10, y: 4)
+                .padding(.top, 12)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if meetings.folder(of: pageID) != nil { MeetingAskBar(pageID: pageID) }
+        }
+        .overlay(alignment: .topTrailing) {
+            if meetings.folder(of: pageID) != nil { MeetingDatesBar(pageID: pageID) { eventDraft = $0 } }
+        }
+        .sheet(item: $eventDraft) { d in
+            AddEventSheet(draft: d, canInsert: !d.blockId.isEmpty) { r in
+                if r.insertTodos, !r.todos.isEmpty { editor.insertTodos(after: d.blockId, r.todos) }
+            }
+        }
+        .onChange(of: calendars.events) { editor.refreshDates() }
     }
 
     private func toolbar(_ page: PageInfo) -> some View {
@@ -591,5 +659,70 @@ private struct MeetingAskBar: View {
             do { answer = try await meetings.ask(q, page: pageID) } catch { answer = error.localizedDescription }
             thinking = false
         }
+    }
+}
+
+/// Даты, о которых договорились на встрече: каждую можно внести в календарь — событие сошлётся на запись встречи.
+private struct MeetingDatesBar: View {
+    @EnvironmentObject var meetings: MeetingRecorder
+    @EnvironmentObject var calendars: CalendarCenter
+    @EnvironmentObject var library: Library
+    let pageID: String
+    let add: (EventDraft) -> Void
+    @State private var hidden = false
+
+    var body: some View {
+        let items = pending
+        if !hidden, AIPolicy(library).meetingDates, !items.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "calendar.badge.plus").foregroundStyle(Theme.muted)
+                    Text("Даты из встречи").font(Theme.text(12.5, weight: .semibold))
+                    Spacer()
+                    Button { hidden = true } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
+                        .buttonStyle(.plain).foregroundStyle(Theme.muted).help("Скрыть")
+                }
+                ForEach(items, id: \.0) { a, date in
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+                                 + (a.hasTime == true ? ", " + date.formatted(.dateTime.hour().minute()) : ""))
+                                .font(Theme.text(11.5, weight: .medium)).foregroundStyle(Theme.muted)
+                            Text(a.what).font(Theme.text(12.5)).lineLimit(2)
+                        }
+                        Spacer(minLength: 6)
+                        Button("В календарь") { add(draft(a, date)) }.buttonStyle(QuietButtonStyle()).controlSize(.small)
+                    }
+                }
+            }
+            .padding(12)
+            .frame(width: 290)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.surface))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.line))
+            .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
+            .padding(.top, 12).padding(.trailing, 18)
+        }
+    }
+
+    /// Будущие даты, которых ещё нет в календаре от этой записи.
+    private var pending: [(MeetingSummary.Agreed, Date)] {
+        guard let summary = meetings.summary(of: pageID) else { return [] }
+        return (summary.dates ?? []).compactMap { a in
+            guard let d = a.date else { return nil }
+            let m = DateDetector.Match(range: NSRange(location: 0, length: 0), text: a.when, start: d, end: nil, hasTime: a.hasTime == true)
+            let state = calendars.status(of: m, page: pageID).state
+            return state == .linked || state == .past ? nil : (a, d)
+        }
+    }
+
+    /// Задачи из саммари с тем же сроком сразу идут в событие — модели их собирать не нужно.
+    private func draft(_ a: MeetingSummary.Agreed, _ date: Date) -> EventDraft {
+        let tasks = (meetings.summary(of: pageID)?.tasks ?? []).filter { t in
+            guard let due = DateDetector.parse(t.due, now: date) else { return false }
+            return Calendar.current.isDate(due.start, inSameDayAs: date)
+        }.map { "\($0.who) — \($0.what)" }
+        let title = a.what.prefix(1).uppercased() + a.what.dropFirst()
+        return EventDraft(title: title, start: date, end: nil, hasTime: a.hasTime == true,
+                          context: "\(a.when): \(a.what)", page: pageID, todos: tasks)
     }
 }

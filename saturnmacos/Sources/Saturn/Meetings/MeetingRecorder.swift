@@ -218,8 +218,11 @@ final class MeetingRecorder: ObservableObject {
         hideLater(after: 30)
     }
 
+    /// Модели можно читать встречи: она активирована и это разрешено в Настройках → «Автоматизация и ИИ».
+    private var analyze: Bool { AIPolicy(library()).analyzeMeetings }
+
     /// Доля прогресса на расшифровку; остальное — саммари.
-    private var transcribeShare: Double { LocalLLM.available ? 0.6 : 1 }
+    private var transcribeShare: Double { analyze ? 0.6 : 1 }
 
     /// Обе дорожки встречи → реплики (и transcript.json рядом); note — что пошло не так.
     private func transcribe(_ dir: URL) async -> ([Phrase], String?) {
@@ -251,13 +254,20 @@ final class MeetingRecorder: ObservableObject {
 
     /// Саммари встроенной моделью → summary.json, notes.json и раздел «Саммари» на странице.
     private func summarize(dir: URL, page: String, phrases: [Phrase]) async {
-        guard LocalLLM.available, let lib = library() else { return }
+        guard analyze, let lib = library() else { return }
         stage = "Пишу саммари"
         let meta = MeetingMeta.load(dir)
         let share = transcribeShare
         do {
-            let (summary, notes) = try await MeetingSummarizer.summarize(phrases, owner: ownerName(), attendees: meta?.attendees ?? []) { p in
+            var (summary, notes) = try await MeetingSummarizer.summarize(phrases, owner: ownerName(), attendees: meta?.attendees ?? []) { p in
                 Task { @MainActor in self.progress = share + (1 - share) * p }
+            }
+            // «В пятницу», «завтра» — считаем от дня встречи, а не от дня, когда страницу откроют.
+            let day = meta?.started ?? Date()
+            summary.dates = summary.dates?.map { a in
+                var a = a
+                if let m = DateDetector.parse(a.when, now: day) { a.date = m.start; a.hasTime = m.hasTime }
+                return a
             }
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
@@ -332,9 +342,16 @@ final class MeetingRecorder: ObservableObject {
         return lib.directory.appendingPathComponent(String(text[r]), isDirectory: true)
     }
 
+    /// Саммари встречи со страницы — для панели «Даты из встречи».
+    func summary(of page: String) -> MeetingSummary? {
+        guard let dir = folder(of: page) else { return nil }
+        return (try? Data(contentsOf: dir.appendingPathComponent("summary.json"))).flatMap { try? JSONDecoder().decode(MeetingSummary.self, from: $0) }
+    }
+
     /// Вопрос о встрече — отвечает встроенная модель по расшифровке.
     func ask(_ question: String, page: String) async throws -> String {
-        guard LocalLLM.available else { throw MeetingError("Модели для встреч нет в этой сборке") }
+        guard LocalLLM.available else { throw MeetingError("Модель не активирована — Настройки → «Автоматизация и ИИ»") }
+        guard analyze else { throw MeetingError("Анализ встреч моделью выключен в Настройках → «Автоматизация и ИИ»") }
         guard let dir = folder(of: page),
               let data = try? Data(contentsOf: dir.appendingPathComponent("transcript.json")),
               let phrases = try? JSONDecoder().decode([Phrase].self, from: data) else { throw MeetingError("Расшифровка встречи не найдена") }
@@ -350,7 +367,10 @@ final class MeetingRecorder: ObservableObject {
         var info = "<b>\(meta.service)</b> · \(when) · \(minutes) мин"
         if !meta.attendees.isEmpty { info += "<br>Участники: " + Self.escape(meta.attendees.joined(separator: ", ")) }
 
-        let pending = phrases.isEmpty ? "Нечего пересказывать." : LocalLLM.available ? "Пишу саммари…" : "Модели для саммари нет в этой сборке."
+        let pending = phrases.isEmpty ? "Нечего пересказывать."
+            : analyze ? "Пишу саммари…"
+            : LocalLLM.available ? "Анализ встреч моделью выключен в Настройках → «Автоматизация и ИИ»."
+            : "Саммари пишет локальная модель — загрузите и активируйте её в Настройках → «Автоматизация и ИИ»."
         var blocks: [[String: Any]] = [
             Self.paragraph(info),
             Self.header("Саммари", 2),
@@ -380,6 +400,15 @@ final class MeetingRecorder: ObservableObject {
                 let due = t.due.isEmpty || t.due.localizedCaseInsensitiveContains("без срока") ? "" : " · <i>\(escape(t.due))</i>"
                 return "<b>\(escape(t.who))</b> — \(escape(t.what))\(due)"
             }, checklist: true)]
+        }
+        // Дата словами («30 октября в 15:00») — редактор сам подсветит её и предложит внести в календарь.
+        let dated = (s.dates ?? []).compactMap { a in a.date.map { (a, $0) } }
+        if !dated.isEmpty {
+            blocks += [header("Даты и сроки", 3), list(dated.map { a, d in
+                let when = d.formatted(.dateTime.day().month(.wide).locale(Locale(identifier: "ru_RU")))
+                    + (a.hasTime == true ? " в " + d.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute()) : "")
+                return "<b>\(escape(when))</b> — \(escape(a.what))"
+            })]
         }
         if !s.questions.isEmpty { blocks += [header("Возможно, остались открытыми", 3), list(s.questions.map(escape))] }
         if !s.topics.isEmpty {

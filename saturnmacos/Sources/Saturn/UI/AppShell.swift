@@ -21,6 +21,7 @@ struct AppShell: View {
             }
         }
         .sheet(isPresented: $workspace.settingsOpen) { SettingsView() }
+        .environmentObject(ModelStore.shared)
         .environmentObject(profiles.library)
         .foregroundStyle(Theme.ink)
         .tint(Theme.accent(planet))
@@ -38,6 +39,7 @@ struct AppShell: View {
         case .folder(let id): FolderRoute(folder: id).id(id)
         case .page(let id): PageView(pageID: id).id(id)
         case .mail: MailView()
+        case .calendar: CalendarView()
         case .news: NewsView()
         case .apps: AppsView()
         case .mcp: MCPView()
@@ -71,6 +73,7 @@ struct RouteLabel {
         switch route {
         case .dashboard: (symbol, emoji, title) = ("square.grid.2x2", "", "Дашборд")
         case .mail: (symbol, emoji, title) = ("envelope", "", "Почта")
+        case .calendar: (symbol, emoji, title) = ("calendar", "", "Календарь")
         case .news: (symbol, emoji, title) = ("newspaper", "", "Новости")
         case .apps: (symbol, emoji, title) = ("puzzlepiece.extension", "", "Приложения")
         case .mcp: (symbol, emoji, title) = ("point.3.connected.trianglepath.dotted", "", "Saturn MCP")
@@ -96,7 +99,7 @@ struct TabBar: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     ForEach(workspace.tabs) { tab in
-                        TabChip(tab: tab, label: RouteLabel(tab.route, library: library), active: tab.id == workspace.active)
+                        TabChip(tab: tab, label: RouteLabel(tab.route, library: library), active: tab.id == workspace.selectedTab)
                     }
                     Button { workspace.open(.dashboard) } label: { Image(systemName: "plus") }
                         .buttonStyle(IconButtonStyle())
@@ -156,7 +159,7 @@ private struct TabChip: View {
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(active ? Theme.surface : hovering ? Theme.hover : .clear))
         .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(active ? Theme.line : .clear))
         .contentShape(Rectangle())
-        .onTapGesture { workspace.active = tab.id }
+        .onTapGesture { workspace.select(tab.id) }
         .onHover { hovering = $0 }
         .draggable(tab.id.uuidString)
         .dropDestination(for: String.self) { items, _ in

@@ -531,7 +531,11 @@ struct CalendarWidget: View {
         let range = e.allDay ? "весь день"
             : e.start.formatted(.dateTime.hour().minute()) + "–" + e.end.formatted(.dateTime.hour().minute())
         let time = showDay ? when(e, now: now) : range
-        return Button { if let url = URL(string: e.link), !e.link.isEmpty { NSWorkspace.shared.open(url) } } label: {
+        return Button {
+            // Событие из заметки или встречи открывает свою страницу, остальные — ссылку на звонок.
+            if !e.pageID.isEmpty { calendars.openPage(e.pageID) }
+            else if let url = URL(string: e.link), !e.link.isEmpty { NSWorkspace.shared.open(url) }
+        } label: {
             HStack(alignment: .top, spacing: 8) {
                 Capsule().fill(e.tint ?? palette.meter).frame(width: 3)
                 VStack(alignment: .leading, spacing: 1) {
@@ -551,7 +555,7 @@ struct CalendarWidget: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(e.link.isEmpty ? e.calendar : "Открыть встречу")
+        .help(!e.pageID.isEmpty ? "Открыть заметку" : e.link.isEmpty ? e.calendar : "Открыть встречу")
     }
 
     /// «Телемост», «Переговорная 3», «Видеозвонок» или название календаря.

@@ -13,7 +13,7 @@ struct Profile: Codable, Identifiable, Hashable {
 
     enum Plan: String, Codable {
         case free, pro
-        /// Оплата прошла в браузере, ключ ещё не подтверждён сервером.
+        /// Из старых версий (ключ после оплаты). Читается как бесплатный, при входе в аккаунт заменяется.
         case pending
     }
 

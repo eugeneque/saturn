@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-./scripts/vendor-llm.sh
+BUNDLE_MODELS="${BUNDLE_MODELS:-0}" ./scripts/vendor-llm.sh
 swift build -c release
 
 APP=build/Saturn.app
@@ -15,11 +15,15 @@ cp "$BIN" "$APP/Contents/MacOS/Saturn"
 # Мост к «Сейчас играет» (грузится в /usr/bin/perl, см. MusicHub.swift).
 cp "$(dirname "$BIN")/libMusicBridge.dylib" "$APP/Contents/Resources/libMusicBridge.dylib"
 
-# Локальные модели для встреч (см. scripts/vendor-llm.sh): программы — рядом с бинарником, модели — в ресурсах.
+# Программы для локальных моделей (см. scripts/vendor-llm.sh) — рядом с бинарником.
+# Сами модели (~3 ГБ) в сборку не входят: Saturn скачивает их в Настройках → «Автоматизация и ИИ».
+# BUNDLE_MODELS=1 кладёт их внутрь (для разработки без загрузки) — тогда остаётся только активировать.
 cp vendor/whisper.cpp/build/bin/whisper-cli "$APP/Contents/MacOS/whisper-cli"
 cp vendor/llama.cpp/build/bin/llama-server "$APP/Contents/MacOS/llama-server"
-mkdir -p "$APP/Contents/Resources/models"
-cp vendor/models/*.gguf vendor/models/*.bin "$APP/Contents/Resources/models/"
+if [ "${BUNDLE_MODELS:-0}" = 1 ]; then
+    mkdir -p "$APP/Contents/Resources/models"
+    cp vendor/models/*.gguf vendor/models/*.bin "$APP/Contents/Resources/models/"
+fi
 
 # Блочный редактор (Editor.js, без сети) — открывается в WKWebView.
 cp -R Resources/editor "$APP/Contents/Resources/editor"
@@ -36,7 +40,12 @@ for s in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Saturn.icns"
 
-cat > "$APP/Contents/Info.plist" <<'PLIST'
+# Сервер аккаунтов и его публичный ключ подписи (GET /v1/license/public-key) для релизной сборки:
+# SATURN_SERVER=https://… SATURN_LICENSE_KEY=… ./scripts/build-app.sh. Без них — локальный сервер, ключ берётся при входе.
+SATURN_SERVER="${SATURN_SERVER:-}"
+SATURN_LICENSE_KEY="${SATURN_LICENSE_KEY:-}"
+
+cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -51,6 +60,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleVersion</key><string>1</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
+    <key>SaturnServer</key><string>$SATURN_SERVER</string>
+    <key>SaturnLicenseKey</key><string>$SATURN_LICENSE_KEY</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>

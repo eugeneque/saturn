@@ -57,8 +57,8 @@
       preview: '<div class="pv-page">↗ <u>Планы на год</u></div><div class="pv-page">↗ <u>Книги</u></div>' },
 
     { section: 'Медиа' },
-    { key: 'image', title: 'Изображение', icon: ICON.image, kw: 'image picture photo картинка изображение фото', block: ['media', { kind: 'image' }], desc: 'Загрузить или вставить ссылкой', preview: '<div class="pv-img"></div>' },
-    { key: 'video', title: 'Видео', icon: ICON.video, kw: 'video youtube vimeo видео ролик', block: ['media', { kind: 'video' }], desc: 'Файл или YouTube, Vimeo, Rutube', preview: '<div class="pv-img pv-video"><b>▶</b></div>' },
+    { key: 'image', title: 'Изображение', icon: ICON.image, kw: 'image picture photo картинка изображение фото', block: ['media', { kind: 'image' }], desc: 'Загрузить или вставить ссылкой', preview: '<div class="pv-img pv-photo"></div>' },
+    { key: 'video', title: 'Видео', icon: ICON.video, kw: 'video youtube vimeo видео ролик', block: ['media', { kind: 'video' }], desc: 'Файл или YouTube, Vimeo, Rutube', preview: '<div class="pv-img pv-video"><b>▶</b><div class="pv-player"><i>▶</i><span>1:04</span><u><s></s></u><span>3:33</span></div></div>' },
     { key: 'audio', title: 'Аудио', icon: ICON.audio, kw: 'audio sound music аудио звук музыка', block: ['media', { kind: 'audio' }], desc: 'Запись или музыка с проигрывателем',
       preview: '<div class="pv-audio"><b>▶</b>' + Array.from({ length: 22 }, (_, i) => `<i style="height:${6 + Math.round(Math.abs(Math.sin(i * 1.7)) * 18)}px"></i>`).join('') + '</div>' },
     { key: 'code', title: 'Код', hint: '```', icon: old.code?.icon, kw: 'code snippet код программа', block: ['code', {}], desc: 'Код с подсветкой синтаксиса', preview: pv('code') },

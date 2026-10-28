@@ -5,12 +5,12 @@ import AVFoundation
 /// Детектор речи Silero отрезает тишину — на ней Whisper любит выдумывать «Продолжение следует…».
 enum Whisper {
     private static var binary: URL? { Bundle.main.url(forAuxiliaryExecutable: "whisper-cli") }
-    private static var model: URL? { Bundle.main.url(forResource: "ggml-large-v3-turbo-q5_0", withExtension: "bin", subdirectory: "models") }
-    private static var vad: URL? { Bundle.main.url(forResource: "ggml-silero-v6.2.0", withExtension: "bin", subdirectory: "models") }
+    private static var model: URL? { ModelStore.path(ModelStore.files[1].name) }
+    private static var vad: URL? { ModelStore.path(ModelStore.files[2].name) }
 
-    /// Есть ли Whisper в сборке (в `swift build` без бандла — нет, тогда работает Apple).
+    /// Whisper скачан и модели активированы; иначе (и в `swift build` без бандла) расшифровывает Apple.
     static var available: Bool {
-        [binary, model, vad].allSatisfy { $0.map { FileManager.default.fileExists(atPath: $0.path) } ?? false }
+        ModelStore.isActive && [binary, model, vad].allSatisfy { $0.map { FileManager.default.fileExists(atPath: $0.path) } ?? false }
     }
 
     /// Фразы, которые Whisper выдумывает на шуме: титры из обучающих видео.

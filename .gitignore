@@ -4,3 +4,6 @@ build/
 vendor/
 .test-home/
 *.part
+node_modules/
+saturnadmin/data*/
+.env

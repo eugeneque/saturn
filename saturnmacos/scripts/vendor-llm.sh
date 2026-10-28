@@ -46,6 +46,8 @@ if [ ! -x "$SERVER" ]; then
     cmake --build vendor/llama.cpp/build --target llama-server -j "$(sysctl -n hw.ncpu)" >/dev/null
 fi
 
+# Сборка приложения моделей не берёт (их скачивает сам Saturn) — без BUNDLE_MODELS=1 только программы.
+[ "${BUNDLE_MODELS:-1}" = 1 ] || exit 0
 mkdir -p vendor/models
 fetch ggml-large-v3-turbo-q5_0.bin "$HF/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin" \
     394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2

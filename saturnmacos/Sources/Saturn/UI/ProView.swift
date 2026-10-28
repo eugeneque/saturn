@@ -14,13 +14,6 @@ enum ProPlan {
         return c.url
     }
 
-    /// Ключ сохраняется, но план становится Pro только после проверки на сервере — её добавим вместе с магазином.
-    @MainActor
-    static func activate(key: String, profiles: ProfileStore) {
-        Keychain.set(key, for: "\(profiles.current.id)/pro")
-        profiles.update { $0.plan = .pending }
-    }
-
     static let features: [(String, String, Bool)] = [
         ("square.stack", "Пространства и страницы без ограничений", false),
         ("envelope", "Больше почтовых ящиков", true),
@@ -33,8 +26,6 @@ enum ProPlan {
 
 struct ProView: View {
     @EnvironmentObject var profiles: ProfileStore
-    @State private var enteringKey = false
-    @State private var key = ""
     @State private var notReady = false
 
     var body: some View {
@@ -52,9 +43,11 @@ struct ProView: View {
                 }
                 .frame(height: 340)
 
+                AccountPanel()
+
                 HStack(alignment: .top, spacing: 16) {
-                    plan(title: "Бесплатный", price: "0 ₽", note: "Навсегда", current: profiles.current.plan == .free, pro: false)
-                    plan(title: "Pro", price: ProPlan.price, note: "в месяц", current: profiles.current.plan != .free, pro: true)
+                    plan(title: "Бесплатный", price: "0 ₽", note: "Навсегда", current: profiles.current.plan != .pro, pro: false)
+                    plan(title: "Pro", price: ProPlan.price, note: "в месяц", current: profiles.current.plan == .pro, pro: true)
                 }
 
                 VStack(alignment: .leading, spacing: 12) {
@@ -76,14 +69,9 @@ struct ProView: View {
             .frame(maxWidth: 980, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .alert("Ключ Saturn Pro", isPresented: $enteringKey) {
-            TextField("SATURN-XXXX-XXXX", text: $key)
-            Button("Активировать") { if !key.isEmpty { ProPlan.activate(key: key, profiles: profiles) } }
-            Button("Отмена", role: .cancel) {}
-        } message: { Text("Ключ приходит на почту после оплаты.") }
         .alert("Оплата ещё не открыта", isPresented: $notReady) {
             Button("Понятно", role: .cancel) {}
-        } message: { Text("Магазин Saturn Pro появится в одном из следующих обновлений. Сейчас все функции бесплатного плана доступны без ограничений.") }
+        } message: { Text("Магазин Saturn Pro появится в одном из следующих обновлений. А пока Pro можно получить, записавшись на тестирование.") }
     }
 
     private func plan(title: String, price: String, note: String, current: Bool, pro: Bool) -> some View {
@@ -91,7 +79,7 @@ struct ProView: View {
             HStack {
                 MonoLabel(title)
                 Spacer()
-                if current { Chip(text: profiles.current.plan == .pending && pro ? "Ждёт проверки" : "Текущий", color: .accentColor) }
+                if current { Chip(text: "Текущий", color: .accentColor) }
             }
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(price).font(Theme.display(40)).tracking(-1)
@@ -104,8 +92,6 @@ struct ProView: View {
                     Label("Оформить в браузере", systemImage: "arrow.up.right").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(PrimaryButtonStyle())
-                Button("У меня есть ключ") { enteringKey = true }.buttonStyle(.plain)
-                    .font(Theme.text(12.5, weight: .medium)).foregroundStyle(Theme.muted)
             } else {
                 Text("Пространства, страницы, редактор, почта, свои модели и Saturn MCP.")
                     .font(Theme.text(12.5)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)

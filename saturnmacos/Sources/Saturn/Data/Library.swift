@@ -103,6 +103,19 @@ enum Schema {
         db.exec("ALTER TABLE mail_accounts ADD COLUMN color TEXT NOT NULL DEFAULT ''")
         // Обложка страницы — JSON: градиент из галереи, ссылка или файл из папки covers профиля.
         db.exec("ALTER TABLE pages ADD COLUMN cover TEXT NOT NULL DEFAULT ''")
+        // Календарь Saturn: события из заметок и встреч (page_id — откуда), и куда каждое отправлено в интеграции.
+        // cal_calendars — календари подключённых аккаунтов: в них можно записывать.
+        db.exec("""
+        CREATE TABLE IF NOT EXISTS local_events(
+            id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', start REAL NOT NULL, end REAL NOT NULL,
+            all_day INTEGER NOT NULL DEFAULT 0, notes TEXT NOT NULL DEFAULT '', page_id TEXT NOT NULL DEFAULT '',
+            created REAL NOT NULL DEFAULT 0, remote_account TEXT NOT NULL DEFAULT '', remote_calendar TEXT NOT NULL DEFAULT '',
+            remote_href TEXT NOT NULL DEFAULT '');
+        CREATE INDEX IF NOT EXISTS local_events_start ON local_events(start);
+        CREATE TABLE IF NOT EXISTS cal_calendars(
+            account_id TEXT NOT NULL REFERENCES cal_accounts(id) ON DELETE CASCADE, url TEXT NOT NULL,
+            name TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '', UNIQUE(account_id, url));
+        """)
     }
 }
 

@@ -3,7 +3,7 @@ import ServiceManagement
 import SwiftUI
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, profile, saturn, models, mail, mcp, privacy, subscription, about
+    case general, profile, saturn, ai, models, mail, mcp, privacy, subscription, about
 
     var id: String { rawValue }
 
@@ -12,6 +12,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .general: return "Общее"
         case .profile: return "Профиль"
         case .saturn: return "Saturn"
+        case .ai: return "Автоматизация и ИИ"
         case .models: return "Модели"
         case .mail: return "Почта"
         case .mcp: return "Агенты и MCP"
@@ -26,6 +27,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .general: return "gearshape"
         case .profile: return "person.crop.circle"
         case .saturn: return "sparkles"
+        case .ai: return "wand.and.stars"
         case .models: return "cpu"
         case .mail: return "envelope"
         case .mcp: return "point.3.connected.trianglepath.dotted"
@@ -37,7 +39,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 
     var group: String {
         switch self {
-        case .general, .profile, .saturn: return "Предпочтения"
+        case .general, .profile, .saturn, .ai: return "Предпочтения"
         case .models, .mail, .mcp: return "Подключения"
         case .privacy, .subscription, .about: return "Аккаунт"
         }
@@ -113,6 +115,7 @@ struct SettingsView: View {
         case .general: GeneralSettings()
         case .profile: ProfileSettings()
         case .saturn: SaturnSettings()
+        case .ai: AISettings()
         case .models: ModelSettings()
         case .mail: MailSettings()
         case .mcp: MCPSettings()
@@ -147,7 +150,7 @@ struct SettingRow<Control: View>: View {
     }
 }
 
-private struct SettingsGroup<Content: View>: View {
+struct SettingsGroup<Content: View>: View {
     let title: String
     @ViewBuilder var content: Content
 
@@ -367,16 +370,18 @@ private struct PrivacySettings: View {
 private struct SubscriptionSettings: View {
     @EnvironmentObject var profiles: ProfileStore
     @EnvironmentObject var workspace: Workspace
+    @EnvironmentObject var account: AccountCenter
+    @AppStorage(AccountAPI.serverKey, store: AppPaths.defaults) private var server = ""
 
     var body: some View {
-        SettingRow(title: "План", subtitle: {
-            switch profiles.current.plan {
-            case .free: return "Бесплатный"
-            case .pending: return "Pro — оплата получена, ключ ждёт проверки"
-            case .pro: return "Saturn Pro"
-            }
-        }()) {
+        SettingRow(title: "Аккаунт", subtitle: account.phase == .signedIn ? account.email : "Не выполнен вход — войти и записаться на тест можно на странице Pro.") {
+            Button(account.phase == .signedIn ? "Открыть" : "Войти") { workspace.open(.pro) }.buttonStyle(QuietButtonStyle())
+        }
+        SettingRow(title: "План", subtitle: AccountPanel.planLine(account.license)) {
             Button(profiles.current.plan == .pro ? "Управлять" : "Узнать о Pro") { workspace.open(.pro) }.buttonStyle(PrimaryButtonStyle())
+        }
+        SettingRow(title: "Сервер аккаунтов", subtitle: "Для разработки. Пусто — \(AccountAPI.defaultServer.absoluteString). После смены войдите заново.") {
+            TextField("https://…", text: $server).textFieldStyle(.roundedBorder).frame(width: 240)
         }
     }
 }
