@@ -1,0 +1,201 @@
+import SwiftUI
+
+/// Главное окно: сайдбар слева, сверху — вкладки открытых страниц, ниже — содержимое активной вкладки.
+struct AppShell: View {
+    @EnvironmentObject var profiles: ProfileStore
+    @EnvironmentObject var workspace: Workspace
+    @AppStorage(Paint.planetKey) private var planet = Paint.sky
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Sidebar()
+                .frame(width: 256)
+                .background(Theme.sidebar)
+            Rectangle().fill(Theme.line).frame(width: 1)
+            VStack(spacing: 0) {
+                TabBar()
+                Rectangle().fill(Theme.line).frame(height: 1)
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Theme.surface)
+            }
+        }
+        .sheet(isPresented: $workspace.settingsOpen) { SettingsView() }
+        .environmentObject(profiles.library)
+        .foregroundStyle(Theme.ink)
+        .tint(Theme.accent(planet))
+        .ignoresSafeArea()
+        .frame(minWidth: 1040, minHeight: 640)
+        .onAppear { workspace.load(profile: profiles.current.id) }
+        .onChange(of: profiles.current.id) { workspace.load(profile: profiles.current.id) }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch workspace.activeRoute {
+        case .dashboard, nil: DashboardView()
+        case .space(let id): CollectionView(space: id, folder: nil).id(id)
+        case .folder(let id): FolderRoute(folder: id).id(id)
+        case .page(let id): PageView(pageID: id).id(id)
+        case .mail: MailView()
+        case .news: NewsView()
+        case .apps: AppsView()
+        case .mcp: MCPView()
+        case .settings: DashboardView() // старые сохранённые вкладки; «Настройки» теперь окно поверх
+        case .pro: ProView()
+        }
+    }
+}
+
+private struct FolderRoute: View {
+    @EnvironmentObject var library: Library
+    let folder: String
+
+    var body: some View {
+        if let f = library.folder(folder) {
+            CollectionView(space: f.spaceId, folder: f.id)
+        } else {
+            Text("Папка удалена").foregroundStyle(Theme.muted)
+        }
+    }
+}
+
+/// Заголовок и значок вкладки по маршруту.
+struct RouteLabel {
+    let symbol: String
+    let emoji: String
+    let title: String
+
+    @MainActor
+    init(_ route: Route, library: Library) {
+        switch route {
+        case .dashboard: (symbol, emoji, title) = ("square.grid.2x2", "", "Дашборд")
+        case .mail: (symbol, emoji, title) = ("envelope", "", "Почта")
+        case .news: (symbol, emoji, title) = ("newspaper", "", "Новости")
+        case .apps: (symbol, emoji, title) = ("puzzlepiece.extension", "", "Приложения")
+        case .mcp: (symbol, emoji, title) = ("point.3.connected.trianglepath.dotted", "", "Saturn MCP")
+        case .settings: (symbol, emoji, title) = ("gearshape", "", "Настройки")
+        case .pro: (symbol, emoji, title) = ("sparkles", "", "Saturn Pro")
+        case .space(let id):
+            let s = library.space(id)
+            (symbol, emoji, title) = ("square.stack", s?.icon ?? "", s?.name ?? "Пространство")
+        case .folder(let id): (symbol, emoji, title) = ("folder", "", library.folder(id)?.name ?? "Папка")
+        case .page(let id):
+            let p = library.page(id)
+            (symbol, emoji, title) = ("doc.text", p?.icon ?? "", p?.displayTitle ?? "Страница")
+        }
+    }
+}
+
+struct TabBar: View {
+    @EnvironmentObject var workspace: Workspace
+    @EnvironmentObject var library: Library
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    ForEach(workspace.tabs) { tab in
+                        TabChip(tab: tab, label: RouteLabel(tab.route, library: library), active: tab.id == workspace.active)
+                    }
+                    Button { workspace.open(.dashboard) } label: { Image(systemName: "plus") }
+                        .buttonStyle(IconButtonStyle())
+                        .help("Новая вкладка")
+                }
+                .padding(.horizontal, 10)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(height: 44)
+        .padding(.top, 4)
+        .background(WindowDragArea())
+        .background(Theme.sidebar)
+        .background {
+            // Горячие клавиши вкладок.
+            Group {
+                Button("") { workspace.closeActive() }.keyboardShortcut("w", modifiers: .command)
+                Button("") { workspace.selectNext(1) }.keyboardShortcut(.tab, modifiers: .control)
+                Button("") { workspace.selectNext(-1) }.keyboardShortcut(.tab, modifiers: [.control, .shift])
+                Button("") { workspace.open(.dashboard) }.keyboardShortcut("t", modifiers: .command)
+            }
+            .opacity(0)
+            .allowsHitTesting(false)
+        }
+    }
+}
+
+private struct TabChip: View {
+    @EnvironmentObject var workspace: Workspace
+    let tab: OpenTab
+    let label: RouteLabel
+    let active: Bool
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 7) {
+            if label.emoji.isEmpty {
+                Image(systemName: label.symbol).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Theme.muted)
+            } else {
+                Text(label.emoji).font(.system(size: 12))
+            }
+            Text(label.title)
+                .font(Theme.text(12.5, weight: active ? .medium : .regular))
+                .foregroundStyle(active ? Theme.ink : Theme.muted)
+                .lineLimit(1)
+            Button { workspace.close(tab.id) } label: {
+                Image(systemName: "xmark").font(.system(size: 8.5, weight: .bold)).frame(width: 16, height: 16)
+                    .background(Circle().fill(Theme.hover.opacity(hovering ? 1 : 0)))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Theme.muted)
+            .opacity(hovering || active ? 1 : 0)
+        }
+        .padding(.leading, 10).padding(.trailing, 6)
+        .frame(height: 30)
+        .frame(minWidth: 90, maxWidth: 210, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(active ? Theme.surface : hovering ? Theme.hover : .clear))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(active ? Theme.line : .clear))
+        .contentShape(Rectangle())
+        .onTapGesture { workspace.active = tab.id }
+        .onHover { hovering = $0 }
+        .draggable(tab.id.uuidString)
+        .dropDestination(for: String.self) { items, _ in
+            guard let s = items.first, let id = UUID(uuidString: s) else { return false }
+            workspace.move(id, before: tab.id)
+            return true
+        }
+        .contextMenu {
+            Button("Закрыть") { workspace.close(tab.id) }
+            Button("Закрыть другие") { workspace.closeOthers(tab.id) }
+        }
+    }
+}
+
+/// Шапка раздела: моно-подпись, serif-заголовок, подзаголовок, действия справа.
+struct SectionHeader<Actions: View>: View {
+    let label: String
+    let title: String
+    var italic = ""
+    var subtitle = ""
+    @ViewBuilder var actions: Actions
+
+    var body: some View {
+        HStack(alignment: .bottom) {
+            VStack(alignment: .leading, spacing: 8) {
+                MonoLabel(label)
+                SerifTitle(title, italic: italic, size: 34)
+                if !subtitle.isEmpty {
+                    Text(subtitle).font(Theme.text(13.5)).foregroundStyle(Theme.muted)
+                }
+            }
+            Spacer()
+            HStack(spacing: 8) { actions }
+        }
+    }
+}
+
+extension SectionHeader where Actions == EmptyView {
+    init(label: String, title: String, italic: String = "", subtitle: String = "") {
+        self.init(label: label, title: title, italic: italic, subtitle: subtitle) { EmptyView() }
+    }
+}

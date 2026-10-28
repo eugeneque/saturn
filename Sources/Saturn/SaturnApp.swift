@@ -1,0 +1,259 @@
+import AppKit
+import Combine
+import SwiftUI
+
+/// `Saturn --mcp` запускает MCP-сервер по stdio без интерфейса, иначе — обычное приложение.
+@main
+enum Entry {
+    static func main() {
+        if CommandLine.arguments.contains("--mcp") {
+            MCPServer.run()
+        } else {
+            SaturnApp.main()
+        }
+    }
+}
+
+struct SaturnApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) var app
+    @AppStorage(Paint.planetKey) private var planet = Paint.sky
+    @AppStorage(Paint.ringKey) private var ring = Paint.violet
+
+    var body: some Scene {
+        MenuBarExtra {
+            Button("Открыть Saturn") { app.showMain() }
+                .keyboardShortcut("o")
+            Button("Новая страница") { app.newPage() }
+                .keyboardShortcut("n")
+            Button(app.notchVisible ? "Спрятать Saturn" : "Показать Saturn") { app.toggleNotch() }
+            MeetingMenuItem(meetings: app.meetings)
+            Divider()
+            Picker("Основной цвет", selection: $planet) {
+                ForEach(Paint.allCases) { Text($0.title).tag($0) }
+            }
+            Picker("Перелив и кольцо", selection: $ring) {
+                ForEach(Paint.allCases) { Text($0.title).tag($0) }
+            }
+            Divider()
+            Button("Настройки…") { app.showMain(.settings) }
+                .keyboardShortcut(",")
+            Button("Выход") { NSApp.terminate(nil) }
+                .keyboardShortcut("q")
+        } label: {
+            Image(nsImage: SaturnMenuIcon.image)
+        }
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, ObservableObject {
+    static let agentsKey = "saturn.agents"
+
+    @Published var notchVisible = true
+
+    private var profiles: ProfileStore!
+    private let workspace = Workspace()
+    private let mail = MailCenter()
+    private let calendars = CalendarCenter()
+    private let integrations = Integrations()
+    let meetings = MeetingRecorder()
+    private var hub: ActivityHub!
+    private var music: MusicHub!
+    private var agents: AgentWatcher?
+    private var notch: NotchController?
+    private var mainWindow: NSWindow?
+    private var bag: Set<AnyCancellable> = []
+    private var lastMCP: Int64 = 0
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+        (Appearance(rawValue: UserDefaults.standard.string(forKey: Appearance.key) ?? "") ?? .system).apply()
+
+        do {
+            profiles = try ProfileStore()
+        } catch {
+            NSAlert(error: error).runModal()
+            NSApp.terminate(nil)
+            return
+        }
+        // Почта и модели живут в базе профиля — переподключаем их при смене профиля.
+        profiles.$library
+            .sink { [weak self] lib in
+                guard let self else { return }
+                DispatchQueue.main.async {
+                    self.mail.attach(library: lib, profile: self.profiles.current.id)
+                    self.calendars.attach(library: lib, profile: self.profiles.current.id)
+                    self.integrations.attach(library: lib, profile: self.profiles.current.id)
+                    self.lastMCP = lib.db.scalar("SELECT MAX(id) FROM mcp_log")
+                }
+            }
+            .store(in: &bag)
+
+        // Агенты через MCP пишут в ту же базу из другого процесса — подхватываем их изменения.
+        Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let lib = self.profiles?.library else { return }
+                let last = lib.db.scalar("SELECT MAX(id) FROM mcp_log")
+                if last != self.lastMCP { self.lastMCP = last; lib.reload() }
+            }
+        }
+
+        hub = ActivityHub()
+        music = MusicHub()
+        setAgentWatching(UserDefaults.standard.object(forKey: Self.agentsKey) as? Bool ?? true)
+
+        meetings.library = { [weak self] in self?.profiles?.library }
+        meetings.calendarEvent = { [weak self] in
+            // Идущая встреча из календаря (с запасом 10 минут на опоздание) даёт странице название и участников.
+            let now = Date()
+            return self?.calendars.events.first { !$0.allDay && $0.start.addingTimeInterval(-600) <= now && $0.end >= now }
+                .map { ($0.title, $0.attendees) }
+        }
+        meetings.ownerName = { [weak self] in self?.profiles?.current.name ?? "" }
+        meetings.openPage = { [weak self] in self?.showMain(.page($0)) }
+        // `--retranscribe <папка встречи>` — заново расшифровать записанную встречу (и пересчитать саммари),
+        // `--summarize <папка встречи>` — пересчитать только саммари; обе обновляют страницу встречи.
+        if let flag = ["--retranscribe", "--summarize"].first(where: CommandLine.arguments.contains),
+           let i = CommandLine.arguments.firstIndex(of: flag), i + 1 < CommandLine.arguments.count {
+            let dir = URL(fileURLWithPath: CommandLine.arguments[i + 1], isDirectory: true)
+            Task {
+                let page = flag == "--summarize" ? await self.meetings.resummarize(dir) : await self.meetings.retranscribe(dir)
+                await LocalLLM.shared.stop()
+                NSLog("Saturn: retranscribed \(dir.path) → \(page ?? "страница не найдена")")
+                NSApp.terminate(nil)
+            }
+            return
+        }
+
+        let hub = hub!, music = music!, meetings = meetings
+        notch = NotchController { _ in
+            NotchView(openMain: { [weak self] in self?.showMain() }, openInbox: { [weak self] in self?.newPage() })
+                .environmentObject(hub)
+                .environmentObject(music)
+                .environmentObject(meetings)
+        }
+
+        if CommandLine.arguments.contains("--show") { showMain() }
+        if let i = CommandLine.arguments.firstIndex(of: "--icon"), i + 1 < CommandLine.arguments.count {
+            Snapshot.icon(to: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
+            NSApp.terminate(nil)
+        }
+        if let i = CommandLine.arguments.firstIndex(of: "--widgets"), i + 1 < CommandLine.arguments.count {
+            Snapshot.widgets(to: URL(fileURLWithPath: CommandLine.arguments[i + 1]), profiles: profiles, mail: mail, calendars: calendars, workspace: workspace, hub: hub)
+            NSApp.terminate(nil)
+        }
+        // `--transcribe <аудио> <файл.txt>` — расшифровка без записи (для разработки; запускать через `open … --args`).
+        if let i = CommandLine.arguments.firstIndex(of: "--transcribe"), i + 2 < CommandLine.arguments.count {
+            let input = URL(fileURLWithPath: CommandLine.arguments[i + 1]), output = URL(fileURLWithPath: CommandLine.arguments[i + 2])
+            Task {
+                var text: String
+                if await Transcriber.authorize() {
+                    do {
+                        text = try await Transcriber.transcribe(input, speaker: .others) { _ in }
+                            .map { String(format: "%6.1f  ", $0.start) + $0.text }.joined(separator: "\n")
+                    } catch { text = "Ошибка: \(error.localizedDescription)" }
+                } else { text = "Нет разрешения на распознавание речи" }
+                try? text.write(to: output, atomically: true, encoding: .utf8)
+                NSApp.terminate(nil)
+            }
+            return
+        }
+        if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLine.arguments.count {
+            hub.post([ActivityEvent(source: "claude", project: "dreams", role: "user",
+                                    text: "Сделай нативное приложение базы знаний", ts: Date()),
+                      ActivityEvent(source: "claude", project: "dreams", role: "assistant",
+                                    text: "Готово: страницы, почта и Saturn MCP", ts: Date())], changed: false)
+            Snapshot.run(to: URL(fileURLWithPath: CommandLine.arguments[i + 1]), hub: hub)
+            NSApp.terminate(nil)
+        }
+    }
+
+    func setAgentWatching(_ on: Bool) {
+        if on, agents == nil {
+            let w = AgentWatcher()
+            w.onEvents = { [weak self] events in self?.hub.post(events, changed: false) }
+            w.start()
+            agents = w
+        } else if !on {
+            agents?.stop()
+            agents = nil
+        }
+    }
+
+    func showMain(_ route: Route? = nil) {
+        if mainWindow == nil {
+            let view = AppShell()
+                .environmentObject(profiles)
+                .environmentObject(workspace)
+                .environmentObject(mail)
+                .environmentObject(calendars)
+                .environmentObject(integrations)
+                .environmentObject(hub)
+                .environmentObject(music)
+                .environmentObject(meetings)
+                .environmentObject(self)
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 800),
+                                  styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                                  backing: .buffered, defer: false)
+            window.title = "Saturn"
+            // Светофор ложится прямо на сайдбар, вкладки — в полосу заголовка.
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+            window.contentViewController = NSHostingController(rootView: view)
+            window.isReleasedWhenClosed = false
+            window.delegate = self
+            window.setFrameAutosaveName("SaturnMain")
+            if !window.setFrameUsingName("SaturnMain") { window.center() }
+            mainWindow = window
+        }
+        if let route {
+            if workspace.tabs.isEmpty { workspace.load(profile: profiles.current.id) }
+            workspace.open(route)
+        }
+        NSApp.setActivationPolicy(.regular)
+        mainWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+
+    /// Новая страница в первом пространстве — из меню-бара и чёлки.
+    func newPage() {
+        let lib = profiles.library
+        let space = lib.spaces.first?.id ?? lib.createSpace(name: "Личное", icon: "🪐")
+        showMain(.page(lib.createPage(space: space, folder: nil)))
+    }
+
+    func toggleNotch() {
+        notchVisible.toggle()
+        notch?.setVisible(notchVisible)
+    }
+
+    /// saturn://pro/activate?key=… — возврат из браузера после оплаты.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls where url.scheme == "saturn" {
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            if url.host == "pro", let key = items.first(where: { $0.name == "key" })?.value, !key.isEmpty {
+                ProPlan.activate(key: key, profiles: profiles)
+                showMain(.pro)
+            }
+        }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showMain()
+        return true
+    }
+}
+
+/// Пункт меню-бара: записать встречу или остановить идущую запись.
+private struct MeetingMenuItem: View {
+    @ObservedObject var meetings: MeetingRecorder
+
+    var body: some View {
+        Button(meetings.isRecording ? "Остановить запись встречи" : "Записать встречу") { meetings.toggle() }
+            .disabled(meetings.phase == .processing)
+    }
+}

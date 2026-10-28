@@ -1,0 +1,595 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+import WebKit
+
+/// Где лежит редактор: в собранном приложении — Contents/Resources/editor, при `swift run` — папка Resources в репозитории.
+enum EditorBundle {
+    static var directory: URL {
+        if let res = Bundle.main.resourceURL?.appendingPathComponent("editor"),
+           FileManager.default.fileExists(atPath: res.appendingPathComponent("index.html").path) { return res }
+        return URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Resources/editor")
+    }
+}
+
+/// Владеет WKWebView с Editor.js и переводит его сообщения в изменения страницы.
+@MainActor
+final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler, WKNavigationDelegate {
+    let webView: WKWebView
+    private weak var library: Library?
+    private weak var integrations: Integrations?
+    private var pageID = ""
+    private var ready = false
+    private var pending: [String: Any]?
+    private var sentIndex: [[String: String]] = []
+    private let media = MediaSchemeHandler()
+    /// Открыть другую страницу (ссылка на страницу, строка базы данных).
+    var onOpenPage: ((String) -> Void)?
+
+    override init() {
+        let config = WKWebViewConfiguration()
+        config.preferences.setValue(true, forKey: "developerExtrasEnabled")
+        config.setURLSchemeHandler(media, forURLScheme: MediaSchemeHandler.scheme)
+        config.mediaTypesRequiringUserActionForPlayback = .all
+        webView = WKWebView(frame: .zero, configuration: config)
+        webView.setValue(false, forKey: "drawsBackground")
+        super.init()
+        config.userContentController.add(WeakHandler(self), name: "saturn")
+        webView.navigationDelegate = self
+        let dir = EditorBundle.directory
+        webView.loadFileURL(dir.appendingPathComponent("index.html"), allowingReadAccessTo: dir)
+    }
+
+    func open(_ page: String, library: Library, integrations: Integrations? = nil, accent: Color) {
+        self.library = library
+        if let integrations { self.integrations = integrations }
+        pageID = page
+        media.directory = library.mediaDirectory
+        let info = library.page(page)
+        sentIndex = pageIndex(library)
+        let doc: [String: Any] = [
+            "id": page,
+            "title": info?.title ?? "",
+            "icon": info?.icon ?? "",
+            "meta": meta(info),
+            "data": library.content(of: page),
+            "accent": accent.hexString,
+            "pages": sentIndex,
+            "cover": coverObject(library.cover(of: page)) ?? NSNull(),
+        ]
+        if ready { send(doc) } else { pending = doc }
+    }
+
+    /// Перечитать содержимое из базы (после обработки моделью или MCP).
+    func reload(accent: Color) {
+        guard let library else { return }
+        open(pageID, library: library, accent: accent)
+    }
+
+    func pickIcon() { webView.evaluateJavaScript("window.saturn.pickIcon()") }
+
+    /// Названия и значки страниц для ссылок «/» и строк баз — отправляем, только если что-то поменялось.
+    func updatePages() {
+        guard ready, let library else { return }
+        let index = pageIndex(library)
+        guard index != sentIndex else { return }
+        sentIndex = index
+        call("window.saturn.setPages", [index])
+    }
+
+    private func pageIndex(_ library: Library) -> [[String: String]] {
+        library.pages.map { p in
+            let path = ([library.space(p.spaceId)?.name ?? ""] + library.path(of: p.folderId).map(\.name))
+                .filter { !$0.isEmpty }.joined(separator: " / ")
+            return ["id": p.id, "title": p.title, "icon": p.icon, "path": path]
+        }
+    }
+
+    /// Обложка для редактора: своя картинка уходит data-URL — у WKWebView нет доступа к папке профиля.
+    private func coverObject(_ json: String) -> [String: Any]? {
+        guard let library, let data = json.data(using: .utf8),
+              var obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        if let file = Library.coverFile(json) {
+            let url = library.coversDirectory.appendingPathComponent(file)
+            guard let bytes = try? Data(contentsOf: url) else { return nil }
+            let mime = url.pathExtension.lowercased() == "gif" ? "image/gif" : url.pathExtension.lowercased() == "png" ? "image/png" : "image/jpeg"
+            obj["src"] = "data:\(mime);base64,\(bytes.base64EncodedString())"
+        }
+        return obj
+    }
+
+    /// Своя обложка: выбор файла, уменьшение до разумного размера, копия в папку профиля.
+    private func pickCover(id: String) {
+        guard let library else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = false
+        panel.message = "Выберите картинку для обложки"
+        panel.begin { [weak self] response in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                guard response == .OK, let src = panel.url, let file = Self.importCover(src, into: library.coversDirectory) else {
+                    self.reply(id, NSNull()); return
+                }
+                let json = #"{"kind":"image","file":"\#(file)","y":50}"#
+                library.setCover(self.pageID, json)
+                self.reply(id, self.coverObject(json) ?? NSNull())
+            }
+        }
+    }
+
+    nonisolated static func importCover(_ src: URL, into dir: URL) -> String? {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let name = UUID().uuidString
+        // GIF копируем как есть — чтобы не потерять анимацию.
+        if src.pathExtension.lowercased() == "gif" {
+            let dst = dir.appendingPathComponent(name + ".gif")
+            return (try? FileManager.default.copyItem(at: src, to: dst)) != nil ? dst.lastPathComponent : nil
+        }
+        guard let image = NSImage(contentsOf: src), let rep = image.representations.first else { return nil }
+        let w = CGFloat(rep.pixelsWide > 0 ? rep.pixelsWide : Int(image.size.width))
+        let h = CGFloat(rep.pixelsHigh > 0 ? rep.pixelsHigh : Int(image.size.height))
+        guard w > 0, h > 0 else { return nil }
+        let scale = min(1, 2400 / w)
+        let size = NSSize(width: (w * scale).rounded(), height: (h * scale).rounded())
+        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
+                                            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        image.draw(in: NSRect(origin: .zero, size: size), from: .zero, operation: .copy, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+        guard let jpeg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.86]) else { return nil }
+        let dst = dir.appendingPathComponent(name + ".jpg")
+        return (try? jpeg.write(to: dst)) != nil ? dst.lastPathComponent : nil
+    }
+
+    /// Файл для блоков «Изображение», «Видео», «Аудио», «Файл»: копия ложится в папку профиля, редактор получает её имя.
+    private func pickFile(kind: String, id: String) {
+        guard let library else { return reply(id, NSNull()) }
+        let panel = NSOpenPanel()
+        switch kind {
+        case "image": panel.allowedContentTypes = [.image]
+        case "video": panel.allowedContentTypes = [.movie]
+        case "audio": panel.allowedContentTypes = [.audio]
+        default: break
+        }
+        panel.allowsMultipleSelection = false
+        panel.message = ["image": "Выберите изображение", "video": "Выберите видео", "audio": "Выберите аудио"][kind] ?? "Выберите файл"
+        panel.begin { [weak self] response in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                guard response == .OK, let src = panel.url else { return self.reply(id, NSNull()) }
+                let dir = library.mediaDirectory
+                try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let name = UUID().uuidString + (src.pathExtension.isEmpty ? "" : "." + src.pathExtension.lowercased())
+                guard (try? FileManager.default.copyItem(at: src, to: dir.appendingPathComponent(name))) != nil else { return self.reply(id, NSNull()) }
+                let size = (try? src.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                self.reply(id, ["file": name, "name": src.lastPathComponent, "size": size])
+            }
+        }
+    }
+
+    /// Ответ на запрос редактора (Bridge.request в ui.js).
+    private func reply(_ id: String, _ value: Any) {
+        call("window.saturn.reply", [id, value])
+    }
+
+    private func call(_ fn: String, _ args: [Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: args, options: [.fragmentsAllowed]) else { return }
+        let list = String(decoding: data, as: UTF8.self).dropFirst().dropLast()
+        webView.evaluateJavaScript("\(fn)(\(list))")
+    }
+
+    /// Новая страница рядом с текущей — из «/» → Ссылка на страницу или из строки базы данных.
+    private func createPage(title: String, id: String) {
+        guard let library, let here = library.page(pageID) else { return reply(id, NSNull()) }
+        let new = library.createPage(space: here.spaceId, folder: here.folderId, title: title)
+        // Сначала индекс — чтобы ссылка сразу нашла новую страницу.
+        updatePages()
+        reply(id, ["id": new, "title": title, "icon": ""])
+    }
+
+    private func meta(_ p: PageInfo?) -> String {
+        guard let p else { return "" }
+        let f = Date.FormatStyle().day().month(.wide).hour().minute()
+        return "Создана \(p.created.formatted(f)) · изменена \(p.updated.formatted(.relative(presentation: .named)))"
+    }
+
+    private func send(_ doc: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: doc) else { return }
+        webView.evaluateJavaScript("window.saturn.load(\(String(decoding: data, as: UTF8.self)))")
+    }
+
+    nonisolated func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
+        let text = body["text"] as? String ?? ""
+        let data = body["data"] as? String ?? ""
+        MainActor.assumeIsolated {
+            switch type {
+            case "ready":
+                ready = true
+                if let p = pending { send(p); pending = nil }
+            case "change": library?.saveContent(pageID, data)
+            case "title": library?.setTitle(pageID, text)
+            case "icon": library?.setIcon(pageID, text)
+            case "ai": rewrite(text, action: body["action"] as? String ?? "", id: body["requestId"] as? String ?? "")
+            case "unfurl": unfurl(body["url"] as? String ?? "", id: body["requestId"] as? String ?? "")
+            case "openPage": if let id = body["id"] as? String, library?.page(id) != nil { onOpenPage?(id) }
+            case "createPage": createPage(title: text.isEmpty ? (body["title"] as? String ?? "") : text, id: body["requestId"] as? String ?? "")
+            case "renamePage": if let id = body["id"] as? String { library?.setTitle(id, body["title"] as? String ?? "") }
+            case "cover": library?.setCover(pageID, data)
+            case "pickCover": pickCover(id: body["requestId"] as? String ?? "")
+            case "pickFile": pickFile(kind: body["kind"] as? String ?? "file", id: body["requestId"] as? String ?? "")
+            case "openFile":
+                if let library, let file = body["file"] as? String, !file.contains("/") {
+                    NSWorkspace.shared.open(library.mediaDirectory.appendingPathComponent(file))
+                }
+            case "open": if let url = URL(string: body["url"] as? String ?? ""), url.scheme != "file" { NSWorkspace.shared.open(url) }
+            default: break
+            }
+        }
+    }
+
+    /// Переписывает выделенный фрагмент моделью по умолчанию и возвращает результат в редактор.
+    private func rewrite(_ text: String, action: String, id: String) {
+        Task {
+            var result: String?, error: String?
+            if let integrations, let model = integrations.defaultModel {
+                do {
+                    result = try await integrations.complete(model: model, system: SnippetAction.system(action), prompt: text)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                } catch let e {
+                    error = e.localizedDescription
+                }
+            } else {
+                error = "Подключите модель в «Приложениях» — и Saturn сможет переписывать текст."
+            }
+            guard let data = try? JSONSerialization.data(withJSONObject: [id, result as Any? ?? NSNull(), error as Any? ?? NSNull()] as [Any]) else { return }
+            let args = String(decoding: data, as: UTF8.self).dropFirst().dropLast()
+            _ = try? await webView.evaluateJavaScript("window.saturn.aiResult(\(args))")
+        }
+    }
+
+    /// Достаёт заголовок, картинку и значок ссылки для упоминания или закладки.
+    private func unfurl(_ url: String, id: String) {
+        Task {
+            let meta = await LinkPreview.fetch(url)
+            guard let data = try? JSONSerialization.data(withJSONObject: [id, meta] as [Any]) else { return }
+            let args = String(decoding: data, as: UTF8.self).dropFirst().dropLast()
+            _ = try? await webView.evaluateJavaScript("window.saturn.unfurlResult(\(args))")
+        }
+    }
+
+    /// Редактор никуда не уходит со своей страницы: внешние ссылки открываются в браузере.
+    /// Встраивания (YouTube, Figma, HTML-блок) живут в своих фреймах — им загружаться можно.
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+        guard let url = action.request.url, url.scheme != "file", url.scheme != "about" else { return decisionHandler(.allow) }
+        if let frame = action.targetFrame, !frame.isMainFrame { return decisionHandler(.allow) }
+        NSWorkspace.shared.open(url)
+        decisionHandler(.cancel)
+    }
+
+    /// WKUserContentController держит обработчик сильно — прокладка разрывает цикл.
+    private final class WeakHandler: NSObject, WKScriptMessageHandler {
+        weak var target: EditorController?
+        init(_ target: EditorController) { self.target = target }
+        func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
+            target?.userContentController(c, didReceive: m)
+        }
+    }
+}
+
+/// Отдаёт редактору файлы медиа-блоков из папки профиля: saturn-media://local/<имя>.
+/// Видео и аудио WebKit читает кусками — поэтому поддержан заголовок Range.
+final class MediaSchemeHandler: NSObject, WKURLSchemeHandler {
+    static let scheme = "saturn-media"
+    var directory: URL?
+
+    func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+        guard let url = task.request.url, let dir = directory else { return task.didFailWithError(URLError(.badURL)) }
+        let name = url.lastPathComponent
+        let file = dir.appendingPathComponent(name)
+        guard !name.contains("/"), name != "..", let data = try? Data(contentsOf: file, options: .mappedIfSafe) else {
+            return task.didFailWithError(URLError(.fileDoesNotExist))
+        }
+        var body = data, status = 200
+        var headers = [
+            "Content-Type": UTType(filenameExtension: file.pathExtension)?.preferredMIMEType ?? "application/octet-stream",
+            "Accept-Ranges": "bytes",
+        ]
+        if let range = task.request.value(forHTTPHeaderField: "Range"), let (lo, hi) = Self.bytes(range, count: data.count) {
+            body = data.subdata(in: lo..<(hi + 1))
+            status = 206
+            headers["Content-Range"] = "bytes \(lo)-\(hi)/\(data.count)"
+        }
+        headers["Content-Length"] = String(body.count)
+        guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers) else { return }
+        task.didReceive(response)
+        task.didReceive(body)
+        task.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+
+    /// «bytes=a-b», «bytes=a-», «bytes=-n» → границы включительно.
+    private static func bytes(_ header: String, count: Int) -> (Int, Int)? {
+        guard count > 0, header.hasPrefix("bytes=") else { return nil }
+        let parts = header.dropFirst(6).split(separator: ",").first?.split(separator: "-", omittingEmptySubsequences: false) ?? []
+        guard parts.count == 2 else { return nil }
+        let a = Int(parts[0].trimmingCharacters(in: .whitespaces)), b = Int(parts[1].trimmingCharacters(in: .whitespaces))
+        let lo: Int, hi: Int
+        switch (a, b) {
+        case let (a?, b?): (lo, hi) = (a, min(b, count - 1))
+        case let (a?, nil): (lo, hi) = (a, count - 1)
+        case let (nil, n?): (lo, hi) = (max(0, count - n), count - 1)
+        default: return nil
+        }
+        return lo <= hi && lo < count ? (lo, hi) : nil
+    }
+}
+
+private struct EditorWebView: NSViewRepresentable {
+    let controller: EditorController
+    func makeNSView(context: Context) -> WKWebView { controller.webView }
+    func updateNSView(_ nsView: WKWebView, context: Context) {}
+}
+
+struct PageView: View {
+    @EnvironmentObject var library: Library
+    @EnvironmentObject var workspace: Workspace
+    @EnvironmentObject var integrations: Integrations
+    @EnvironmentObject var meetings: MeetingRecorder
+    let pageID: String
+
+    @AppStorage(Paint.planetKey) private var planet = Paint.sky
+    @StateObject private var editor = EditorController()
+    @State private var confirmDelete = false
+    @State private var processing: AIAction?
+    @State private var aiError: String?
+    @State private var confirmAction: AIAction?
+
+    var body: some View {
+        if let page = library.page(pageID) {
+            VStack(spacing: 0) {
+                toolbar(page)
+                ZStack(alignment: .top) {
+                    EditorWebView(controller: editor)
+                    if let processing {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text("\(integrations.defaultModel?.title ?? "Модель") · \(processing.title.lowercased())…")
+                                .font(Theme.text(12.5))
+                        }
+                        .padding(.horizontal, 14).frame(height: 34)
+                        .background(Capsule().fill(Theme.surface))
+                        .overlay(Capsule().strokeBorder(Theme.line))
+                        .shadow(color: .black.opacity(0.08), radius: 10, y: 4)
+                        .padding(.top, 12)
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    if meetings.folder(of: pageID) != nil { MeetingAskBar(pageID: pageID) }
+                }
+            }
+            .onChange(of: meetings.touched) { _, t in
+                if t.page == pageID { editor.reload(accent: Theme.accent(planet)) }
+            }
+            .onAppear {
+                editor.onOpenPage = { [workspace] in workspace.open(.page($0)) }
+                editor.open(pageID, library: library, integrations: integrations, accent: Theme.accent(planet))
+            }
+            .onChange(of: library.pages) { editor.updatePages() }
+            .alert("Удалить страницу «\(page.displayTitle)»?", isPresented: $confirmDelete) {
+                Button("Удалить", role: .destructive) {
+                    library.deletePage(pageID)
+                    workspace.prune { $0 != .page(pageID) }
+                }
+                Button("Отмена", role: .cancel) {}
+            }
+            .alert("Модель не ответила", isPresented: Binding(get: { aiError != nil }, set: { if !$0 { aiError = nil } })) {
+                Button("Понятно", role: .cancel) {}
+            } message: { Text(aiError ?? "") }
+            .alert("\(confirmAction?.title ?? "")?", isPresented: Binding(get: { confirmAction != nil }, set: { if !$0 { confirmAction = nil } })) {
+                Button("Запустить") { if let a = confirmAction { run(a) } }
+                Button("Отмена", role: .cancel) {}
+            } message: {
+                Text("\(integrations.defaultModel?.title ?? "Модель") получит текст страницы и допишет ответ в конец.")
+            }
+        } else {
+            VStack(spacing: 8) {
+                SerifTitle("Страница", italic: "удалена", size: 26)
+                Text("Её больше нет в базе.").foregroundStyle(Theme.muted)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func toolbar(_ page: PageInfo) -> some View {
+        HStack(spacing: 6) {
+            crumbs(page)
+            Spacer()
+            Text(page.updated, format: .relative(presentation: .named))
+                .font(Theme.text(11.5)).foregroundStyle(Theme.faint)
+                .padding(.trailing, 6)
+            aiMenu
+            Menu {
+                Button("Сменить значок") { editor.pickIcon() }
+                if !page.icon.isEmpty { Button("Убрать значок") { library.setIcon(pageID, ""); editor.reload(accent: Theme.accent(planet)) } }
+                Menu("Переместить в") {
+                    ForEach(library.spaces) { s in
+                        Button(s.name) { library.move(page: pageID, space: s.id, folder: nil) }
+                        ForEach(library.folders.filter { $0.spaceId == s.id }) { f in
+                            Button("    " + library.path(of: f.id).map(\.name).joined(separator: " / ")) {
+                                library.move(page: pageID, space: s.id, folder: f.id)
+                            }
+                        }
+                    }
+                }
+                Button("Скопировать как Markdown") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString("# \(page.displayTitle)\n\n" + Blocks.markdown(library.content(of: pageID)), forType: .string)
+                }
+                Divider()
+                Button("Удалить страницу", role: .destructive) { confirmDelete = true }
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .foregroundStyle(Theme.muted)
+            .padding(.trailing, 4)
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 40)
+    }
+
+    private func crumbs(_ page: PageInfo) -> some View {
+        HStack(spacing: 4) {
+            if let s = library.space(page.spaceId) {
+                crumb(s.icon.isEmpty ? s.name : "\(s.icon) \(s.name)") { workspace.open(.space(s.id)) }
+            }
+            ForEach(library.path(of: page.folderId)) { f in
+                Text("/").foregroundStyle(Theme.faint)
+                crumb(f.name) { workspace.open(.folder(f.id)) }
+            }
+            Text("/").foregroundStyle(Theme.faint)
+            Text(page.displayTitle).foregroundStyle(Theme.ink).lineLimit(1).padding(.horizontal, 6)
+        }
+        .font(Theme.text(12.5))
+    }
+
+    private func crumb(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).lineLimit(1).padding(.horizontal, 6).frame(height: 24)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Theme.hover.opacity(0.0001)))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Theme.muted)
+    }
+
+    private var aiMenu: some View {
+        Menu {
+            if let model = integrations.defaultModel {
+                Section("Обработать — \(model.title)") {
+                    // Разрешения из карточки коннектора: отключённые скрыты, «спрашивать» — через подтверждение.
+                    ForEach(AIAction.allCases.filter { integrations.permission($0, for: model.provider) != .off }) { a in
+                        Button {
+                            if integrations.permission(a, for: model.provider) == .ask { confirmAction = a } else { run(a) }
+                        } label: { Label(a.title, systemImage: a.symbol) }
+                    }
+                }
+                Divider()
+            }
+            Button(integrations.defaultModel == nil ? "Подключить модель…" : "Модели…") { workspace.open(.apps) }
+        } label: {
+            Label("Обработать", systemImage: "sparkles").labelStyle(.titleAndIcon).font(Theme.text(12.5, weight: .medium))
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .disabled(processing != nil)
+    }
+
+    private func run(_ action: AIAction) {
+        guard let model = integrations.defaultModel, let page = library.page(pageID) else { return }
+        let source = "# \(page.displayTitle)\n\n" + Blocks.markdown(library.content(of: pageID))
+        processing = action
+        Task {
+            defer { processing = nil }
+            do {
+                let answer = try await integrations.complete(model: model, system: action.system, prompt: source)
+                var blocks = Blocks.blocks(library.content(of: pageID))
+                blocks.append(["type": "delimiter", "data": [:]])
+                blocks.append(["type": "header", "data": ["text": "\(action.title) · \(model.title)", "level": 3]])
+                blocks += Blocks.fromMarkdown(answer)
+                library.saveContent(pageID, Blocks.json(blocks))
+                editor.reload(accent: Theme.accent(planet))
+            } catch {
+                aiError = error.localizedDescription
+            }
+        }
+    }
+}
+
+extension Color {
+    var hexString: String {
+        let c = NSColor(self).usingColorSpace(.sRGB) ?? .systemTeal
+        return String(format: "#%02X%02X%02X", Int(c.redComponent * 255), Int(c.greenComponent * 255), Int(c.blueComponent * 255))
+    }
+}
+
+/// Что модель делает с выделенным фрагментом на панели форматирования.
+enum SnippetAction {
+    static func system(_ action: String) -> String {
+        let base = "Ты редактируешь фрагмент заметки. Верни только итоговый текст фрагмента — без кавычек, пояснений и Markdown."
+        switch action {
+        case "shorter": return base + " Сократи фрагмент примерно вдвое, сохранив смысл."
+        case "fix": return base + " Исправь орфографию, пунктуацию и грамматику, ничего больше не меняя."
+        case "translate": return base + " Если фрагмент на русском — переведи на английский, иначе — на русский."
+        default: return base + " Сделай фрагмент яснее и точнее, сохранив смысл, язык и примерную длину."
+        }
+    }
+}
+
+/// «Спросить о встрече» внизу страницы записанной встречи: отвечает встроенная модель по расшифровке.
+private struct MeetingAskBar: View {
+    @EnvironmentObject var meetings: MeetingRecorder
+    let pageID: String
+    @State private var question = ""
+    @State private var asked = ""
+    @State private var answer: String?
+    @State private var thinking = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if thinking || answer != nil {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(asked).font(Theme.text(12.5, weight: .semibold))
+                    if let answer {
+                        Text(answer).font(Theme.text(13)).textSelection(.enabled)
+                        HStack(spacing: 14) {
+                            Button("Добавить на страницу") {
+                                meetings.keep(question: asked, answer: answer, page: pageID)
+                                self.answer = nil
+                            }
+                            Button("Закрыть") { self.answer = nil }
+                        }
+                        .buttonStyle(.link).font(Theme.text(12))
+                    } else {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text("Ищу в расшифровке…").font(Theme.text(12.5)).foregroundStyle(Theme.muted)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack(spacing: 8) {
+                Image(systemName: "sparkles").foregroundStyle(Theme.muted)
+                TextField("Спросить о встрече: что решили по…, кто обещал…", text: $question)
+                    .textFieldStyle(.plain).font(Theme.text(13))
+                    .onSubmit(ask)
+                    .disabled(thinking)
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .frame(maxWidth: 640)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.surface))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.line))
+        .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
+        .padding(.horizontal, 24).padding(.bottom, 16)
+    }
+
+    private func ask() {
+        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty, !thinking else { return }
+        asked = q
+        question = ""
+        answer = nil
+        thinking = true
+        Task {
+            do { answer = try await meetings.ask(q, page: pageID) } catch { answer = error.localizedDescription }
+            thinking = false
+        }
+    }
+}

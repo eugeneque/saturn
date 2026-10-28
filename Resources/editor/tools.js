@@ -1,0 +1,614 @@
+// Собственные инструменты редактора Saturn: блок кода с языком и подсветкой, «невидимые» inline-инструменты
+// (нужны Editor.js только для того, чтобы санитайзер сохранял разметку) и плавающая панель форматирования.
+(function () {
+  const LANGUAGES = [
+    ['auto', 'Авто'], ['plaintext', 'Текст'], ['bash', 'Bash'], ['c', 'C'], ['cpp', 'C++'], ['csharp', 'C#'],
+    ['css', 'CSS'], ['go', 'Go'], ['graphql', 'GraphQL'], ['xml', 'HTML / XML'], ['java', 'Java'],
+    ['javascript', 'JavaScript'], ['json', 'JSON'], ['kotlin', 'Kotlin'], ['lua', 'Lua'], ['markdown', 'Markdown'],
+    ['objectivec', 'Objective-C'], ['php', 'PHP'], ['python', 'Python'], ['r', 'R'], ['ruby', 'Ruby'],
+    ['rust', 'Rust'], ['scss', 'SCSS'], ['sql', 'SQL'], ['swift', 'Swift'], ['typescript', 'TypeScript'],
+    ['yaml', 'YAML'], ['diff', 'Diff'], ['ini', 'INI / TOML'], ['makefile', 'Makefile'],
+  ];
+  const LANG_NAME = Object.fromEntries(LANGUAGES);
+  const DETECTABLE = LANGUAGES.map(([k]) => k).filter((k) => k !== 'auto' && k !== 'plaintext');
+
+  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const stripHTML = (s) => { const d = document.createElement('div'); d.innerHTML = (s || '').replace(/<br\s*\/?>/gi, '\n'); return d.textContent; };
+
+  /** Язык кода: highlight.js ищет лучшее совпадение среди знакомых языков. */
+  function detect(code) {
+    if (!code.trim()) return null;
+    const r = hljs.highlightAuto(code, DETECTABLE);
+    return r.relevance >= 5 ? r.language : null;
+  }
+
+  /** Похож ли выделенный текст на код: эвристики + уверенность highlight.js. */
+  function looksLikeCode(text) {
+    const t = text.trim();
+    if (t.length < 6) return null;
+    let score = 0;
+    if (/[{};]\s*$/m.test(t)) score++;
+    if (/\b(func|function|def|class|import|return|const|let|var|public|private|fn|struct|interface)\b/.test(t)) score++;
+    if (/(=>|->|::|\+=|===|!=|&&|\|\||<\/\w+>)/.test(t)) score++;
+    if (/^\s{2,}\S/m.test(t) && t.includes('\n')) score++;
+    if (/\b(SELECT|INSERT|UPDATE|DELETE)\b[\s\S]+\b(FROM|INTO|SET|WHERE)\b/i.test(t)) score += 2;
+    if (/^\s*[$#]\s?\w+/m.test(t) || /\b(sudo|npm|git|brew|cd|ls)\s/.test(t)) score++;
+    if (/[а-яё]{4,}\s+[а-яё]{4,}\s+[а-яё]{4,}/i.test(t) && score < 3) return null;
+    const lang = detect(t);
+    if (score >= 2 || (lang && hljs.highlightAuto(t, DETECTABLE).relevance >= 12)) return lang || 'plaintext';
+    return null;
+  }
+
+  // MARK: - Блок кода
+
+  class SaturnCode {
+    static get toolbox() {
+      return { title: 'Код', icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></svg>' };
+    }
+    static get enableLineBreaks() { return true; }
+    static get isReadOnlySupported() { return true; }
+    static get pasteConfig() { return { tags: ['PRE'] }; }
+    static get sanitize() { return { code: true, language: false, detected: false }; }
+    static get conversionConfig() {
+      return { export: 'code', import: (s) => ({ code: stripHTML(s), language: 'auto' }) };
+    }
+
+    constructor({ data, readOnly }) {
+      this.data = { code: data.code || '', language: data.language || 'auto' };
+      this.readOnly = readOnly;
+      this.detected = null;
+    }
+
+    render() {
+      const w = document.createElement('div');
+      w.className = 'sc-code';
+      w.innerHTML = `
+        <div class="sc-code-head">
+          <label class="sc-code-lang"><span></span><select></select></label>
+          <button type="button" class="sc-code-copy">Копировать</button>
+        </div>
+        <div class="sc-code-body"><pre class="sc-code-hl"><code class="hljs"></code></pre><textarea spellcheck="false"></textarea></div>`;
+      this.label = w.querySelector('.sc-code-lang span');
+      this.select = w.querySelector('select');
+      this.hl = w.querySelector('code');
+      this.input = w.querySelector('textarea');
+      for (const [k, name] of LANGUAGES) this.select.add(new Option(name, k));
+      this.select.value = LANG_NAME[this.data.language] ? this.data.language : 'auto';
+      this.select.addEventListener('change', () => { this.data.language = this.select.value; this.paint(); this.input.dispatchEvent(new Event('change')); });
+
+      this.input.value = this.data.code;
+      this.input.readOnly = this.readOnly;
+      this.input.placeholder = 'Код';
+      this.input.addEventListener('input', () => { this.data.code = this.input.value; this.paint(); });
+      this.input.addEventListener('keydown', (e) => {
+        // Tab — отступ, а не переход между блоками; Enter — перенос строки внутри кода.
+        if (e.key === 'Tab') { e.preventDefault(); document.execCommand('insertText', false, '  '); }
+        if (e.key === 'Enter' || e.key === 'Tab' || e.key === 'Backspace' || e.key.startsWith('Arrow')) e.stopPropagation();
+      });
+      w.querySelector('.sc-code-copy').addEventListener('click', (e) => {
+        navigator.clipboard?.writeText(this.data.code);
+        e.target.textContent = 'Скопировано';
+        setTimeout(() => { e.target.textContent = 'Копировать'; }, 1400);
+      });
+      this.paint();
+      return w;
+    }
+
+    paint() {
+      const code = this.data.code;
+      let lang = this.data.language;
+      if (lang === 'auto') {
+        this.detected = detect(code);
+        lang = this.detected || 'plaintext';
+        this.label.textContent = this.detected ? `${LANG_NAME[this.detected]} · авто` : 'Авто';
+      } else {
+        this.label.textContent = LANG_NAME[lang] || lang;
+      }
+      const html = lang === 'plaintext' ? esc(code) : hljs.highlight(code, { language: lang, ignoreIllegals: true }).value;
+      // Завершающий перевод строки — чтобы подсветка росла вместе с textarea.
+      this.hl.innerHTML = html + '\n';
+    }
+
+    onPaste(event) {
+      this.data.code = event.detail.data.textContent;
+      if (this.input) { this.input.value = this.data.code; this.paint(); }
+    }
+
+    save() {
+      return { code: this.data.code, language: this.data.language, detected: this.detected || '' };
+    }
+
+    validate(data) { return true; }
+  }
+
+  // MARK: - Inline-инструменты (только для санитайзера; интерфейс — плавающая панель)
+
+  const inline = (name, sanitize) => class {
+    static get isInline() { return true; }
+    static get title() { return name; }
+    static get sanitize() { return sanitize; }
+    render() { const b = document.createElement('button'); b.type = 'button'; b.hidden = true; return b; }
+    surround() {}
+    checkState() { return false; }
+  };
+
+  const Underline = inline('Подчёркнутый', { u: {} });
+  const Strike = inline('Зачёркнутый', { s: {}, strike: {} });
+  const TextColor = inline('Цвет', { span: { class: true } });
+  const Highlight = inline('Фон', { mark: { class: true } });
+  const Code = inline('Моноширинный', { code: { class: 'inline-code' } });
+
+  // MARK: - Плавающая панель форматирования
+
+  /** Через сколько после выделения показывать панель. */
+  const FORMAT_DELAY = 900;
+
+  const COLORS = [
+    ['gray', 'Серый'], ['brown', 'Коричневый'], ['orange', 'Оранжевый'], ['yellow', 'Жёлтый'], ['green', 'Зелёный'],
+    ['blue', 'Синий'], ['purple', 'Фиолетовый'], ['pink', 'Розовый'], ['red', 'Красный'],
+  ];
+
+  const ti = (body, sw = 1.8) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+  const tt = (body) => `<svg viewBox="0 0 24 24" fill="currentColor">${body}</svg>`;
+  const hIcon = (n) => tt(`<text x="0" y="18" font-family="-apple-system, sans-serif" font-size="17" font-weight="500">H</text><text x="14" y="21" font-family="-apple-system, sans-serif" font-size="11" font-weight="600">${n}</text>`);
+
+  /** Во что можно превратить блок: тип Editor.js, данные, иконка, описание и мини-превью для карточки сбоку. */
+  const BLOCK_TYPES = [
+    { key: 'text', type: 'paragraph', title: 'Текст', icon: ti('<path d="M5 5h14M12 5v14"/>'),
+      desc: 'Обычный абзац текста', preview: '<p>Просто начните писать — это обычный текст абзаца.</p>' },
+    { key: 'h1', type: 'header', data: { level: 1 }, title: 'Заголовок 1', icon: hIcon(1),
+      desc: 'Крупный заголовок раздела', preview: '<h1>Заголовок</h1><p class="pv-mute">Текст под ним…</p>' },
+    { key: 'h2', type: 'header', data: { level: 2 }, title: 'Заголовок 2', icon: hIcon(2),
+      desc: 'Заголовок поменьше', preview: '<h2>Заголовок</h2><p class="pv-mute">Текст под ним…</p>' },
+    { key: 'h3', type: 'header', data: { level: 3 }, title: 'Заголовок 3', icon: hIcon(3),
+      desc: 'Подзаголовок', preview: '<h3>Заголовок</h3><p class="pv-mute">Текст под ним…</p>' },
+    { key: 'h4', type: 'header', data: { level: 4 }, title: 'Заголовок 4', icon: hIcon(4),
+      desc: 'Самый маленький заголовок', preview: '<h4>Заголовок</h4><p class="pv-mute">Текст под ним…</p>' },
+    { key: 'ul', type: 'list', data: { style: 'unordered' }, title: 'Маркированный список',
+      icon: ti('<path d="M10 6h10M10 12h10M10 18h10"/><circle cx="4.5" cy="6" r="1.2" fill="currentColor"/><circle cx="4.5" cy="12" r="1.2" fill="currentColor"/><circle cx="4.5" cy="18" r="1.2" fill="currentColor"/>'),
+      desc: 'Простой список с точками', preview: '<ul><li>Колосс Родосский</li><li>Пирамида Хеопса</li><li>Висячие сады</li></ul>' },
+    { key: 'ol', type: 'list', data: { style: 'ordered' }, title: 'Нумерованный список',
+      icon: ti('<path d="M10 6h10M10 12h10M10 18h10"/><path d="M3.5 4.5 5 4v4M3.5 15.5c.3-.6.9-1 1.5-1 .8 0 1.3.5 1.3 1.1 0 .9-1.3 1.6-2.8 2.9h2.8" stroke-width="1.4"/>'),
+      desc: 'Список с номерами', preview: '<ol><li>Проснуться</li><li>Сварить кофе</li><li>Сделать главное</li></ol>' },
+    { key: 'todo', type: 'list', data: { style: 'checklist' }, title: 'Чек-лист',
+      icon: ti('<rect x="3" y="4" width="6" height="6" rx="1.5"/><path d="m4.5 16.5 1.5 1.5 3-3.5M12 7h8M12 17h8"/>'),
+      desc: 'Задачи с галочками', preview: '<div class="pv-todo on"><i></i><s>Купить билеты</s></div><div class="pv-todo"><i></i>Собрать вещи</div><div class="pv-todo"><i></i>Позвонить маме</div>' },
+    { key: 'quote', type: 'quote', title: 'Цитата', icon: tt('<path d="M4 18v-5.5C4 8.5 6 6 9.5 5.5v2.6C7.7 8.7 7 10 7 11.5h3V18H4Zm10 0v-5.5c0-4 2-6.5 5.5-7v2.6C17.7 8.7 17 10 17 11.5h3V18h-6Z"/>'),
+      desc: 'Выделить чужие слова', preview: '<blockquote>Лучший способ предсказать будущее — создать его.</blockquote>' },
+    { key: 'callout', type: 'warning', title: 'Выноска', icon: ti('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 9h8M8 13h5"/>'),
+      desc: 'Заметный блок, чтобы привлечь внимание', preview: '<div class="pv-callout"><span>💡</span><div>Не забудьте сохранить копию перед правками.</div></div>' },
+    { key: 'code', type: 'code', title: 'Код', icon: ti('<path d="m8 7-5 5 5 5M16 7l5 5-5 5"/>', 2),
+      desc: 'Код с подсветкой синтаксиса', preview: '<pre><b>const</b> hello = () =&gt;\n  console.log(<i>"Saturn"</i>);</pre>' },
+    { key: 'cols2', type: 'columns', data: { count: 2 }, title: '2 колонки', icon: ti('<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M12 4v16"/>'),
+      desc: 'Блок встанет в левую колонку, справа — пустая', preview: '<div class="pv-cols"><div><p>Текст блока</p></div><div class="pv-empty"></div></div>' },
+    { key: 'cols3', type: 'columns', data: { count: 3 }, title: '3 колонки', icon: ti('<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16M15 4v16"/>'),
+      desc: 'Блок встанет в первую из трёх колонок', preview: '<div class="pv-cols"><div><p>Текст блока</p></div><div class="pv-empty"></div><div class="pv-empty"></div></div>' },
+  ];
+
+  /** Ключ типа текущего блока для галочки и подписи на кнопке. */
+  const blockKey = (block) => {
+    const h = block.holder;
+    switch (block.name) {
+      case 'header': return h.querySelector('h1') ? 'h1' : h.querySelector('h3') ? 'h3' : h.querySelector('h4') ? 'h4' : 'h2';
+      case 'list': return h.querySelector('.cdx-list__checkbox, [class*="checklist"]') ? 'todo' : h.querySelector('ol') ? 'ol' : 'ul';
+      case 'quote': return 'quote';
+      case 'warning': return 'callout';
+      case 'code': return 'code';
+      default: return 'text';
+    }
+  };
+
+  /** Текст блока с разметкой — чтобы перенести его в блок другого типа. */
+  const blockHTML = (d) => {
+    if (typeof d.text === 'string') return d.text;
+    if (typeof d.message === 'string') return d.title ? `${d.title}<br>${d.message}` : d.message;
+    if (typeof d.code === 'string') return esc(d.code).replace(/\n/g, '<br>');
+    if (Array.isArray(d.items)) {
+      const out = [];
+      const walk = (items) => items.forEach((it) => { out.push(typeof it === 'string' ? it : it.content || ''); if (it.items) walk(it.items); });
+      walk(d.items);
+      return out.join('<br>');
+    }
+    return '';
+  };
+
+  /** Данные нового блока нужного типа с перенесённым текстом. */
+  const dataFor = (t, html) => {
+    switch (t.type) {
+      case 'header': return { text: html, level: t.data.level };
+      case 'list': {
+        const lines = html.split(/<br\s*\/?>/i).filter((s) => s.trim());
+        const meta = t.data.style === 'checklist' ? { checked: false } : {};
+        return { style: t.data.style, meta: {}, items: (lines.length ? lines : ['']).map((content) => ({ content, meta: { ...meta }, items: [] })) };
+      }
+      case 'quote': return { text: html, caption: '', alignment: 'left' };
+      case 'warning': return { title: '', message: html };
+      case 'code': return { code: stripHTML(html), language: 'auto' };
+      default: return { text: html };
+    }
+  };
+
+  const AI_ACTIONS = [
+    ['improve', 'Улучшить текст'], ['shorter', 'Сделать короче'], ['fix', 'Исправить ошибки'], ['translate', 'Перевести RU ⇄ EN'],
+  ];
+
+  const icon = {
+    sparkles: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M10 3.5 11.6 8a3 3 0 0 0 1.9 1.9L18 11.5l-4.5 1.6a3 3 0 0 0-1.9 1.9L10 19.5l-1.6-4.5a3 3 0 0 0-1.9-1.9L2 11.5l4.5-1.6A3 3 0 0 0 8.4 8L10 3.5Zm8 9 .8 2.2c.15.4.45.7.85.85l2.2.8-2.2.8c-.4.15-.7.45-.85.85L18 21.2l-.8-2.2a1.4 1.4 0 0 0-.85-.85l-2.2-.8 2.2-.8c.4-.15.7-.45.85-.85l.8-2.2Zm1-10 .5 1.4c.1.25.3.45.55.55L21.4 5l-1.4.5a.9.9 0 0 0-.55.55L19 7.5l-.5-1.4a.9.9 0 0 0-.55-.55L16.6 5l1.4-.5a.9.9 0 0 0 .55-.55L19 2.5Z"/></svg>',
+    chevron: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 10l5 5 5-5z"/></svg>',
+    bold: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z"/></svg>',
+    italic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 5h5M5 19h5M15 5 9 19"/></svg>',
+    underline: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 4v6a5 5 0 0 0 10 0V4M5 20h14"/></svg>',
+    strike: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12h16M16.5 7.5C16 5.8 14.3 5 12 5c-2.8 0-4.5 1.3-4.5 3.2M7.5 16.5C8 18.2 9.7 19 12 19c2.8 0 4.5-1.3 4.5-3.2"/></svg>',
+    code: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></svg>',
+    link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
+    block: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h9"/></svg>',
+  };
+
+  class FormatBar {
+    constructor(getEditor, post) {
+      this.getEditor = getEditor;
+      this.post = post;
+      this.timer = null;
+      this.range = null;
+      this.pending = {};
+      this.build();
+      document.addEventListener('selectionchange', () => this.onSelection());
+      window.addEventListener('scroll', () => this.visible && this.place(), { passive: true });
+      window.addEventListener('resize', () => this.visible && this.place());
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') this.hide(); });
+    }
+
+    get visible() { return this.el.classList.contains('visible'); }
+
+    build() {
+      const el = document.createElement('div');
+      el.className = 'fbar';
+      el.innerHTML = `
+        <div class="fbar-ai" data-pop="ai" data-tip="Saturn AI">${icon.sparkles}</div>
+        <div class="fbar-group">
+          <button data-pop="block" class="fbar-select" data-tip="Тип блока">${icon.block}<span class="fbar-block-name">Текст</span>${icon.chevron}</button>
+          <i class="fbar-sep"></i>
+          <button data-pop="color" class="fbar-color" data-tip="Цвет и фон"><span class="fbar-dot">A</span></button>
+        </div>
+        <div class="fbar-group">
+          <button data-cmd="bold" data-tip="Жирный" data-key="⌘B">${icon.bold}</button>
+          <button data-cmd="underline" data-tip="Подчёркнутый" data-key="⌘U">${icon.underline}</button>
+          <button data-cmd="italic" data-tip="Курсив" data-key="⌘I">${icon.italic}</button>
+          <button data-cmd="strikeThrough" data-tip="Зачёркнутый" data-key="⌘⇧X">${icon.strike}</button>
+        </div>
+        <div class="fbar-group">
+          <button data-act="inlineCode" data-tip="Моноширинный" data-key="⌘E">${icon.code}</button>
+          <button data-pop="link" data-tip="Ссылка" data-key="⌘K">${icon.link}</button>
+        </div>
+        <div class="fbar-group fbar-codehint" hidden>
+          <button data-act="toCode" data-tip="Сделать блоком кода"><span class="fbar-lang"></span><span class="fbar-arrow">→ блок кода</span></button>
+        </div>
+        <div class="fbar-pop" hidden></div>
+        <div class="fbar-preview" hidden></div>
+        <div class="fbar-tip" hidden></div>`;
+      document.body.appendChild(el);
+      this.el = el;
+      this.pop = el.querySelector('.fbar-pop');
+      this.tip = el.querySelector('.fbar-tip');
+      this.preview = el.querySelector('.fbar-preview');
+
+      // Клик по панели не должен снимать выделение в тексте.
+      el.addEventListener('mousedown', (e) => { if (!e.target.closest('input')) e.preventDefault(); });
+      el.addEventListener('click', (e) => this.onClick(e));
+      el.addEventListener('mouseover', (e) => {
+        this.showTip(e.target.closest('[data-tip]'));
+        const item = e.target.closest('.fbar-type');
+        if (item || !e.target.closest('.fbar-pop-types')) this.showPreview(item);
+      });
+      el.addEventListener('mouseleave', () => { this.showTip(null); this.showPreview(null); });
+    }
+
+    // MARK: Показ
+
+    selectionInEditor() {
+      const sel = document.getSelection();
+      if (!sel || sel.rangeCount === 0 || sel.isCollapsed || !sel.toString().trim()) return null;
+      const node = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement);
+      if (!node || !node.closest('#editor [contenteditable="true"]') || node.closest('.sc-code')) return null;
+      return sel;
+    }
+
+    onSelection() {
+      clearTimeout(this.timer);
+      if (this.el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+      const sel = this.selectionInEditor();
+      if (!sel) { if (!this.pending.ai) this.hide(); return; }
+      this.range = sel.getRangeAt(0).cloneRange();
+      if (this.visible) { this.place(); this.refresh(); return; }
+      this.timer = setTimeout(() => { if (this.selectionInEditor()) this.show(); }, FORMAT_DELAY);
+    }
+
+    show() {
+      this.closePop();
+      this.refresh();
+      this.place();
+      this.el.classList.add('visible');
+    }
+
+    hide() {
+      clearTimeout(this.timer);
+      this.el.classList.remove('visible');
+      this.closePop();
+      this.showTip(null);
+    }
+
+    place() {
+      if (!this.range) return;
+      const r = this.range.getBoundingClientRect();
+      const w = this.el.offsetWidth || 560, h = this.el.offsetHeight || 46;
+      let x = r.left + r.width / 2 - w / 2;
+      x = Math.max(12, Math.min(x, window.innerWidth - w - 12));
+      let y = r.top - h - 12;
+      this.el.classList.toggle('below', y < 8);
+      if (y < 8) y = r.bottom + 12;
+      this.el.style.left = `${x}px`;
+      this.el.style.top = `${y}px`;
+    }
+
+    refresh() {
+      for (const b of this.el.querySelectorAll('[data-cmd]')) {
+        b.classList.toggle('on', document.queryCommandState(b.dataset.cmd));
+      }
+      const block = this.currentBlock();
+      this.blockKey = block ? blockKey(block) : 'text';
+      const type = BLOCK_TYPES.find((t) => t.key === this.blockKey);
+      this.el.querySelector('.fbar-block-name').textContent = type.title;
+      this.el.querySelector('.fbar-select').firstElementChild.outerHTML = type.icon;
+
+      const lang = looksLikeCode(this.range ? this.range.toString() : '');
+      const hint = this.el.querySelector('.fbar-codehint');
+      hint.hidden = !lang;
+      this.codeLang = lang;
+      if (lang) this.el.querySelector('.fbar-lang').textContent = lang === 'plaintext' ? 'Похоже на код' : `Похоже на ${LANG_NAME[lang] || lang}`;
+    }
+
+    /** Редактор, которому принадлежит выделение: основной или вложенный в колонку. */
+    currentEditor() {
+      const node = this.range && this.range.startContainer;
+      return (node && window.SaturnUI?.Editors.owner(node)?.editor) || this.getEditor();
+    }
+
+    currentBlock() {
+      const editor = this.currentEditor();
+      if (!editor || !this.range) return null;
+      const node = this.range.startContainer.nodeType === 1 ? this.range.startContainer : this.range.startContainer.parentElement;
+      const holder = node && node.closest('.ce-block');
+      if (!holder) return null;
+      const index = [...holder.parentElement.children].indexOf(holder);
+      return editor.blocks.getBlockByIndex(index);
+    }
+
+    restore() {
+      if (!this.range) return;
+      const sel = document.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(this.range);
+    }
+
+    // MARK: Подсказки
+
+    showTip(target) {
+      clearTimeout(this.tipTimer);
+      if (!target || !this.pop.hidden) { this.tip.hidden = true; return; }
+      this.tipTimer = setTimeout(() => {
+        const key = target.dataset.key ? `<kbd>${target.dataset.key}</kbd>` : '';
+        this.tip.innerHTML = `${target.dataset.tip}${key}`;
+        this.tip.hidden = false;
+        const br = target.getBoundingClientRect(), pr = this.el.getBoundingClientRect();
+        this.tip.style.left = `${br.left - pr.left + br.width / 2}px`;
+      }, 350);
+    }
+
+    // MARK: Действия
+
+    onClick(e) {
+      const btn = e.target.closest('button, [data-pop], [data-color], [data-type], [data-ai], [data-lang]');
+      if (!btn) return;
+      if (btn.dataset.cmd) {
+        this.restore();
+        document.execCommand(btn.dataset.cmd);
+        this.range = document.getSelection().getRangeAt(0).cloneRange();
+        this.refresh();
+      } else if (btn.dataset.pop) {
+        this.openPop(btn.dataset.pop, btn);
+      } else if (btn.dataset.act === 'inlineCode') {
+        this.wrap('code', 'inline-code');
+      } else if (btn.dataset.act === 'toCode') {
+        this.toCodeBlock(this.codeLang);
+      } else if (btn.dataset.color !== undefined) {
+        this.wrap(btn.dataset.kind === 'bg' ? 'mark' : 'span', btn.dataset.color ? `sc-${btn.dataset.kind === 'bg' ? 'bg' : 'c'}-${btn.dataset.color}` : null);
+      } else if (btn.dataset.type) {
+        this.convert(btn.dataset.type);
+      } else if (btn.dataset.ai) {
+        this.askAI(btn.dataset.ai);
+      }
+    }
+
+    openPop(kind, anchor) {
+      if (!this.pop.hidden && this.pop.dataset.kind === kind) { this.closePop(); return; }
+      this.showTip(null);
+      this.pop.dataset.kind = kind;
+      let html = '';
+      if (kind === 'color') {
+        const row = (k, title) => `<div class="fbar-pop-title">${title}</div><div class="fbar-swatches">
+          <button data-color="" data-kind="${k}" class="sw sw-none" title="Без цвета">A</button>
+          ${COLORS.map(([c, n]) => `<button data-color="${c}" data-kind="${k}" class="sw ${k === 'bg' ? 'sc-bg-' + c : 'sc-c-' + c}" title="${n}">A</button>`).join('')}
+        </div>`;
+        html = row('text', 'Цвет текста') + row('bg', 'Фон');
+      } else if (kind === 'block') {
+        // В колонке ещё одни колонки не нужны.
+        const nested = !!this.currentBlock()?.holder.parentElement.closest('.cols');
+        html = `<div class="fbar-pop-title">Превратить в</div>` + BLOCK_TYPES.filter((t) => !(nested && t.type === 'columns')).map((t) =>
+          `<button data-type="${t.key}" class="fbar-item fbar-type${t.key === this.blockKey ? ' current' : ''}">${t.icon}<span>${t.title}</span>${t.key === this.blockKey ? '<svg class="fbar-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7"/></svg>' : ''}</button>`).join('');
+      } else if (kind === 'ai') {
+        html = `<div class="fbar-pop-title">Saturn AI · выделенный текст</div>` +
+          AI_ACTIONS.map(([k, n]) => `<button data-ai="${k}" class="fbar-item">${icon.sparkles}${n}</button>`).join('');
+      } else if (kind === 'link') {
+        html = `<form class="fbar-link"><input type="url" placeholder="Вставьте ссылку и нажмите Enter"></form>`;
+      }
+      this.pop.innerHTML = html;
+      this.pop.classList.toggle('fbar-pop-types', kind === 'block');
+      this.pop.hidden = false;
+      const ar = anchor.getBoundingClientRect(), br = this.el.getBoundingClientRect();
+      this.pop.style.left = `${Math.max(0, ar.left - br.left)}px`;
+      // Длинный список не должен уходить за край окна.
+      this.pop.style.maxHeight = '';
+      const pr = this.pop.getBoundingClientRect();
+      if (pr.bottom > window.innerHeight - 12) this.pop.style.maxHeight = `${Math.max(160, window.innerHeight - 12 - pr.top)}px`;
+      if (kind === 'link') {
+        const form = this.pop.querySelector('form'), input = form.querySelector('input');
+        setTimeout(() => input.focus(), 30);
+        form.addEventListener('submit', (ev) => {
+          ev.preventDefault();
+          let url = input.value.trim();
+          if (url && !/^[a-z]+:/i.test(url)) url = 'https://' + url;
+          this.restore();
+          if (url) document.execCommand('createLink', false, url);
+          this.hide();
+        });
+      }
+    }
+
+    closePop() {
+      if (this.pop) { this.pop.hidden = true; this.pop.innerHTML = ''; }
+      this.showPreview(null);
+    }
+
+    /** Карточка-превью рядом с меню типов: как будет выглядеть блок. */
+    showPreview(item) {
+      if (!this.preview) return;
+      const t = item && BLOCK_TYPES.find((x) => x.key === item.dataset.type);
+      if (!t) { this.preview.hidden = true; return; }
+      this.preview.innerHTML = `<div class="pv-sheet">${t.preview}</div><div class="pv-desc">${t.desc}</div>`;
+      this.preview.hidden = false;
+      const pr = this.pop.getBoundingClientRect(), ir = item.getBoundingClientRect(), br = this.el.getBoundingClientRect();
+      const w = this.preview.offsetWidth, h = this.preview.offsetHeight;
+      let x = pr.right + 8;
+      if (x + w > window.innerWidth - 8) x = pr.left - w - 8;
+      const y = Math.max(8, Math.min(ir.top - 6, window.innerHeight - h - 8));
+      this.preview.style.left = `${x - br.left}px`;
+      this.preview.style.top = `${y - br.top}px`;
+    }
+
+    /** Оборачивает выделение в тег с классом; без класса — снимает такую разметку. Повторный цвет меняет класс, а не вкладывает. */
+    wrap(tag, cls) {
+      this.restore();
+      const sel = document.getSelection();
+      if (!sel.rangeCount) return;
+      const range = sel.getRangeAt(0);
+      const kind = tag === 'span' ? 'span[class^="sc-c-"]' : tag === 'mark' ? 'mark' : 'code.inline-code';
+      const base = range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement;
+      const owner = base.closest(kind);
+      const editable = base.closest('[contenteditable="true"]');
+      let target = null;
+
+      if (owner && range.toString() === owner.textContent) {
+        if (cls) { owner.className = cls; target = owner; } else { const first = owner.firstChild; owner.replaceWith(...owner.childNodes); target = first; }
+      } else {
+        const frag = range.extractContents();
+        frag.querySelectorAll(kind).forEach((n) => n.replaceWith(...n.childNodes));
+        if (cls) {
+          const el = document.createElement(tag);
+          el.className = cls;
+          el.appendChild(frag);
+          range.insertNode(el);
+          target = el;
+        } else {
+          range.insertNode(frag);
+        }
+      }
+      if (target && target.nodeType === 1) {
+        const r = document.createRange();
+        r.selectNodeContents(target);
+        sel.removeAllRanges();
+        sel.addRange(r);
+        this.range = r.cloneRange();
+      }
+      // Editor.js узнаёт об изменении через MutationObserver, но «input» надёжнее для сохранения.
+      editable?.dispatchEvent(new Event('input', { bubbles: true }));
+      this.closePop();
+      this.place();
+    }
+
+    async convert(key) {
+      const t = BLOCK_TYPES.find((x) => x.key === key);
+      const block = this.currentBlock();
+      const editor = this.currentEditor();
+      const from = block ? blockKey(block) : null;
+      this.hide();
+      if (!t || !block || !editor || from === key) return;
+      try {
+        const index = editor.blocks.getBlockIndex(block.id);
+        const saved = await block.save();
+        if (t.type === 'columns') {
+          // Блок переезжает в первую колонку как есть.
+          const n = t.data.count;
+          const columns = Array.from({ length: n }, (_, i) => ({ width: 100 / n, blocks: i ? [] : [{ type: saved.tool, data: saved.data }] }));
+          editor.blocks.insert('columns', { columns }, {}, index, true, true);
+        } else if (block.name === t.type && t.data) {
+          // Тот же инструмент, другой вариант (уровень заголовка, вид списка) — пункты списка сохраняются.
+          const data = { ...t.data };
+          if (t.type === 'list') data.items = saved.data.items.map(function fix(it) {
+            return { ...it, meta: t.data.style === 'checklist' ? { checked: !!it.meta?.checked } : {}, items: (it.items || []).map(fix) };
+          });
+          await editor.blocks.update(block.id, data);
+        } else {
+          editor.blocks.insert(t.type, dataFor(t, blockHTML(saved.data || {})), {}, index, true, true);
+        }
+      } catch (err) {
+        console.warn('convert', err);
+      }
+    }
+
+    /** Выделенный фрагмент уходит в новый блок кода сразу после текущего. */
+    toCodeBlock(lang) {
+      const editor = this.getEditor();
+      const block = this.currentBlock();
+      if (!editor || !block || !this.range) return;
+      const text = this.range.toString();
+      const index = editor.blocks.getBlockIndex(block.id);
+      this.restore();
+      document.execCommand('delete');
+      editor.blocks.insert('code', { code: text, language: lang && lang !== 'plaintext' ? lang : 'auto' }, {}, index + 1, true);
+      if (!block.holder.textContent.trim()) editor.blocks.delete(index);
+      this.hide();
+    }
+
+    askAI(action) {
+      const text = this.range ? this.range.toString() : '';
+      if (!text.trim()) return;
+      const id = String(Date.now());
+      this.pending.ai = { id, range: this.range.cloneRange() };
+      this.closePop();
+      this.el.classList.add('thinking');
+      this.post({ type: 'ai', action, text, requestId: id });
+    }
+
+    aiResult(id, text, error) {
+      const p = this.pending.ai;
+      this.pending.ai = null;
+      this.el.classList.remove('thinking');
+      if (!p || p.id !== id) return;
+      if (error) { this.flash(error); return; }
+      this.range = p.range;
+      this.restore();
+      document.execCommand('insertText', false, text);
+      this.hide();
+    }
+
+    flash(message) {
+      this.pop.dataset.kind = 'msg';
+      this.pop.innerHTML = `<div class="fbar-msg">${esc(message)}</div>`;
+      this.pop.style.left = '0px';
+      this.pop.hidden = false;
+      setTimeout(() => this.closePop(), 3200);
+    }
+  }
+
+  window.SaturnTools = { SaturnCode, Underline, Strike, TextColor, Highlight, Code, FormatBar, looksLikeCode, BLOCK_TYPES };
+})();

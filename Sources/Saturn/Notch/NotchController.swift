@@ -1,0 +1,194 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+final class NotchState: ObservableObject {
+    static let ear: CGFloat = 46
+    static let flare: CGFloat = 6
+    static let expandedSize = CGSize(width: 660, height: 156)
+    /// Добавка по высоте, когда под задачей агента живёт полноценный плеер.
+    static let playerShelf: CGFloat = 54
+    static let panelSize = CGSize(width: 760, height: 300)
+    /// Высота строки с новым треком под свёрнутой чёлкой.
+    static let bannerHeight: CGFloat = 22
+    /// Строка встречи под свёрнутой чёлкой: «записать?», расшифровка, «готово».
+    static let promptHeight: CGFloat = 38
+    static let promptWidth: CGFloat = 360
+
+    @Published var expanded = false
+    /// Агент работает, а музыка играет — плеер уезжает вниз, шторка вытягивается.
+    @Published var tall = false
+    /// Курсор над чёлкой, но она ещё не раскрылась — чуть «подаётся» навстречу.
+    @Published var hovering = false
+    /// Ложь, пока чёлка спрятана за физическим вырезом (запуск, скрытие).
+    @Published var appeared = false
+    /// Трек сменился — свёрнутая чёлка ненадолго вытягивается вниз и показывает его.
+    @Published var banner = false
+    /// Под чёлкой строка встречи с кнопками — пока она видна, чёлка не раскрывается от наведения.
+    @Published var prompt = false
+    @Published var notch = CGSize(width: 0, height: 32)
+    /// Курсор в координатах панели (начало — левый верхний угол). Не @Published: читается каждым кадром.
+    var mouse = CGPoint(x: -10_000, y: -10_000)
+
+    var collapsedSize: CGSize {
+        CGSize(width: notch.width + Self.ear * 2 + Self.flare * 2, height: notch.height)
+    }
+
+    var visibleSize: CGSize {
+        if !appeared { return CGSize(width: notch.width + Self.flare * 2, height: notch.height) }
+        if expanded {
+            return CGSize(width: max(Self.expandedSize.width, collapsedSize.width),
+                          height: Self.expandedSize.height + (tall ? Self.playerShelf : 0))
+        }
+        var c = collapsedSize
+        if prompt {
+            c.height += Self.promptHeight
+            c.width = max(c.width, Self.promptWidth)
+        } else if banner { c.height += Self.bannerHeight }
+        return hovering ? CGSize(width: c.width + 12, height: c.height + 3) : c
+    }
+
+    var visibleRect: CGRect {
+        let s = visibleSize
+        return CGRect(x: (Self.panelSize.width - s.width) / 2, y: 0, width: s.width, height: s.height)
+    }
+}
+
+final class NotchPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
+/// Прозрачная панель поверх выреза камеры. Клики проходят насквозь везде, кроме видимой «чёлки».
+@MainActor
+final class NotchController {
+    let panel: NotchPanel
+    let state = NotchState()
+    private var mouseTimer: Timer?
+    private var hoverSince: Date?
+    private var leftAt: Date?
+
+    init<Content: View>(content: (NotchState) -> Content) {
+        panel = NotchPanel(contentRect: NSRect(origin: .zero, size: NotchState.panelSize),
+                           styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        panel.isMovable = false
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.ignoresMouseEvents = true
+
+        let host = NSHostingView(rootView: content(state).environmentObject(state))
+        host.sizingOptions = []
+        host.frame = NSRect(origin: .zero, size: NotchState.panelSize)
+        host.autoresizingMask = [.width, .height]
+        panel.contentView = host
+
+        layout()
+        panel.orderFrontRegardless()
+        appear(true)
+
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.layout() }
+        }
+        mouseTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.trackMouse() }
+        }
+    }
+
+    var isVisible: Bool { panel.isVisible }
+
+    func setVisible(_ visible: Bool) {
+        if visible {
+            panel.orderFrontRegardless()
+            appear(true)
+        } else {
+            appear(false)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, !self.state.appeared else { return }
+                    self.panel.orderOut(nil)
+                }
+            }
+        }
+    }
+
+    /// Чёлка «вытекает» из-за выреза и прячется обратно.
+    private func appear(_ on: Bool) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + (on ? 0.25 : 0)) { [weak self] in
+            MainActor.assumeIsolated {
+                withAnimation(on ? Self.open : Self.close) { self?.state.appeared = on }
+            }
+        }
+    }
+
+    private static let open = Animation.spring(response: 0.5, dampingFraction: 0.8)
+    private static let close = Animation.spring(response: 0.4, dampingFraction: 1)
+    private static let peek = Animation.spring(response: 0.3, dampingFraction: 0.7)
+
+    /// Лёгкий тактильный отклик трекпада (Force Touch).
+    private func tap(_ pattern: NSHapticFeedbackManager.FeedbackPattern) {
+        NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
+    }
+
+    private func layout() {
+        // Предпочитаем встроенный экран с вырезом; без выреза рисуем «пилюлю» в центре строки меню.
+        let screen = NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens[0]
+        var notch = CGSize(width: 0, height: max(screen.frame.maxY - screen.visibleFrame.maxY, 24))
+        if screen.safeAreaInsets.top > 0,
+           let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
+            notch = CGSize(width: screen.frame.width - left.width - right.width, height: screen.safeAreaInsets.top)
+        }
+        state.notch = notch
+        let size = NotchState.panelSize
+        panel.setFrame(NSRect(x: screen.frame.midX - size.width / 2, y: screen.frame.maxY - size.height,
+                              width: size.width, height: size.height), display: true)
+    }
+
+    private func trackMouse() {
+        let p = NSEvent.mouseLocation
+        let f = panel.frame
+        let local = CGPoint(x: p.x - f.minX, y: f.maxY - p.y)
+        state.mouse = local
+
+        guard state.appeared else {
+            if !panel.ignoresMouseEvents { panel.ignoresMouseEvents = true }
+            return
+        }
+        let inside = state.visibleRect.insetBy(dx: -2, dy: -3).contains(local)
+        if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
+
+        let now = Date()
+        if inside {
+            leftAt = nil
+            if hoverSince == nil {
+                hoverSince = now
+                if !state.expanded, !state.prompt {
+                    tap(.alignment)
+                    withAnimation(Self.peek) { state.hovering = true }
+                }
+            }
+            if !state.expanded, !state.prompt, let since = hoverSince, now.timeIntervalSince(since) > 0.22 {
+                tap(.generic)
+                withAnimation(Self.open) {
+                    state.expanded = true
+                    state.hovering = false
+                }
+            }
+        } else {
+            hoverSince = nil
+            if state.hovering { withAnimation(Self.peek) { state.hovering = false } }
+            if state.expanded {
+                if leftAt == nil { leftAt = now }
+                if let left = leftAt, now.timeIntervalSince(left) > 0.35 {
+                    withAnimation(Self.close) { state.expanded = false }
+                    leftAt = nil
+                }
+            }
+        }
+    }
+}
