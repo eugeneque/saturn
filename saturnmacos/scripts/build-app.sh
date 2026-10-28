@@ -12,6 +12,9 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 BIN="$(swift build -c release --show-bin-path)/Saturn"
 cp "$BIN" "$APP/Contents/MacOS/Saturn"
+# Автообновление (Sparkle, см. Updater.swift).
+mkdir -p "$APP/Contents/Frameworks"
+ditto "$(dirname "$BIN")/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
 # Мост к «Сейчас играет» (грузится в /usr/bin/perl, см. MusicHub.swift).
 cp "$(dirname "$BIN")/libMusicBridge.dylib" "$APP/Contents/Resources/libMusicBridge.dylib"
 
@@ -44,6 +47,16 @@ iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Saturn.icns"
 # Свой сервер: SATURN_SERVER=http://localhost:8787 SATURN_LICENSE_KEY= ./scripts/build-app.sh — ключ возьмётся при входе.
 SATURN_SERVER="${SATURN_SERVER-https://139-100-236-186.sslip.io}"
 SATURN_LICENSE_KEY="${SATURN_LICENSE_KEY-rXrqOo75JXc3987MH/5VAz72dbhSAxvlfJGfbNkWdg8=}"
+# Обновления: лента версий на том же сервере и публичный ключ, которым Sparkle проверяет подпись обновления.
+# Закрытый ключ — в Связке ключей Мака, где выпускают версии (scripts/release.sh). Потеряете его — тестерам
+# придётся скачать Saturn заново вручную.
+# DOWNLOADS — откуда раздаются установщики и лента (для проверки обновлений можно указать локальный сервер).
+DOWNLOADS="${DOWNLOADS:-$SATURN_SERVER/download}"
+SPARKLE_FEED="$DOWNLOADS/appcast.xml"
+SPARKLE_KEY="${SPARKLE_KEY-SDCPnOBB53G7RSIWPj7mM2mluMPLNjiNnAElZZJM5k0=}"
+# Номер сборки только растёт: по нему Sparkle понимает, что версия новее. Видимая версия — VERSION.
+VERSION="${VERSION:-0.2.0}"
+BUILD="${BUILD:-$(date +%Y%m%d%H%M)}"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -56,12 +69,15 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleExecutable</key><string>Saturn</string>
     <key>CFBundleIconFile</key><string>Saturn</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.2.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>$VERSION</string>
+    <key>CFBundleVersion</key><string>$BUILD</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
     <key>SaturnServer</key><string>$SATURN_SERVER</string>
     <key>SaturnLicenseKey</key><string>$SATURN_LICENSE_KEY</string>
+    <key>SUFeedURL</key><string>$SPARKLE_FEED</string>
+    <key>SUPublicEDKey</key><string>$SPARKLE_KEY</string>
+    <key>SUEnableAutomaticChecks</key><true/>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>
@@ -89,5 +105,9 @@ if [ -z "$SIGN_ID" ]; then
     SIGN_ID=-
 fi
 codesign --force --sign "$SIGN_ID" "$APP/Contents/MacOS/whisper-cli" "$APP/Contents/MacOS/llama-server"
+# Sparkle — изнутри наружу: помощники, потом сам фреймворк (так советует его документация).
+SPK="$APP/Contents/Frameworks/Sparkle.framework/Versions/B"
+codesign --force --sign "$SIGN_ID" -o runtime "$SPK/XPCServices/Installer.xpc" "$SPK/XPCServices/Downloader.xpc" "$SPK/Autoupdate" "$SPK/Updater.app"
+codesign --force --sign "$SIGN_ID" -o runtime "$APP/Contents/Frameworks/Sparkle.framework"
 codesign --force --sign "$SIGN_ID" "$APP"
 echo "Готово: $(pwd)/$APP"

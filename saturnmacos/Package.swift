@@ -9,11 +9,17 @@ let package = Package(
         // Мост к «Сейчас играет»: грузится в /usr/bin/perl, а не в Saturn (см. MusicHub.swift).
         .library(name: "MusicBridge", type: .dynamic, targets: ["MusicBridge"]),
     ],
+    dependencies: [
+        // Автообновление: приложение само узнаёт о новой версии на сервере и ставит её (scripts/release.sh).
+        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.6.4"),
+    ],
     targets: [
         .executableTarget(
             name: "Saturn",
+            dependencies: [.product(name: "Sparkle", package: "Sparkle")],
             path: "Sources/Saturn",
-            linkerSettings: [.linkedLibrary("sqlite3")]
+            // Sparkle.framework лежит в Contents/Frameworks (scripts/build-app.sh).
+            linkerSettings: [.linkedLibrary("sqlite3"), .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
         .target(
             name: "MusicBridge",

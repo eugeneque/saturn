@@ -37,6 +37,9 @@ struct SaturnApp: App {
             Divider()
             Button("Настройки…") { app.showMain(.settings) }
                 .keyboardShortcut(",")
+            if app.updater.enabled {
+                Button("Проверить обновления…") { app.updater.checkNow() }
+            }
             Button("Выход") { NSApp.terminate(nil) }
                 .keyboardShortcut("q")
         } label: {
@@ -58,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
     private let integrations = Integrations()
     private let account = AccountCenter()
     let meetings = MeetingRecorder()
+    let updater = Updater()
     private var hub: ActivityHub!
     private var music: MusicHub!
     private var agents: AgentWatcher?
@@ -68,6 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        updater.start()
         (Appearance(rawValue: UserDefaults.standard.string(forKey: Appearance.key) ?? "") ?? .system).apply()
 
         do {
