@@ -40,10 +40,10 @@ for s in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Saturn.icns"
 
-# Сервер аккаунтов и его публичный ключ подписи (GET /v1/license/public-key) для релизной сборки:
-# SATURN_SERVER=https://… SATURN_LICENSE_KEY=… ./scripts/build-app.sh. Без них — локальный сервер, ключ берётся при входе.
-SATURN_SERVER="${SATURN_SERVER:-}"
-SATURN_LICENSE_KEY="${SATURN_LICENSE_KEY:-}"
+# Сервер аккаунтов и его публичный ключ подписи (GET /v1/license/public-key) — по умолчанию боевые (см. README в корне).
+# Свой сервер: SATURN_SERVER=http://localhost:8787 SATURN_LICENSE_KEY= ./scripts/build-app.sh — ключ возьмётся при входе.
+SATURN_SERVER="${SATURN_SERVER-https://139-100-236-186.sslip.io}"
+SATURN_LICENSE_KEY="${SATURN_LICENSE_KEY-rXrqOo75JXc3987MH/5VAz72dbhSAxvlfJGfbNkWdg8=}"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
