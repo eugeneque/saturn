@@ -1,0 +1,60 @@
+# Сервер аккаунтов: тесты на каждый push/PR, выкладка на сервер — после push в main.
+# Секреты репозитория: DEPLOY_HOST, DEPLOY_SSH_KEY (приватный ключ пользователя deploy), DEPLOY_KNOWN_HOSTS.
+# Сервер готовится один раз скриптом saturnadmin/deploy/setup-server.sh.
+name: saturnadmin
+
+on:
+  push:
+    branches: [main]
+    paths: ['saturnadmin/**', '.github/workflows/saturnadmin.yml']
+  pull_request:
+    paths: ['saturnadmin/**', '.github/workflows/saturnadmin.yml']
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: saturnadmin
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: saturnadmin/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+
+  deploy:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency: { group: deploy-saturnadmin, cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@v4
+      - name: SSH
+        run: |
+          install -d -m 700 ~/.ssh
+          echo "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_ed25519
+          echo "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_ed25519
+      - name: Код на сервер
+        run: rsync -az --delete --exclude node_modules --exclude 'data*' --exclude .env ./ deploy@${{ secrets.DEPLOY_HOST }}:/opt/saturn/app/
+      - name: Пересборка и перезапуск
+        run: |
+          ssh deploy@${{ secrets.DEPLOY_HOST }} '
+            set -e
+            cd /opt/saturn/app/deploy
+            docker compose up -d --build --remove-orphans
+            docker image prune -f >/dev/null
+            for i in $(seq 1 30); do
+              docker compose exec -T saturnadmin wget -qO- http://127.0.0.1:8787/healthz && exit 0
+              sleep 2
+            done
+            docker compose logs --tail 50 saturnadmin
+            exit 1
+          '

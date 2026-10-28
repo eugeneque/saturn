@@ -33,16 +33,34 @@ ADMIN_EMAILS=you@example.com npm run dev
 
 ## Развёртывание
 
-Персональные данные пользователей из РФ по 152-ФЗ должны храниться в России — берите VPS в РФ (Selectel, Timeweb, Yandex Cloud).
+Боевой сервер: **https://139-100-236-186.sslip.io/admin** (VPS 139.100.236.186, Ubuntu 24.04).
+
+Выкладка автоматическая: push в `main` с изменениями в `saturnadmin/` → GitHub Actions
+([`.github/workflows/saturnadmin.yml`](../.github/workflows/saturnadmin.yml)) гоняет `npm run check` и `npm test`,
+затем rsync'ом кладёт код в `/opt/saturn/app` и делает `docker compose up -d --build`. Если `/healthz` не ответил — job красный.
+Запустить вручную: Actions → saturnadmin → Run workflow.
+
+На сервере:
+
+| Путь | Что это |
+|---|---|
+| `/opt/saturn/.env` | настройки (`DOMAIN`, `ADMIN_EMAILS`, `SMTP_URL`…). Деплой его не трогает; после правки — `docker compose up -d` |
+| `/opt/saturn/data` | `DATA_DIR`: база и ключ подписи — **бэкапить** |
+| `/opt/saturn/app` | код из репозитория, перезаписывается каждым деплоем |
+
+Перед приложением — Caddy с HTTPS (`deploy/Caddyfile`, сертификат Let's Encrypt для `DOMAIN`).
+Сменить домен: A-запись на сервер, поменять `DOMAIN` и `PUBLIC_URL` в `.env`, `docker compose up -d`.
+
+Логи и коды входа (пока не задан `SMTP_URL`):
 
 ```bash
-sudo mkdir -p /srv/saturnadmin && sudo chown 1000:1000 /srv/saturnadmin   # контейнер работает от пользователя node
-docker build -t saturnadmin .
-docker run -d --name saturnadmin --restart unless-stopped \
-  -p 127.0.0.1:8787:8787 -v /srv/saturnadmin:/data --env-file .env saturnadmin
+ssh deploy@139.100.236.186 'cd /opt/saturn/app/deploy && docker compose logs -f saturnadmin'
 ```
 
-Перед ним — Caddy с HTTPS (см. `Caddyfile.example`). Настройки — в `.env.example`.
+Новый сервер готовится один раз скриптом [`deploy/setup-server.sh`](deploy/setup-server.sh) (Docker, пользователь `deploy`, ufw),
+затем в секреты репозитория кладутся `DEPLOY_HOST`, `DEPLOY_SSH_KEY` (приватный ключ `deploy`) и `DEPLOY_KNOWN_HOSTS`.
+
+Персональные данные пользователей из РФ по 152-ФЗ должны храниться в России.
 
 ## API для приложений
 

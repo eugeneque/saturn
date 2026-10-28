@@ -1,0 +1,39 @@
+# Боевой запуск на сервере: /opt/saturn/app/deploy/docker-compose.yml.
+# Настройки — /opt/saturn/.env (см. ../.env.example и DOMAIN ниже), данные — /opt/saturn/data.
+# Код сюда кладёт GitHub Actions (.github/workflows/saturnadmin.yml), руками не правится.
+name: saturn
+
+services:
+  saturnadmin:
+    build: ..
+    image: saturnadmin:latest
+    restart: unless-stopped
+    env_file: /opt/saturn/.env
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8787
+      DATA_DIR: /data
+      TRUST_PROXY: 1
+    volumes:
+      - /opt/saturn/data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8787/healthz"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
+  # HTTPS: Caddy сам получает сертификат Let's Encrypt для DOMAIN из .env.
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    env_file: /opt/saturn/.env
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - /opt/saturn/caddy/data:/data
+      - /opt/saturn/caddy/config:/config
+    depends_on:
+      - saturnadmin
