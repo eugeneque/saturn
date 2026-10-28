@@ -1,0 +1,80 @@
+# Saturn Admin
+
+Сервер аккаунтов Saturn и админ-панель. Один процесс на Node 24 без сборки (TypeScript запускается напрямую),
+база — встроенный в Node SQLite, из зависимостей только `nodemailer`.
+
+- **Запись на тест**: из приложения (после входа по коду) или с сайта (только почта).
+- **Админка** `/admin`: заявки (пустить / отклонить, сразу с Pro на выбранный срок), пользователи с поиском,
+  карточка (подписка, история периодов, устройства, блокировка, заметки), журнал действий.
+- **Подписки**: выдать на N дней, до даты или бессрочно; повторная выдача продлевает с конца текущего срока; любой период можно отозвать.
+- **Токен подписки** для приложений, подписанный Ed25519: работает без сети, подделать нельзя.
+
+## Запуск локально
+
+```bash
+npm install
+ADMIN_EMAILS=you@example.com npm run dev
+```
+
+Откройте http://localhost:8787/admin. Без `SMTP_URL` письма с кодами печатаются в консоль.
+Проверки: `npm test` (сквозной сценарий) и `npm run check` (типы).
+
+## Данные
+
+Всё лежит в `DATA_DIR` (по умолчанию `./data`):
+
+| Файл | Что это |
+|---|---|
+| `saturn.sqlite` | база |
+| `license-ed25519.pem` | ключ подписи токенов. **Потеряете — все приложения перестанут принимать новые токены.** |
+| `secret` | секрет для хэшей кодов входа |
+
+Бэкап — копия всей папки (для SQLite на ходу: `sqlite3 saturn.sqlite ".backup backup.sqlite"`).
+
+## Развёртывание
+
+Персональные данные пользователей из РФ по 152-ФЗ должны храниться в России — берите VPS в РФ (Selectel, Timeweb, Yandex Cloud).
+
+```bash
+sudo mkdir -p /srv/saturnadmin && sudo chown 1000:1000 /srv/saturnadmin   # контейнер работает от пользователя node
+docker build -t saturnadmin .
+docker run -d --name saturnadmin --restart unless-stopped \
+  -p 127.0.0.1:8787:8787 -v /srv/saturnadmin:/data --env-file .env saturnadmin
+```
+
+Перед ним — Caddy с HTTPS (см. `Caddyfile.example`). Настройки — в `.env.example`.
+
+## API для приложений
+
+Все платформы (macOS, iOS, Android, Windows) ходят в одно API. Авторизация — `Authorization: Bearer <token>`.
+Ответы — JSON, ошибки — `{ "error": "текст для пользователя" }` с кодом 4xx.
+
+| Метод | Что делает |
+|---|---|
+| `POST /v1/auth/request` `{email}` | Отправить 6-значный код на почту (не чаще раза в минуту) |
+| `POST /v1/auth/verify` `{email, code, device?, platform?, appVersion?, osVersion?}` | Код → `{token, user, beta, plan, license}`. Аккаунт создаётся при первом входе |
+| `GET /v1/me` | `{user, beta, plan, license}` — звать при старте и раз в день. Заголовки `X-Saturn-Platform`, `X-Saturn-Version`, `X-Saturn-OS` по желанию |
+| `POST /v1/beta/apply` `{platform?, comment?}` | Записаться на тест → `{status}`. Без токена (сайт): `{email, name?, comment?, platform?}` → `{ok}` |
+| `POST /v1/auth/logout` | Завершить сеанс |
+| `GET /v1/license/public-key` | `{alg: "Ed25519", key}` — 32 байта в base64, вшиваются в приложение |
+
+`platform` — `macos`, `ios`, `android`, `windows` или `web`. `beta` — `none`, `waiting`, `approved`, `rejected`.
+
+### Токен подписки (`license`)
+
+`base64url(JSON) + "." + base64url(подпись)`; подписывается строка до точки ключом Ed25519.
+
+```json
+{ "v": 1, "sub": "u_…", "email": "…", "plan": "pro", "until": 1767225600000, "beta": "approved", "iat": …, "exp": … }
+```
+
+Приложение проверяет подпись вшитым ключом и считает план действующим, пока `now < exp` и (`until == null` или `now < until`).
+`exp` — через `LICENSE_DAYS` дней: столько Saturn работает без сети. Время — миллисекунды Unix.
+
+Проверка на Swift (CryptoKit):
+
+```swift
+let parts = license.split(separator: ".")
+let key = try Curve25519.Signing.PublicKey(rawRepresentation: Data(base64Encoded: publicKey)!)
+let valid = key.isValidSignature(base64url(parts[1]), for: Data(parts[0].utf8))
+```

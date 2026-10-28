@@ -1,0 +1,28 @@
+import { resolve } from 'node:path';
+
+const env = process.env;
+const port = Number(env.PORT ?? 8787);
+const list = (s?: string) => (s ?? '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+
+export const config = {
+    port,
+    host: env.HOST ?? '127.0.0.1',
+    /** Адрес, по которому сервер виден снаружи: ссылки в письмах и флаг Secure у cookie. */
+    publicUrl: (env.PUBLIC_URL ?? `http://localhost:${port}`).replace(/\/$/, ''),
+    dataDir: resolve(env.DATA_DIR ?? 'data'),
+    /** Кто может войти в админку. Остальным код не отправляется. */
+    adminEmails: list(env.ADMIN_EMAILS),
+    /** Без SMTP письма пишутся в консоль — для разработки. */
+    smtpUrl: env.SMTP_URL ?? '',
+    mailFrom: env.MAIL_FROM ?? 'Saturn <no-reply@localhost>',
+    /** За Caddy/nginx адрес клиента берётся из X-Forwarded-For. */
+    trustProxy: env.TRUST_PROXY === '1',
+    /** Сколько дней приложение может работать без сети на одном токене подписки. */
+    licenseDays: Number(env.LICENSE_DAYS ?? 14),
+    /** Срок Pro, который предлагается по умолчанию при одобрении заявки. */
+    betaDays: Number(env.BETA_DEFAULT_DAYS ?? 90),
+    timeZone: env.DISPLAY_TZ ?? 'Europe/Moscow',
+};
+
+export const secureCookies = config.publicUrl.startsWith('https://');
+export const isAdminEmail = (email: string) => config.adminEmails.includes(email);

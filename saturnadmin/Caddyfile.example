@@ -1,0 +1,4 @@
+# Caddy сам получит HTTPS-сертификат для домена.
+admin.saturn.example {
+    reverse_proxy 127.0.0.1:8787
+}
