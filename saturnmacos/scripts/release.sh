@@ -34,6 +34,11 @@ echo "Лента: $(pwd)/$UPDATES/appcast.xml"
 [ "${UPLOAD:-1}" = 1 ] || exit 0
 # Сначала файлы, лента последней: иначе Saturn может увидеть версию, которой ещё нет на сервере.
 # Saturn.dmg — для новых тестеров (ссылка из письма об одобрении).
-scp "$UPDATES/$NAME.dmg" build/Saturn.dmg "$HOST:/opt/saturn/downloads/"
-scp "$UPDATES/appcast.xml" "$HOST:/opt/saturn/downloads/appcast.xml"
+# Saturn.dmg и ленту кладём во временные файлы и подменяем переименованием: никто не скачает их наполовину.
+DL=/opt/saturn/downloads
+scp "$UPDATES/$NAME.dmg" "$HOST:$DL/"
+scp build/Saturn.dmg "$HOST:$DL/Saturn.dmg.part"
+ssh "$HOST" "mv -f $DL/Saturn.dmg.part $DL/Saturn.dmg"
+scp "$UPDATES/appcast.xml" "$HOST:$DL/appcast.xml.part"
+ssh "$HOST" "mv -f $DL/appcast.xml.part $DL/appcast.xml"
 echo "Выложено: Saturn $VERSION ($BUILD)"
