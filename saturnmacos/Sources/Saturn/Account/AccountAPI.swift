@@ -40,6 +40,16 @@ enum AccountAPI {
         /// Только в ответе на вход.
         let token: String?
     }
+    /// Ответ на запрос входа: `poll` — секрет, с которым ждём нажатия кнопки в письме.
+    struct LoginRequest: Decodable { let poll: String? }
+    /// Ответ опроса: `{pending: true}`, пока кнопку в письме не нажали, потом — как у входа по коду.
+    struct PollResult: Decodable {
+        let me: Me?
+        init(from decoder: Decoder) throws {
+            struct Pending: Decodable { let pending: Bool? }
+            me = try Pending(from: decoder).pending == true ? nil : Me(from: decoder)
+        }
+    }
     struct Empty: Decodable {}
     struct BetaStatus: Decodable { let status: String }
     struct PublicKey: Decodable { let alg, key: String }

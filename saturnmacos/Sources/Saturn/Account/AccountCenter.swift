@@ -1,17 +1,17 @@
-import Foundation
+import AppKit
 
-/// Аккаунт Saturn у текущего профиля: вход по коду на почту и подписка.
+/// Аккаунт Saturn у текущего профиля: вход по письму (кнопка или код) и подписка.
 /// Saturn в закрытой бете: пока аккаунт не одобрен в админке, вместо приложения — экран входа (`GateView`).
 /// Сеанс и токен подписки — в Связке ключей под "<профиль>/account.*". План профиля (`Profile.plan`)
 /// и доступ выставляются только из проверенного токена: при старте, при смене профиля и при каждом обновлении.
 @MainActor
 final class AccountCenter: ObservableObject {
-    enum Phase: Equatable { case signedOut, codeSent(email: String), signedIn }
+    enum Phase: Equatable { case signedOut, codeSent(email: String, at: Date), signedIn }
 
     /// Что показать вместо приложения, пока доступа нет.
     enum Access: Equatable {
         case granted
-        /// Нужно войти: почта → код.
+        /// Нужно войти: почта → кнопка в письме или код.
         case signedOut
         /// Вошли, но заявку ещё не одобрили или доступ закрыли (beta: waiting | rejected | none).
         case denied(beta: String)
@@ -42,6 +42,8 @@ final class AccountCenter: ObservableObject {
     private weak var profiles: ProfileStore?
     private var profileID = ""
     private var timer: Timer?
+    /// Ждёт, пока в письме нажмут «Войти».
+    private var pollTask: Task<Void, Never>?
 
     private var sessionKey: String { "\(profileID)/account.token" }
     private var licenseKey: String { "\(profileID)/account.license" }
@@ -52,6 +54,7 @@ final class AccountCenter: ObservableObject {
         error = nil
         errorCode = nil
         user = nil
+        stopPolling()
         let stored = Keychain.get(licenseKey).flatMap { License(token: $0, server: AccountAPI.server) }
         license = stored
         phase = Keychain.get(sessionKey) == nil ? .signedOut : .signedIn
@@ -69,32 +72,75 @@ final class AccountCenter: ObservableObject {
         guard !email.isEmpty else { return }
         await run {
             try await self.pinServerKey()
-            let _: AccountAPI.Empty = try await AccountAPI.call("POST", "v1/auth/request", body: ["email": email])
-            self.phase = .codeSent(email: email)
+            let r: AccountAPI.LoginRequest = try await AccountAPI.call("POST", "v1/auth/request", body: [
+                "email": email, "device": AccountAPI.deviceName, "platform": "macos",
+            ])
+            self.phase = .codeSent(email: email, at: Date())
+            if let poll = r.poll { self.startPolling(poll) }
         }
     }
 
     func verify(code: String) async {
-        guard case .codeSent(let email) = phase else { return }
+        guard case .codeSent(let email, _) = phase else { return }
         await run {
-            let me: AccountAPI.Me = try await AccountAPI.call("POST", "v1/auth/verify", body: [
+            let me: AccountAPI.Me = try await AccountAPI.call("POST", "v1/auth/verify", body: self.deviceFields.merging([
                 "email": email, "code": code.trimmingCharacters(in: .whitespaces),
-                "name": self.profiles?.current.name ?? "", "device": AccountAPI.deviceName, "platform": "macos",
-                "appVersion": AccountAPI.appVersion, "osVersion": AccountAPI.osVersion,
-            ])
-            if let token = me.token { Keychain.set(token, for: self.sessionKey) }
-            self.user = me.user
-            self.phase = .signedIn
-            self.store(me.license)
-            if self.profiles?.current.email.isEmpty == true { self.profiles?.update { $0.email = me.user.email } }
+            ]) { $1 })
+            self.signedIn(me)
         }
     }
 
-    /// Вернуться к вводу почты, не дожидаясь кода.
+    /// Вернуться к вводу почты, не дожидаясь письма.
     func changeEmail() {
+        stopPolling()
         phase = .signedOut
         error = nil
         errorCode = nil
+    }
+
+    /// Раз в две секунды спрашиваем сервер, нажали ли кнопку в письме. Без сети — просто пробуем дальше.
+    private func startPolling(_ poll: String) {
+        stopPolling()
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                guard let self, !Task.isCancelled, case .codeSent = self.phase else { return }
+                do {
+                    let r: AccountAPI.PollResult = try await AccountAPI.call("POST", "v1/auth/poll", body: self.deviceFields.merging(["poll": poll]) { $1 })
+                    guard !Task.isCancelled, let me = r.me else { continue }
+                    self.signedIn(me)
+                    // Кнопку могли нажать на телефоне — показываем Saturn.
+                    NSApp.activate()
+                    return
+                } catch let e as AccountAPI.Failure where e.status == 410 || e.status == 403 {
+                    // Запросили новое письмо — этот опрос уже не нужен.
+                    guard !Task.isCancelled else { return }
+                    // Ссылка устарела или доступ закрыли — код из письма тоже не поможет, начинаем заново.
+                    self.changeEmail()
+                    self.error = e.message
+                    self.errorCode = e.code
+                    return
+                } catch {}
+            }
+        }
+    }
+
+    private func stopPolling() {
+        pollTask?.cancel()
+        pollTask = nil
+    }
+
+    private var deviceFields: [String: String] {
+        ["device": AccountAPI.deviceName, "platform": "macos", "appVersion": AccountAPI.appVersion, "osVersion": AccountAPI.osVersion]
+    }
+
+    private func signedIn(_ me: AccountAPI.Me) {
+        stopPolling()
+        if let token = me.token { Keychain.set(token, for: sessionKey) }
+        user = me.user
+        phase = .signedIn
+        store(me.license)
+        if profiles?.current.email.isEmpty == true { profiles?.update { $0.email = me.user.email } }
     }
 
     /// Профиль из онбординга и настроек: имя и ник уходят на сервер (ник там уникален). true — сохранено.
@@ -141,6 +187,7 @@ final class AccountCenter: ObservableObject {
     // MARK: -
 
     private func forget() {
+        stopPolling()
         Keychain.delete(sessionKey)
         Keychain.delete(licenseKey)
         license = nil

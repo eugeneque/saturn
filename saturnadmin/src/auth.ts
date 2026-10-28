@@ -25,6 +25,11 @@ export const tokenHash = (token: string) => createHash('sha256').update(token).d
 export const randomToken = () => randomBytes(32).toString('base64url');
 
 export async function requestCode(email: string, purpose: Purpose) {
+    await sendMail(codeMail(email, issueCode(email, purpose), purpose === 'admin'));
+}
+
+/** Новый код вместо старого. Письмо отправляет вызывающий: приложению в нём нужна ещё и ссылка. */
+export function issueCode(email: string, purpose: Purpose) {
     const now = Date.now();
     const prev = one<{ sent_at: number }>('SELECT sent_at FROM login_codes WHERE email = ? AND purpose = ?', email, purpose);
     if (prev && now - prev.sent_at < RESEND_AFTER) throw new HttpError(429, 'Код уже отправлен — новый можно запросить через минуту');
@@ -34,7 +39,7 @@ export async function requestCode(email: string, purpose: Purpose) {
          ON CONFLICT (email, purpose) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0, sent_at = excluded.sent_at`,
         email, purpose, codeHash(email, code), now + CODE_TTL, now,
     );
-    await sendMail(codeMail(email, code, purpose === 'admin'));
+    return code;
 }
 
 /** Бросает HttpError, если код не подошёл; удачный код сразу гасится. */
@@ -53,6 +58,55 @@ export function verifyCode(email: string, purpose: Purpose, code: string) {
         throw new HttpError(400, 'Неверный код');
     }
     run('DELETE FROM login_codes WHERE email = ? AND purpose = ?', email, purpose);
+    // Вошли по коду — ссылка из того же письма больше не нужна.
+    if (purpose === 'app') run('DELETE FROM login_links WHERE email = ?', email);
+}
+
+export interface LoginLink {
+    email: string;
+    device: string;
+    expires_at: number;
+    approved_at: number | null;
+}
+
+/**
+ * Вход кнопкой в письме. `link` уходит в письмо, `poll` — приложению: оно опрашивает сервер,
+ * пока человек не подтвердит вход по ссылке (на этом же Mac или на телефоне). Ожидающий вход на почту — один.
+ */
+export function createLoginLink(email: string, device: string, platform: string) {
+    const link = randomToken();
+    const poll = randomToken();
+    const now = Date.now();
+    run('DELETE FROM login_links WHERE email = ? OR expires_at < ?', email, now);
+    run(
+        'INSERT INTO login_links (link_hash, poll_hash, email, device, platform, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        tokenHash(link), tokenHash(poll), email, device, platform, now, now + CODE_TTL,
+    );
+    return { link, poll };
+}
+
+export function findLoginLink(link: string) {
+    const row = one<LoginLink>('SELECT email, device, expires_at, approved_at FROM login_links WHERE link_hash = ?', tokenHash(link));
+    return row && row.expires_at > Date.now() ? row : null;
+}
+
+/** Нажали «Войти» на странице из письма. Подтверждённому входу даём ещё минуту, чтобы приложение успело его забрать. */
+export function approveLoginLink(link: string) {
+    const now = Date.now();
+    return run(
+        'UPDATE login_links SET approved_at = ?, expires_at = MAX(expires_at, ?) WHERE link_hash = ? AND expires_at > ?',
+        now, now + MIN, tokenHash(link), now,
+    ).changes > 0;
+}
+
+/** Почта, если вход подтвердили (запись сразу гасится), null — ещё ждём. */
+export function takeLoginLink(poll: string) {
+    const row = one<LoginLink>('SELECT email, device, expires_at, approved_at FROM login_links WHERE poll_hash = ?', tokenHash(poll));
+    if (!row || row.expires_at < Date.now()) throw new HttpError(410, 'Ссылка из письма устарела — запросите вход заново', 'login_expired');
+    if (!row.approved_at) return null;
+    run('DELETE FROM login_links WHERE poll_hash = ?', tokenHash(poll));
+    run("DELETE FROM login_codes WHERE email = ? AND purpose = 'app'", row.email);
+    return row.email;
 }
 
 export interface Session {

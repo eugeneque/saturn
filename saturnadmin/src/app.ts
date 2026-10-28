@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { admin, sendHtml } from './admin/routes.ts';
 import { html, page } from './admin/html.ts';
 import { api } from './api.ts';
+import { link, LINK_HEADERS } from './link.ts';
 import { clientIp, HttpError, json, readBody, redirect, type Ctx } from './http.ts';
 
 const ASSETS: Record<string, [string, string]> = {
@@ -21,6 +22,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url ?? '/', 'http://local');
     const path = url.pathname;
     const isApi = path.startsWith('/v1/');
+    const isLink = path.startsWith('/auth/');
 
     if (isApi) {
         res.setHeader('access-control-allow-origin', '*');
@@ -29,6 +31,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         if (req.method === 'OPTIONS') return void res.writeHead(204).end();
     } else if (path.startsWith('/admin')) {
         for (const [k, v] of Object.entries(ADMIN_HEADERS)) res.setHeader(k, v);
+    } else if (isLink) {
+        for (const [k, v] of Object.entries(LINK_HEADERS)) res.setHeader(k, v);
     }
 
     try {
@@ -45,7 +49,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
             throw new HttpError(403, 'Запрос с чужого сайта');
         }
 
-        const found = (isApi ? api : admin).match(req.method ?? 'GET', path);
+        const found = (isApi ? api : isLink ? link : admin).match(req.method ?? 'GET', path);
         if (!found) throw new HttpError(404, 'Не найдено');
         const ctx: Ctx = { req, res, url, params: found.params, body: await readBody(req), ip: clientIp(req) };
         await found.handler(ctx);

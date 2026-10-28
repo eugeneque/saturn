@@ -167,6 +167,43 @@ test('HTML в данных экранируется', async () => {
     assert.equal(html`<b title="${'"x'}">${'<script>'}</b>`.value, '<b title="&quot;x">&lt;script&gt;</b>');
 });
 
+test('вход кнопкой в письме: открытие ссылки не входит, нажатие — входит', async () => {
+    const r = await post('/v1/auth/request', { email: 'friend@mail.test', device: 'MacBook <Ани>', platform: 'macos' });
+    const { poll } = await r.json();
+    assert.ok(poll);
+    const mail = outbox.at(-1)!;
+    assert.match(mail.subject, /^\d{6} — вход в Saturn$/);
+    assert.match(mail.html!, /MacBook &lt;Ани&gt;/);
+    const url = /(https?:\/\/\S+\/auth\/\S+)/.exec(mail.text)![1];
+    const path = new URL(url).pathname;
+
+    const pending = await (await post('/v1/auth/poll', { poll })).json();
+    assert.deepEqual(pending, { pending: true });
+
+    // Сканер почты открыл ссылку — это ещё не вход.
+    const page = await fetch(base + path);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /friend@mail\.test/);
+    assert.deepEqual(await (await post('/v1/auth/poll', { poll })).json(), { pending: true });
+
+    const approve = await fetch(base + path, { method: 'POST', headers: { origin: base } });
+    assert.equal(approve.status, 200);
+    assert.match(await approve.text(), /Готово/);
+
+    const me = await (await post('/v1/auth/poll', { poll, platform: 'macos', device: 'MacBook' })).json();
+    assert.ok(me.token);
+    assert.equal(me.user.email, 'friend@mail.test');
+    assert.equal((await fetch(base + '/v1/me', { headers: { authorization: `Bearer ${me.token}` } })).status, 200);
+
+    // Одноразово: ни ссылка, ни опрос, ни код из того же письма больше не работают.
+    const again = await post('/v1/auth/poll', { poll });
+    assert.equal(again.status, 410);
+    assert.equal((await again.json()).code, 'login_expired');
+    assert.equal((await fetch(base + path)).status, 410);
+    assert.equal((await post('/v1/auth/verify', { email: 'friend@mail.test', code: mail.subject.slice(0, 6) })).status, 400);
+    assert.equal((await post('/v1/auth/poll', { poll: 'выдумка' })).status, 410);
+});
+
 test('админ входит в приложение без заявки', async () => {
     assert.equal((await post('/v1/auth/request', { email: 'boss@saturn.test' })).status, 200);
     const me = await (await post('/v1/auth/verify', { email: 'boss@saturn.test', code: lastCode('boss@saturn.test'), platform: 'macos' })).json();

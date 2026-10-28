@@ -63,6 +63,18 @@ CREATE TABLE IF NOT EXISTS login_codes (
     PRIMARY KEY (email, purpose)
 );
 
+-- Вход кнопкой в письме: ссылка уходит на почту, секрет опроса остаётся у приложения. Храним только хэши.
+CREATE TABLE IF NOT EXISTS login_links (
+    link_hash   TEXT PRIMARY KEY,
+    poll_hash   TEXT NOT NULL UNIQUE,
+    email       TEXT NOT NULL,
+    device      TEXT NOT NULL DEFAULT '',
+    platform    TEXT NOT NULL DEFAULT '',
+    created_at  INTEGER NOT NULL,
+    expires_at  INTEGER NOT NULL,
+    approved_at INTEGER
+);
+
 -- kind = app (subject — users.id) или admin (subject — почта админа). Хранится только хэш токена.
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash   TEXT PRIMARY KEY,

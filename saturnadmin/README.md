@@ -76,7 +76,8 @@ ssh deploy@139.100.236.186 'cd /opt/saturn/app/deploy && docker compose logs -f 
 
 | Метод | Что делает |
 |---|---|
-| `POST /v1/auth/request` `{email}` | Отправить 6-значный код на почту (не чаще раза в минуту). Только если заявку одобрили, иначе 403: `code` = `beta_waiting`, `beta_rejected`, `beta_none` или `blocked` |
+| `POST /v1/auth/request` `{email, device?, platform?}` | Письмо для входа (не чаще раза в минуту): кнопка «Войти» со ссылкой `/auth/<link>` и 6-значный код. Ответ `{ok, poll}`. Только если заявку одобрили, иначе 403: `code` = `beta_waiting`, `beta_rejected`, `beta_none` или `blocked` |
+| `POST /v1/auth/poll` `{poll, device?, platform?, appVersion?, osVersion?}` | Приложение спрашивает раз в 2 с: `{pending: true}`, пока кнопку в письме не нажали, потом — как `verify`. 410 `login_expired` — ссылка устарела или ей уже вошли |
 | `POST /v1/auth/verify` `{email, code, device?, platform?, appVersion?, osVersion?}` | Код → `{token, user, beta, plan, license}` |
 | `GET /v1/me` | `{user, beta, plan, license}` — звать при старте и раз в день. Если доступ закрыли, сеанс жив, но `beta` ≠ `approved` — приложение показывает экран входа. Заголовки `X-Saturn-Platform`, `X-Saturn-Version`, `X-Saturn-OS` по желанию |
 | `POST /v1/me/profile` `{name?, nickname}` | Онбординг: имя и ник (3–24 символа `a-z0-9_.`, уникален; 409 `nickname_taken`) → как `/v1/me` |

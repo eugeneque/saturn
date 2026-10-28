@@ -20,7 +20,7 @@ struct RootView: View {
     }
 }
 
-/// Экран входа поверх космоса: почта → код; если доступа нет — почему и что делать.
+/// Экран входа поверх космоса: почта → кнопка «Войти» в письме (или код из него); если доступа нет — почему и что делать.
 struct GateView: View {
     @EnvironmentObject var account: AccountCenter
     @EnvironmentObject var profiles: ProfileStore
@@ -65,7 +65,9 @@ struct GateView: View {
         case .denied(let beta) where beta == "rejected": return ("Пока", "без доступа")
         case .denied: return ("Нужна", "заявка")
         case .unverified: return ("Нужна", "сеть")
-        default: return ("Вход в", "Saturn")
+        default:
+            if case .codeSent = account.phase { return ("Проверьте", "почту") }
+            return ("Вход в", "Saturn")
         }
     }
 
@@ -80,8 +82,10 @@ struct GateView: View {
         case .unverified:
             return "Saturn не смог подтвердить доступ: давно не было связи с сервером. Подключитесь к интернету и повторите."
         default:
-            if case .codeSent(let to) = account.phase { return "Код отправлен на \(to). Он действует 10 минут." }
-            return "Saturn в закрытой бете. Войдите по почте, которую указали в заявке, — пришлём код."
+            if case .codeSent(let to, _) = account.phase {
+                return "Письмо ушло на \(to). Нажмите в нём «Войти» — здесь или на телефоне, — и Saturn откроется сам."
+            }
+            return "Saturn в закрытой бете. Войдите по почте, которую указали в заявке, — пришлём письмо для входа."
         }
     }
 
@@ -91,18 +95,34 @@ struct GateView: View {
     private var form: some View {
         switch account.access {
         case .signedOut:
-            if case .codeSent = account.phase {
+            if case .codeSent(_, let at) = account.phase {
                 VStack(spacing: 10) {
-                    GateField(prompt: "Код из письма", text: $code, onSubmit: verify)
-                    Button(action: verify) { busyLabel("Войти") }
-                        .buttonStyle(GateButtonStyle())
-                        .disabled(account.busy || code.trimmingCharacters(in: .whitespaces).count != 6)
-                    Button("Другая почта") { code = ""; account.changeEmail() }.buttonStyle(GateLinkStyle())
+                    HStack(spacing: 10) {
+                        ProgressView().controlSize(.small).environment(\.colorScheme, .dark)
+                        Text("Ждём, когда вы нажмёте «Войти» в письме").font(Theme.text(13.5)).foregroundStyle(.white.opacity(0.75))
+                    }
+                    .frame(height: 40)
+                    MonoLabel("или введите код из письма", color: .white.opacity(0.35)).padding(.top, 6)
+                    GateField(prompt: "6 цифр", text: $code, onSubmit: verify, oneTimeCode: true)
+                        // Код подставила macOS или вставили целиком — входим сразу.
+                        .onChange(of: code) { if digits(code).count == 6 { verify() } }
+                    Button(action: verify) { busyLabel("Войти по коду") }
+                        .buttonStyle(GateButtonStyle(primary: false))
+                        .disabled(account.busy || digits(code).count != 6)
+                    HStack {
+                        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                            let left = Int((60 - ctx.date.timeIntervalSince(at)).rounded(.up))
+                            Button(left > 0 ? "Ещё раз через \(left) с" : "Отправить ещё раз") { code = ""; sendCode() }
+                                .buttonStyle(GateLinkStyle()).disabled(left > 0 || account.busy)
+                        }
+                        Spacer()
+                        Button("Другая почта") { code = ""; account.changeEmail() }.buttonStyle(GateLinkStyle())
+                    }
                 }
             } else {
                 VStack(spacing: 10) {
                     GateField(prompt: "you@example.com", text: $email, onSubmit: sendCode)
-                    Button(action: sendCode) { busyLabel("Получить код") }
+                    Button(action: sendCode) { busyLabel("Продолжить") }
                         .buttonStyle(GateButtonStyle())
                         .disabled(account.busy || !email.contains("@"))
                 }
@@ -205,10 +225,12 @@ struct GateView: View {
         Task { await account.sendCode(to: email) }
     }
 
+    private func digits(_ s: String) -> String { s.filter(\.isNumber) }
+
     private func verify() {
-        guard !account.busy, code.trimmingCharacters(in: .whitespaces).count == 6 else { return }
+        guard !account.busy, digits(code).count == 6 else { return }
         Task {
-            await account.verify(code: code)
+            await account.verify(code: digits(code))
             if account.phase == .signedIn { code = "" }
         }
     }
@@ -221,6 +243,8 @@ struct GateField: View {
     let prompt: String
     @Binding var text: String
     var onSubmit: () -> Void = {}
+    /// Поле кода из письма: macOS предложит подставить его из Почты.
+    var oneTimeCode = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -228,6 +252,7 @@ struct GateField: View {
             .textFieldStyle(.plain)
             .font(Theme.text(15))
             .foregroundStyle(.white)
+            .textContentType(oneTimeCode ? .oneTimeCode : nil)
             .focused($focused)
             .onSubmit(onSubmit)
             .padding(.horizontal, 14)

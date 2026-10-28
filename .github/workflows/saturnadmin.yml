@@ -53,6 +53,8 @@ jobs:
             mkdir -p /opt/saturn/downloads
             cd /opt/saturn/app/deploy
             docker compose up -d --build --remove-orphans
+            # Caddyfile примонтирован файлом, а rsync кладёт новый файл вместо старого: без перезапуска Caddy его не увидит.
+            docker compose restart caddy
             docker image prune -f >/dev/null
             for i in $(seq 1 30); do
               docker compose exec -T saturnadmin wget -qO- http://127.0.0.1:8787/healthz && exit 0

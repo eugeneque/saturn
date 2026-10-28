@@ -1,7 +1,8 @@
-import { bearer, createSession, deleteSession, findSession, requestCode, verifyCode } from './auth.ts';
-import { isAdminEmail } from './config.ts';
+import { bearer, createLoginLink, createSession, deleteSession, findSession, issueCode, takeLoginLink, verifyCode } from './auth.ts';
+import { config, isAdminEmail } from './config.ts';
 import { email, HttpError, json, limit, Router, str, type Ctx } from './http.ts';
 import { issueLicense, publicKeyRaw } from './license.ts';
+import { loginMail, sendMail } from './mail.ts';
 import { applyBeta, betaRequest, ensureUser, getUser, planStatus, setProfile, touchUser, userByEmail, type User } from './store.ts';
 
 /**
@@ -54,27 +55,46 @@ function me(user: User) {
 
 api.on('GET', '/v1/license/public-key', (c) => json(c.res, 200, { alg: 'Ed25519', key: publicKeyRaw }));
 
-/** Шаг 1 входа: код на почту — только тем, кого пустили в бету. */
+/**
+ * Шаг 1 входа — только тем, кого пустили в бету. В письме кнопка «Войти» и код на случай, если удобнее ввести его.
+ * `poll` — секрет, с которым приложение ждёт нажатия кнопки (шаг 2а).
+ */
 api.on('POST', '/v1/auth/request', async (c) => {
     const e = email(c.body.email);
     limit(`code:ip:${c.ip}`, 10, 10 * 60_000);
     // У админа аккаунта может ещё не быть: заявку он не оставлял.
     requireAccess(isAdminEmail(e) ? ensureUser(e) : userByEmail(e));
-    await requestCode(e, 'app');
-    json(c.res, 200, { ok: true });
+    const code = issueCode(e, 'app');
+    const device = str(c.body.device, 100);
+    const { link, poll } = createLoginLink(e, device, platform(c.body.platform));
+    await sendMail(loginMail(e, code, `${config.publicUrl}/auth/${link}`, device));
+    json(c.res, 200, { ok: true, poll });
 });
 
-/** Шаг 2: код → токен сессии. Аккаунт к этому моменту уже есть — его создала заявка. */
-api.on('POST', '/v1/auth/verify', (c) => {
-    const e = email(c.body.email);
-    limit(`verify:ip:${c.ip}`, 30, 10 * 60_000);
-    verifyCode(e, 'app', str(c.body.code, 10));
+/** Вход состоялся: сеанс на устройство. Аккаунт к этому моменту уже есть — его создала заявка. */
+function signIn(c: Ctx, e: string) {
     // Доступ могли закрыть, пока человек ждал письмо.
     const user = requireAccess(userByEmail(e));
     const p = platform(c.body.platform);
     touchUser(user.id, { platform: p, appVersion: str(c.body.appVersion, 40), osVersion: str(c.body.osVersion, 60) }, true);
     const token = createSession('app', user.id, str(c.body.device, 100), p);
     json(c.res, 200, { token, ...me(getUser(user.id)!) });
+}
+
+/** Шаг 2а: приложение раз в пару секунд спрашивает, нажали ли кнопку в письме. `{pending: true}` — ещё нет. */
+api.on('POST', '/v1/auth/poll', (c) => {
+    limit(`poll:ip:${c.ip}`, 600, 10 * 60_000);
+    const e = takeLoginLink(str(c.body.poll, 100));
+    if (!e) return json(c.res, 200, { pending: true });
+    signIn(c, e);
+});
+
+/** Шаг 2б: код из письма → токен сессии. */
+api.on('POST', '/v1/auth/verify', (c) => {
+    const e = email(c.body.email);
+    limit(`verify:ip:${c.ip}`, 30, 10 * 60_000);
+    verifyCode(e, 'app', str(c.body.code, 10));
+    signIn(c, e);
 });
 
 api.on('POST', '/v1/auth/logout', (c) => {

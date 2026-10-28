@@ -2,7 +2,7 @@
 {$DOMAIN} {
     encode zstd gzip
 
-    @app path /v1/* /admin /admin/* /healthz
+    @app path /v1/* /auth/* /admin /admin/* /healthz
     handle @app {
         reverse_proxy saturnadmin:8787
     }
