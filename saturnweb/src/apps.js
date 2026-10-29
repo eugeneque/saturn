@@ -7,7 +7,7 @@ import { calendars, PROVIDERS as CAL } from './calendar/center.js';
 import { addCalendarSheet } from './calendar/sheets.js';
 import { addMailSheet, editMailSheet, mail, MAIL_PROVIDERS } from './mail.js';
 import * as S from './store.js';
-import { confirmBox, html, Icon, modal, Mono, pickFile, relative, SearchField, SectionHead, Serif, Spinner, toast } from './ui.js';
+import { confirmBox, ConnectorLogo, html, Icon, modal, Mono, pickFile, relative, SearchField, SectionHead, Serif, Spinner, toast } from './ui.js';
 import { open } from './workspace.js';
 
 const C = (id, name, logo, kind, category, summary, overview, extra = {}) => ({ id, name, logo, kind, category, summary, overview, ...extra });
@@ -33,7 +33,7 @@ const CONNECTORS = [
 const CATS = { models: ['Модели ИИ', 'sparkles'], mail: ['Почта', 'mail'], calendars: ['Календари', 'calendar'], importing: ['Импорт', 'download'], upcoming: ['Скоро', 'clock'] };
 
 const Logo = ({ c, size = 40 }) => html`<span class="logo" style=${{ width: size + 'px', height: size + 'px' }}>
-  ${c.logo ? html`<img src=${`connectors/${c.logo}.svg`} alt="" style=${{ width: size * 0.6 + 'px', height: size * 0.6 + 'px' }} />` : html`<${Icon} name=${c.kind.mail ? 'server' : 'calendar'} size=${size * 0.45} />`}</span>`;
+  ${c.logo ? html`<${ConnectorLogo} name=${c.logo} size=${size * 0.6} />` : html`<${Icon} name=${c.kind.mail ? 'server' : 'calendar'} size=${size * 0.45} />`}</span>`;
 
 function connected(c) {
   if (c.kind.model) return S.db.models.filter((m) => m.provider === c.kind.model);

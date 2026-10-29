@@ -34,6 +34,16 @@ export function Icon({ name, size, style, class: cls = '' }) {
   return html`<span class=${'svg-i ' + cls} style=${{ fontSize: size ? size + 'px' : undefined, ...style }} dangerouslySetInnerHTML=${{ __html: svg }}></span>`;
 }
 
+// Логотип коннектора. Монохромные SVG красятся маской, как .template в Apps/Connectors.swift: иначе чёрные на тёмной теме.
+const LOGO_TINTS = { openai: 'var(--ink)', ollama: 'var(--ink)', github: 'var(--ink)', markdown: 'var(--ink)', apple: 'var(--ink)',
+  yandex: '#FC3F1D', mailru: '#0077FF', icloud: '#3693F3' };
+export function ConnectorLogo({ name, size = 16 }) {
+  const tint = LOGO_TINTS[name], url = `url(connectors/${name}.svg)`;
+  if (!tint) return html`<img src=${`connectors/${name}.svg`} alt="" width=${size} height=${size} style=${{ width: size + 'px', height: size + 'px' }} />`;
+  return html`<span aria-hidden="true" style=${{ display: 'inline-block', flex: 'none', width: size + 'px', height: size + 'px', background: tint,
+    WebkitMask: `${url} center / contain no-repeat`, mask: `${url} center / contain no-repeat` }}></span>`;
+}
+
 export const Mono = ({ children, style }) => html`<div class="mono" style=${style}>${children}</div>`;
 
 /** Serif-заголовок с курсивным акцентом: <Serif lead="Здесь" italic="всё" size=30 />. */

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from '../vendor/preact-htm.js';
 import { api, uid } from './api.js';
 import { fromMarkdown, toJson } from './blocks.js';
 import * as S from './store.js';
-import { confirmBox, html, Icon, menu, modal, Mono, Moment, promptBox, relative, SearchField, Serif, Spinner, toast } from './ui.js';
+import { confirmBox, ConnectorLogo, html, Icon, menu, modal, Mono, Moment, promptBox, relative, SearchField, Serif, Spinner, toast } from './ui.js';
 import { open } from './workspace.js';
 
 export const MAIL_PROVIDERS = {
@@ -111,7 +111,7 @@ function AddMail({ initial, close }) {
     <div class="modal-body col" style="gap:14px">
       <div class="row" style="flex-wrap:wrap;gap:6px">${Object.entries(MAIL_PROVIDERS).map(([k, x]) => html`
         <button type="button" class=${'pick' + (k === provider ? ' on' : '')} style="height:32px" disabled=${x.disabled} onClick=${() => pick(k)}>
-          ${x.logo ? html`<img src=${`connectors/${x.logo}.svg`} width="16" height="16" />` : html`<${Icon} name=${x.icon} />`} ${x.title}${x.disabled ? html` <span class="faint small">скоро</span>` : ''}</button>`)}</div>
+          ${x.logo ? html`<${ConnectorLogo} name=${x.logo} />` : html`<${Icon} name=${x.icon} />`} ${x.title}${x.disabled ? html` <span class="faint small">скоро</span>` : ''}</button>`)}</div>
       <div><label class="label">Адрес</label><input class="input" type="email" placeholder=${p.placeholder} value=${email} autofocus
         onInput=${(e) => { setEmail(e.target.value); const g = guessProvider(e.target.value); if (g !== provider && g !== 'custom' && !MAIL_PROVIDERS[g].disabled) pick(g); }} /></div>
       ${provider === 'custom' ? html`<div class="row"><div class="grow"><label class="label">Сервер IMAP</label><input class="input" placeholder="imap.example.com" value=${host} onInput=${(e) => setHost(e.target.value.trim())} /></div>
@@ -299,7 +299,7 @@ export function MailView() {
       ${row(box.type === 'inbox' && !box.id, html`<${Icon} name="inbox" />`, 'Все входящие', unreadIn((x) => !x.folderId), () => setBox({ type: 'inbox', id: null }), drop('inbox', null), 'inbox')}
       <${Mono} style=${{ padding: '16px 9px 6px' }}>Ящики<//>
       ${db.mailAccounts.map((a) => row(box.type === 'inbox' && box.id === a.id,
-        a.icon ? html`<span>${a.icon}</span>` : MAIL_PROVIDERS[a.provider]?.logo ? html`<img src=${`connectors/${MAIL_PROVIDERS[a.provider].logo}.svg`} width="14" height="14" />` : html`<${Icon} name="mail" />`,
+        a.icon ? html`<span>${a.icon}</span>` : MAIL_PROVIDERS[a.provider]?.logo ? html`<${ConnectorLogo} name=${MAIL_PROVIDERS[a.provider].logo} size=${14} />` : html`<${Icon} name="mail" />`,
         html`${boxLabel(a)} ${a.color ? html`<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${TAGS[a.color]?.[1]}"></span>` : ''} ${a.error ? html`<${Icon} name="triangle-alert" style=${{ color: '#FF9F0A' }} />` : ''}`,
         unreadIn((x) => !x.folderId && x.accountId === a.id), () => setBox({ type: 'inbox', id: a.id }), { onContextMenu: (e) => accountMenu(e, a) }))}
       <div class="row" style="padding:16px 0 6px 9px"><${Mono} style=${{ flex: 1 }}>Папки<//>
