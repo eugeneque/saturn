@@ -25,6 +25,13 @@
         file_server
     }
 
+    # Любой несуществующий адрес (веб-версия, лендинг, установщики) — общая страница 404 из saturnweb.
+    handle_errors 404 {
+        root * /srv/web
+        rewrite * /404.html
+        file_server
+    }
+
     handle {
         root * /srv/site
         header Cache-Control "no-cache"

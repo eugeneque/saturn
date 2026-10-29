@@ -52,7 +52,9 @@ function serveWeb(path: string, res: ServerResponse) {
         res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-cache' });
         res.end(readFileSync(file));
     } catch {
-        res.writeHead(404).end();
+        let page = '';
+        try { page = readFileSync(join(config.webDir, '404.html'), 'utf8'); } catch {}
+        res.writeHead(404, { 'content-type': TYPES['.html'] }).end(page);
     }
 }
 
