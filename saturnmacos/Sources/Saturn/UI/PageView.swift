@@ -420,6 +420,7 @@ struct PageView: View {
                 editor.open(pageID, library: library, integrations: integrations, accent: Theme.accent(planet))
             }
             .onChange(of: library.pages) { editor.updatePages() }
+            .onReceive(library.remoteEdits) { if $0.contains(pageID) { editor.reload(accent: Theme.accent(planet)) } }
             .alert("Удалить страницу «\(page.displayTitle)»?", isPresented: $confirmDelete) {
                 Button("Удалить", role: .destructive) {
                     library.deletePage(pageID)

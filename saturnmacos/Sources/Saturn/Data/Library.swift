@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 struct Space: Identifiable, Hashable {
@@ -116,6 +117,23 @@ enum Schema {
             account_id TEXT NOT NULL REFERENCES cal_accounts(id) ON DELETE CASCADE, url TEXT NOT NULL,
             name TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '', UNIQUE(account_id, url));
         """)
+        // Синхронизация с сервером (Data/Sync.swift): триггеры отмечают изменённое в sync_outbox — и из приложения,
+        // и из MCP-сервера в другом процессе. Пока применяется пришедшее с сервера, в sync_mute есть строка — триггеры молчат.
+        db.exec("""
+        CREATE TABLE IF NOT EXISTS sync_outbox(kind TEXT NOT NULL, id TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY(kind, id));
+        CREATE TABLE IF NOT EXISTS sync_mute(x INTEGER);
+        """)
+        for t in SyncCenter.tracked {
+            for (event, row) in [("INSERT", "NEW"), ("UPDATE OF \(t.columns)", "NEW"), ("DELETE", "OLD")] {
+                let filter = t.filter.map { " AND \(row).\($0)" } ?? ""
+                db.exec("""
+                CREATE TRIGGER IF NOT EXISTS sync_\(t.table)_\(event.prefix(1).lowercased()) AFTER \(event) ON \(t.table)
+                WHEN NOT EXISTS (SELECT 1 FROM sync_mute)\(filter) BEGIN
+                    INSERT OR REPLACE INTO sync_outbox(kind, id, seq)
+                    VALUES('\(t.kind)', \(row).id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM sync_outbox)); END;
+                """)
+            }
+        }
     }
 }
 
@@ -129,6 +147,8 @@ final class Library: ObservableObject {
     @Published private(set) var folders: [Folder] = []
     @Published private(set) var pages: [PageInfo] = []
     @Published private(set) var widgets: [Widget] = []
+    /// Страницы, которые только что пришли с сервера изменёнными, — открытый редактор перечитывает их.
+    let remoteEdits = PassthroughSubject<Set<String>, Never>()
 
     init(directory: URL) throws {
         self.directory = directory

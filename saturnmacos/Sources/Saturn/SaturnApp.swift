@@ -59,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
     private let calendars = CalendarCenter()
     private let integrations = Integrations()
     private let account = AccountCenter()
+    private let sync = SyncCenter()
     let meetings = MeetingRecorder()
     let updater = Updater()
     private var hub: ActivityHub!
@@ -90,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
                     self.calendars.attach(library: lib, profile: self.profiles.current.id)
                     self.integrations.attach(library: lib, profile: self.profiles.current.id)
                     self.account.attach(profiles: self.profiles)
+                    self.sync.attach(library: lib, profile: self.profiles.current.id) { [weak self] in self?.account.syncAuth }
                     self.lastMCP = lib.db.scalar("SELECT MAX(id) FROM mcp_log")
                 }
             }
@@ -103,6 +105,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
                 if last != self.lastMCP { self.lastMCP = last; lib.reload() }
             }
         }
+
+        // Пришли ящики, календари или модели с другого устройства — перечитываем их и забираем почту.
+        sync.onApplied = { [weak self] applied in
+            guard let self else { return }
+            if applied.mail { self.mail.reload(); self.mail.syncAll() }
+            if applied.calendars { self.calendars.reload(); self.calendars.syncAll() }
+            if applied.models { self.integrations.reload() }
+        }
+        NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in self?.sync.tick(force: true) }
+            .store(in: &bag)
 
         hub = ActivityHub()
         music = MusicHub()

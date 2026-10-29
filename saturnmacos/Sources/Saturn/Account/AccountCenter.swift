@@ -48,6 +48,12 @@ final class AccountCenter: ObservableObject {
     private var sessionKey: String { "\(profileID)/account.token" }
     private var licenseKey: String { "\(profileID)/account.license" }
 
+    /// Сеанс для синхронизации данных с сервером — только с открытым доступом.
+    var syncAuth: SyncCenter.Auth? {
+        guard access == .granted, let token = Keychain.get(sessionKey), let user = license?.payload.sub else { return nil }
+        return SyncCenter.Auth(token: token, user: user)
+    }
+
     func attach(profiles: ProfileStore) {
         self.profiles = profiles
         profileID = profiles.current.id
