@@ -230,8 +230,7 @@
     </div>
 
     <div class="m-stage" data-reveal>
-      <img src="assets/valley.webp" alt="" aria-hidden="true">
-      <span class="dots" aria-hidden="true"></span>
+      <img src="assets/scholar.webp" alt="" aria-hidden="true" loading="lazy">
       <div class="m-card">
         <div class="m-top">
           <div><p class="m-meta">Телемост · 42 минуты · сегодня</p><p class="m-title">Планёрка по запуску</p></div>
@@ -349,13 +348,10 @@
 
   <!-- ── Как попасть в бету ────────────────────────────────── -->
   <section id="beta" class="beta wrap">
-    <div class="arch" data-reveal>
-      <div class="arch-art"><img src="assets/valley.webp" alt="" aria-hidden="true"></div>
-      <div class="arch-copy">
-        <svg class="arch-mark" viewBox="0 0 40 40" aria-hidden="true"><use href="#planet"/></svg>
-        <h2 data-split>Мы открываем Saturn <em>постепенно</em></h2>
-        <p>Читаем каждую заявку сами и пускаем небольшими группами.</p>
-      </div>
+    <div class="beta-art" data-reveal><img src="assets/temple.webp" alt="" aria-hidden="true" loading="lazy"></div>
+    <div class="beta-head">
+      <h2 data-split>Мы открываем Saturn <em>постепенно</em></h2>
+      <p class="muted" data-reveal>Читаем каждую заявку сами и пускаем небольшими группами — так мы успеваем поговорить с каждым, кто пришёл.</p>
     </div>
     <ol class="steps">
       <li data-reveal><b>Заявка</b><span>Расскажите о себе в форме ниже — это пара минут.</span></li>
@@ -364,57 +360,70 @@
       <li data-reveal style="--d:.24s"><b>Первый вход</b><span>Входите по той же почте, ставите аватар и создаёте пространства.</span></li>
     </ol>
   </section>
+</main>
 
-  <!-- ── Анкета ───────────────────────────────────────────── -->
-  <section id="apply" class="apply wrap">
-    <div class="apply-copy">
-      <p class="eyebrow" data-reveal>Заявка на тестирование</p>
-      <h2 data-split>Расскажите о себе — <em>мы напишем</em></h2>
-      <p class="muted" data-reveal>Войти в приложение можно будет с той почтой, которую вы укажете здесь.</p>
-    </div>
-
-    <div class="apply-box" data-reveal>
-      <form class="form" novalidate>
-        <div class="two">
-          <label>Как к вам обращаться<input name="name" required maxlength="100" autocomplete="name" placeholder="Имя"></label>
-          <label>Почта<input name="email" type="email" required maxlength="254" autocomplete="email" placeholder="you@example.com"></label>
+<!-- ── Анкета в арке и подвал на лугу: одна кремовая «бумага» ── -->
+<div class="paper">
+  <section id="apply" class="apply">
+    <div class="arch-stage" data-reveal>
+      <img class="arch-img" src="assets/arch.webp" alt="" aria-hidden="true" loading="lazy">
+      <div class="arch-in">
+        <div class="apply-copy">
+          <p class="eyebrow">Заявка на тест</p>
+          <h2 data-split>Расскажите о себе — <em>мы напишем</em></h2>
+          <p class="note-s">Войти можно будет с той почтой, которую вы укажете.</p>
         </div>
-        <label><span>Чем вы занимаетесь <span class="opt">необязательно</span></span><input name="occupation" maxlength="200" placeholder="Например: продакт-менеджер, студент, исследователь"></label>
-        <label><span>Что хотите делать в Saturn <span class="opt">необязательно</span></span><textarea name="comment" rows="4" maxlength="1000" placeholder="Какие задачи хотите решить, чем пользуетесь сейчас"></textarea></label>
-        <div class="two">
-          <label><span>Telegram или другой контакт <span class="opt">необязательно</span></span><input name="contact" maxlength="100" placeholder="@username"></label>
-          <label>Устройство
-            <select name="platform">
-              <option value="macos" selected>Mac</option>
-              <option value="ios">iPhone или iPad — подожду</option>
-              <option value="android">Android — подожду</option>
-              <option value="windows">Windows — подожду</option>
-            </select>
-          </label>
-        </div>
-        <!-- Ловушка для ботов: люди это поле не видят. -->
-        <label class="trap" aria-hidden="true">Сайт<input name="website" tabindex="-1" autocomplete="off"></label>
-        <label class="consent"><input type="checkbox" name="consent" required> <span>Согласен(на) на обработку персональных данных по <a href="privacy.html" target="_blank">политике конфиденциальности</a></span></label>
-        <p class="error" role="alert" hidden></p>
-        <button class="btn btn-dark" type="submit"><span>Отправить заявку</span><svg class="arr" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button>
-      </form>
 
-      <div class="done" hidden>
-        <svg class="planet" viewBox="0 0 40 40" aria-hidden="true"><use href="#planet"/></svg>
-        <h3>Заявка <em>у нас</em></h3>
-        <p>Спасибо! Мы прочитаем её и напишем на <b class="done-email"></b>, как только откроем доступ. Письмо придёт со ссылкой на установщик.</p>
+        <form class="form" novalidate>
+          <div class="two">
+            <label>Имя<input name="name" required maxlength="100" autocomplete="name" placeholder="Как к вам обращаться"></label>
+            <label>Почта<input name="email" type="email" required maxlength="254" autocomplete="email" placeholder="you@example.com"></label>
+          </div>
+          <label><span>Чем вы занимаетесь <span class="opt">необязательно</span></span><input name="occupation" maxlength="200" placeholder="Продакт, студент, исследователь…"></label>
+          <label><span>Что хотите делать в Saturn <span class="opt">необязательно</span></span><textarea name="comment" rows="2" maxlength="1000" placeholder="Какие задачи решить, чем пользуетесь сейчас"></textarea></label>
+          <div class="two">
+            <label><span>Telegram <span class="opt">по желанию</span></span><input name="contact" maxlength="100" placeholder="@username"></label>
+            <label>Устройство
+              <select name="platform">
+                <option value="macos" selected>Mac</option>
+                <option value="ios">iPhone или iPad — подожду</option>
+                <option value="android">Android — подожду</option>
+                <option value="windows">Windows — подожду</option>
+              </select>
+            </label>
+          </div>
+          <!-- Ловушка для ботов: люди это поле не видят. -->
+          <label class="trap" aria-hidden="true">Сайт<input name="website" tabindex="-1" autocomplete="off"></label>
+          <label class="consent"><input type="checkbox" name="consent" required> <span>Согласен(на) на обработку персональных данных по <a href="privacy.html" target="_blank">политике конфиденциальности</a></span></label>
+          <p class="error" role="alert" hidden></p>
+          <button class="btn btn-ink" type="submit"><span>Отправить заявку</span><svg class="arr" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button>
+        </form>
+
+        <div class="done" hidden>
+          <svg class="planet" viewBox="0 0 40 40" aria-hidden="true"><use href="#planet"/></svg>
+          <h3>Заявка <em>у нас</em></h3>
+          <p>Спасибо! Мы прочитаем её и напишем на <b class="done-email"></b>, как только откроем доступ. Письмо придёт со ссылкой на установщик.</p>
+        </div>
       </div>
     </div>
   </section>
-</main>
 
-<footer class="foot">
-  <div class="wrap foot-row">
-    <span>© Saturn</span>
-    <a href="privacy.html">Политика конфиденциальности</a>
-  </div>
-  <p class="foot-word" aria-hidden="true">Saturn</p>
-</footer>
+  <footer class="foot">
+    <img class="foot-art" src="assets/meadow.webp" alt="" aria-hidden="true" loading="lazy">
+    <div class="foot-in">
+      <div class="foot-brand">
+        <a class="brand" href="#"><svg viewBox="0 0 40 40" aria-hidden="true"><use href="#planet"/></svg>Saturn</a>
+        <p>Личная база знаний для Mac: заметки, почта, календарь и встречи в одном месте.</p>
+      </div>
+      <nav class="foot-cols" aria-label="Подвал">
+        <div><b>Продукт</b><a href="#features">Возможности</a><a href="#meetings">Встречи</a><a href="#privacy">Приватность</a></div>
+        <div><b>Бета</b><a href="#beta">Как попасть</a><a href="#apply">Заявка</a></div>
+        <div><b>Документы</b><a href="privacy.html">Конфиденциальность</a></div>
+      </nav>
+      <p class="foot-copy">© 2026 Saturn</p>
+    </div>
+  </footer>
+</div>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
