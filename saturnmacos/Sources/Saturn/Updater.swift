@@ -2,17 +2,36 @@ import AppKit
 import Sparkle
 
 /// Автообновление через Sparkle: раз в день смотрит appcast.xml на сервере (SUFeedURL в Info.plist),
-/// показывает «Доступна новая версия», скачивает, проверяет подпись (SUPublicEDKey) и перезапускает Saturn.
+/// сам скачивает новую версию, проверяет подпись (SUPublicEDKey) и ставит её, когда Saturn закрывают, —
+/// следующий запуск уже новый. Окнами работу не прерывает: о скачанной версии говорит плашка в сайдбаре,
+/// по клику на неё Saturn ставит версию сразу и перезапускается.
 /// Выпуск версии — scripts/release.sh. В `swift run` без собранного бандла адреса нет, и обновлятор спит.
+/// `--preview-update 0.4.0` показывает плашку без сервера (для разработки).
 @MainActor
-final class Updater: NSObject, SPUStandardUserDriverDelegate {
+final class Updater: NSObject, ObservableObject, SPUUpdaterDelegate, SPUStandardUserDriverDelegate {
     private var controller: SPUStandardUpdaterController?
+
+    /// Версия, которую можно поставить; nil — Saturn свежий.
+    @Published private(set) var available: String?
+    /// Версия скачана и поставится при выходе; `install()` ставит её сразу.
+    @Published private(set) var ready = false
+    private var installNow: (() -> Void)?
 
     var enabled: Bool { controller != nil }
 
     func start() {
+        if let i = CommandLine.arguments.firstIndex(of: "--preview-update"), i + 1 < CommandLine.arguments.count {
+            available = CommandLine.arguments[i + 1]
+        }
         guard Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil else { return }
-        controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: self)
+        controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: self)
+        // Тихо качать и ставить при выходе — без вопросов «Установить сейчас?».
+        controller?.updater.automaticallyDownloadsUpdates = true
+    }
+
+    /// Кнопка на плашке: скачанную версию — поставить и перезапуститься, иначе — обычное окно Sparkle.
+    func install() {
+        if let installNow { installNow() } else { checkNow() }
     }
 
     func checkNow() {
@@ -20,15 +39,42 @@ final class Updater: NSObject, SPUStandardUserDriverDelegate {
         controller?.checkForUpdates(nil)
     }
 
-    // Saturn живёт в строке меню без иконки в Доке: окно обновления надо вывести вперёд самим,
-    // иначе оно откроется за другими окнами и его не заметят.
-    nonisolated var supportsGentleScheduledUpdateReminders: Bool { true }
+    // MARK: SPUUpdaterDelegate
 
-    nonisolated func standardUserDriverShouldHandleShowingScheduledUpdate(_ update: SUAppcastItem, andInImmediateFocus immediateFocus: Bool) -> Bool {
-        true
+    nonisolated func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
+        let version = item.displayVersionString
+        DispatchQueue.main.async { self.available = version }
     }
 
+    nonisolated func updaterDidNotFindUpdate(_ updater: SPUUpdater) {
+        DispatchQueue.main.async { if !self.ready { self.available = nil } }
+    }
+
+    /// Версия скачана и поставится при выходе; сообщаем сами (плашкой), а Sparkle окно не показывает.
+    nonisolated func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
+                             immediateInstallationBlock immediateInstallHandler: @escaping () -> Void) -> Bool {
+        let version = item.displayVersionString
+        DispatchQueue.main.async {
+            self.available = version
+            self.ready = true
+            self.installNow = immediateInstallHandler
+        }
+        return true
+    }
+
+    // MARK: SPUStandardUserDriverDelegate
+
+    nonisolated var supportsGentleScheduledUpdateReminders: Bool { true }
+
+    /// Фоновая проверка не открывает окно поверх работы — о версии говорит плашка в сайдбаре.
+    nonisolated func standardUserDriverShouldHandleShowingScheduledUpdate(_ update: SUAppcastItem, andInImmediateFocus immediateFocus: Bool) -> Bool {
+        false
+    }
+
+    // Saturn живёт в строке меню без иконки в Доке: окно обновления надо вывести вперёд самим,
+    // иначе оно откроется за другими окнами и его не заметят.
     nonisolated func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState) {
+        guard handleShowingUpdate else { return }
         DispatchQueue.main.async { NSApp.activate() }
     }
 }

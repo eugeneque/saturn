@@ -37,9 +37,8 @@ struct SaturnApp: App {
             Divider()
             Button("Настройки…") { app.showMain(.settings) }
                 .keyboardShortcut(",")
-            if app.updater.enabled {
-                Button("Проверить обновления…") { app.updater.checkNow() }
-            }
+            UpdateMenuItem(updater: app.updater)
+            Button("Что нового в Saturn") { app.showMain(.whatsNew) }
             Button("Выход") { NSApp.terminate(nil) }
                 .keyboardShortcut("q")
         } label: {
@@ -213,6 +212,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
                 .environmentObject(hub)
                 .environmentObject(music)
                 .environmentObject(meetings)
+                .environmentObject(updater)
                 .environmentObject(self)
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 800),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -251,11 +251,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
     }
 
     /// saturn://pro/activate — возврат из браузера после оплаты;
+    /// saturn://whats-new[/<версия>] — «Что нового?», с версией — сразу к её записи;
     /// saturn://page/<id> — ссылка на заметку из события в Яндекс Календаре или другом CalDAV.
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls where url.scheme == "saturn" {
             if url.host == "page", let id = url.pathComponents.dropFirst().first, profiles.library.page(id) != nil {
                 showMain(.page(id))
+                continue
+            }
+            if url.host == "whats-new" {
+                workspace.whatsNewFocus = url.pathComponents.dropFirst().first
+                showMain(.whatsNew)
                 continue
             }
             // Подписку выдаёт сервер, поэтому после оплаты достаточно спросить его заново.
@@ -273,6 +279,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showMain()
         return true
+    }
+}
+
+/// Пункт меню-бара: поставить найденную версию или проверить, нет ли новой.
+private struct UpdateMenuItem: View {
+    @ObservedObject var updater: Updater
+
+    var body: some View {
+        if let version = updater.available {
+            Button("Установить Saturn \(version)…") { updater.checkNow() }
+        } else if updater.enabled {
+            Button("Проверить обновления…") { updater.checkNow() }
+        }
     }
 }
 

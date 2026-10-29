@@ -13,6 +13,7 @@ enum Route: Hashable, Codable {
     case mcp
     case settings
     case pro
+    case whatsNew
 
     /// Вкладками открываются только страницы из пространств; разделы приложения показываются без вкладки.
     var isTabbable: Bool {
@@ -40,6 +41,10 @@ final class Workspace: ObservableObject {
     @Published var settingsSection: SettingsSection = .general
     /// «Настройки» открываются отдельным окном поверх приложения, как карточки в «Приложениях», а не вкладкой.
     @Published var settingsOpen = false
+    /// Открыть в сайдбаре окно «Настроить сайдбар» (из «Что нового?»).
+    @Published var customizeSidebar = false
+    /// Версия, к записи которой прокрутить «Что нового?» (saturn://whats-new/0.2.1).
+    @Published var whatsNewFocus: String?
 
     private var profileID = ""
     private(set) var loaded = false

@@ -45,6 +45,7 @@ struct AppShell: View {
         case .mcp: MCPView()
         case .settings: DashboardView() // старые сохранённые вкладки; «Настройки» теперь окно поверх
         case .pro: ProView()
+        case .whatsNew: WhatsNewView()
         }
     }
 }
@@ -79,6 +80,7 @@ struct RouteLabel {
         case .mcp: (symbol, emoji, title) = ("point.3.connected.trianglepath.dotted", "", "Saturn MCP")
         case .settings: (symbol, emoji, title) = ("gearshape", "", "Настройки")
         case .pro: (symbol, emoji, title) = ("sparkles", "", "Saturn Pro")
+        case .whatsNew: (symbol, emoji, title) = ("gift", "", "Что нового?")
         case .space(let id):
             let s = library.space(id)
             (symbol, emoji, title) = ("square.stack", s?.icon ?? "", s?.name ?? "Пространство")

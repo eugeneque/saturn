@@ -1,11 +1,17 @@
 import SwiftUI
 
-/// Сайдбар: профиль, поиск, разделы и дерево пространств с папками и страницами.
+/// Сайдбар: профиль, поиск, разделы, дерево пространств, внизу — обновление, «Что нового?» и настройки.
+/// Любой раздел и группу можно спрятать (правый клик или «Настроить сайдбар») — выбор хранится в `SidebarPrefs`.
 struct Sidebar: View {
     @EnvironmentObject var profiles: ProfileStore
     @EnvironmentObject var library: Library
     @EnvironmentObject var workspace: Workspace
     @EnvironmentObject var mail: MailCenter
+    @EnvironmentObject var updater: Updater
+    @AppStorage(SidebarPrefs.hiddenKey, store: AppPaths.defaults) private var hiddenRaw = ""
+    @AppStorage(SidebarPrefs.foldedKey, store: AppPaths.defaults) private var foldedRaw = ""
+    @AppStorage(Changelog.seenKey, store: AppPaths.defaults) private var seenRelease = ""
+    @AppStorage(Paint.planetKey) private var planet = Paint.sky
 
     @State private var query = ""
     @State private var collapsed: Set<String> = []
@@ -13,7 +19,10 @@ struct Sidebar: View {
     @State private var draft = ""
     @State private var pendingDelete: Deletion?
     @State private var newProfile = false
+    /// Версия, плашку которой закрыли до следующего запуска.
+    @State private var dismissedUpdate: String?
     @FocusState private var renameFocus: Bool
+    @FocusState private var searchFocus: Bool
 
     private enum Deletion: Identifiable {
         case space(Space), folder(Folder), page(PageInfo)
@@ -33,31 +42,28 @@ struct Sidebar: View {
         }
     }
 
+    private var prefs: SidebarPrefs { SidebarPrefs(hidden: hiddenRaw, folded: foldedRaw) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Color.clear.frame(height: 40)
             profileSwitcher.padding(.horizontal, 10)
-            SearchField(text: $query, prompt: "Поиск по страницам").padding(.horizontal, 12).padding(.top, 10)
+            searchField.padding(.horizontal, 10).padding(.top, 8)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 1) {
                     if query.trimmingCharacters(in: .whitespaces).isEmpty {
                         sections
-                        spacesTree
+                        if prefs.shows(.spaces) { spacesTree }
                     } else {
                         searchResults
                     }
                 }
                 .padding(.horizontal, 10)
-                .padding(.vertical, 12)
+                .padding(.vertical, 10)
             }
 
-            if profiles.current.plan != .pro { proCard.padding(.horizontal, 12).padding(.bottom, 8) }
-            Rectangle().fill(Theme.line).frame(height: 1)
-            SidebarRow(symbol: "gearshape", title: "Настройки", selected: workspace.settingsOpen) {
-                workspace.open(.settings)
-            }
-            .padding(.horizontal, 10).padding(.vertical, 8)
+            footer
         }
         .alert(pendingDelete?.title ?? "", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } })) {
             Button("Удалить", role: .destructive) { confirmDelete() }
@@ -68,7 +74,7 @@ struct Sidebar: View {
         .sheet(isPresented: $newProfile) { NewProfileSheet() }
     }
 
-    // MARK: - Профиль
+    // MARK: - Профиль и поиск
 
     @State private var profileMenu = false
 
@@ -94,35 +100,74 @@ struct Sidebar: View {
         }
     }
 
+    /// Поиск в духе панели команд: тихая плашка с подсказкой ⌘K, по ⌘K — фокус сюда.
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.muted)
+            TextField("Поиск", text: $query)
+                .textFieldStyle(.plain)
+                .font(Theme.text(13))
+                .focused($searchFocus)
+                .onExitCommand { query = ""; searchFocus = false }
+            if query.isEmpty {
+                Text("⌘K").font(Theme.text(10.5, weight: .medium)).foregroundStyle(Theme.faint)
+                    .padding(.horizontal, 5).frame(height: 18)
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Theme.line))
+            } else {
+                Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain).foregroundStyle(Theme.faint)
+            }
+        }
+        .padding(.leading, 10).padding(.trailing, 6)
+        .frame(height: 30)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.surface.opacity(0.7)))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.line))
+        .background {
+            Button("") { searchFocus = true }.keyboardShortcut("k", modifiers: .command).opacity(0).allowsHitTesting(false)
+        }
+    }
+
     // MARK: - Разделы
 
     private var sections: some View {
-        Group {
-            SidebarRow(symbol: "square.grid.2x2", title: "Дашборд", selected: workspace.activeRoute == .dashboard) { workspace.open(.dashboard) }
-            SidebarRow(symbol: "envelope", title: "Почта", count: mail.unread > 0 ? mail.unread : nil,
-                       selected: workspace.activeRoute == .mail) { workspace.open(.mail) }
-            SidebarRow(symbol: "calendar", title: "Календарь", selected: workspace.activeRoute == .calendar) { workspace.open(.calendar) }
-            SidebarRow(symbol: "newspaper", title: "Новости", selected: workspace.activeRoute == .news) { workspace.open(.news) }
-            SidebarRow(symbol: "puzzlepiece.extension", title: "Приложения", selected: workspace.activeRoute == .apps) { workspace.open(.apps) }
-            SidebarRow(symbol: "point.3.connected.trianglepath.dotted", title: "Saturn MCP",
-                       selected: workspace.activeRoute == .mcp) { workspace.open(.mcp) }
+        VStack(alignment: .leading, spacing: 1) {
+            ForEach(SidebarItem.group(.main).filter(prefs.shows)) { row($0) }
+            let tools = SidebarItem.group(.tools).filter(prefs.shows)
+            if !tools.isEmpty {
+                GroupHeader(title: SidebarGroup.tools.title, folded: prefs.folded(.tools), fold: { fold(.tools) },
+                            hide: { hide(tools) }, customize: customize)
+                if !prefs.folded(.tools) { ForEach(tools) { row($0) } }
+            }
         }
+    }
+
+    @ViewBuilder
+    private func row(_ item: SidebarItem) -> some View {
+        if let route = item.route {
+            SidebarRow(symbol: item.symbol, title: item.title, count: item == .mail && mail.unread > 0 ? mail.unread : nil,
+                       selected: workspace.activeRoute == route) { workspace.open(route) }
+                .contextMenu { hideMenu([item]) }
+        }
+    }
+
+    @ViewBuilder
+    private func hideMenu(_ items: [SidebarItem]) -> some View {
+        Button(items.count == 1 ? "Скрыть «\(items[0].title)»" : "Скрыть группу") { hide(items) }
+        Button("Настроить сайдбар…", action: customize)
     }
 
     // MARK: - Пространства
 
     private var spacesTree: some View {
         VStack(alignment: .leading, spacing: 1) {
-            HStack {
-                MonoLabel("Пространства")
-                Spacer()
+            GroupHeader(title: SidebarGroup.spaces.title, folded: prefs.folded(.spaces), fold: { fold(.spaces) },
+                        hide: { hide([.spaces]) }, customize: customize) {
                 Button { startRename(library.createSpace(name: "Новое пространство")) } label: { Image(systemName: "plus") }
-                    .buttonStyle(IconButtonStyle())
+                    .buttonStyle(IconButtonStyle(size: 20))
                     .help("Новое пространство")
             }
-            .padding(.leading, 9).padding(.top, 20).padding(.bottom, 4)
 
-            ForEach(library.spaces) { space in
+            if !prefs.folded(.spaces) { ForEach(library.spaces) { space in
                 TreeRow(depth: 0, expandable: true, expanded: !collapsed.contains(space.id),
                         selected: workspace.activeRoute == .space(space.id),
                         toggle: { toggle(space.id) }, open: { workspace.open(.space(space.id)) }) {
@@ -144,7 +189,7 @@ struct Sidebar: View {
                 if !collapsed.contains(space.id) {
                     children(space: space.id, folder: nil, depth: 1)
                 }
-            }
+            } }
         }
     }
 
@@ -186,8 +231,8 @@ struct Sidebar: View {
                 }
             }
             if library.folders(in: space, parent: folder).isEmpty && library.pages(in: space, folder: folder).isEmpty {
-                Text("Пусто").font(Theme.text(12)).foregroundStyle(Theme.faint)
-                    .padding(.leading, CGFloat(depth) * 14 + 36).frame(height: 24)
+                Text("Нет страниц").font(Theme.text(12)).foregroundStyle(Theme.faint)
+                    .padding(.leading, CGFloat(depth) * 16 + 24).frame(height: 24)
             }
         })
     }
@@ -257,30 +302,70 @@ struct Sidebar: View {
         }
     }
 
-    // MARK: - Pro
+    // MARK: - Низ: обновление, Pro, «Что нового?», настройки
+
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            if let version = updater.available, version != dismissedUpdate {
+                UpdateBanner(version: version, ready: updater.ready, accent: Theme.accent(planet), install: updater.install) {
+                    withAnimation(.easeOut(duration: 0.2)) { dismissedUpdate = version }
+                }
+                .padding(.bottom, 8)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            if profiles.current.plan != .pro && prefs.shows(.pro) {
+                proCard.padding(.bottom, 6).contextMenu { hideMenu([.pro]) }
+            }
+            if prefs.shows(.whatsNew) {
+                SidebarRow(symbol: SidebarItem.whatsNew.symbol, title: SidebarItem.whatsNew.title,
+                           dot: seenRelease == Changelog.latest.version ? nil : Theme.accent(planet),
+                           selected: workspace.activeRoute == .whatsNew) { workspace.open(.whatsNew) }
+                    .contextMenu { hideMenu([.whatsNew]) }
+            }
+            HStack(spacing: 2) {
+                SidebarRow(symbol: "gearshape", title: "Настройки", selected: workspace.settingsOpen) {
+                    workspace.open(.settings)
+                }
+                Button(action: customize) { Image(systemName: "slider.horizontal.3") }
+                    .buttonStyle(IconButtonStyle(size: 30))
+                    .help("Настроить сайдбар")
+                    .popover(isPresented: $workspace.customizeSidebar, arrowEdge: .trailing) {
+                        SidebarCustomizer(hiddenRaw: $hiddenRaw)
+                    }
+            }
+        }
+        .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 10)
+        .animation(.easeOut(duration: 0.2), value: updater.available)
+    }
 
     private var proCard: some View {
         Button { workspace.open(.pro) } label: {
-            VStack(alignment: .leading, spacing: 0) {
-                Moment(radius: 0) {
-                    HStack(spacing: 0) {
-                        Text("Saturn ").font(Theme.display(17)).foregroundStyle(.white)
-                        Text("Pro").font(Theme.display(17)).italic().foregroundStyle(.white)
-                    }
+            Moment(radius: 10) {
+                HStack(spacing: 0) {
+                    Text("Saturn ").font(Theme.display(15)).foregroundStyle(.white)
+                    Text("Pro").font(Theme.display(15)).italic().foregroundStyle(.white)
+                    Spacer()
+                    Text("ИИ и синхронизация").font(Theme.text(11)).foregroundStyle(.white.opacity(0.6))
+                    Image(systemName: "arrow.up.right").font(.system(size: 9.5, weight: .bold)).foregroundStyle(.white.opacity(0.6))
+                        .padding(.leading, 5)
                 }
-                .frame(height: 52)
-                HStack {
-                    Text("Синхронизация, ИИ и больше почты").font(Theme.text(11.5)).foregroundStyle(Theme.muted).lineLimit(2)
-                    Spacer(minLength: 4)
-                    Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.muted)
-                }
-                .padding(10)
+                .padding(.horizontal, 12)
             }
-            .background(Theme.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.line))
+            .frame(height: 38)
         }
         .buttonStyle(.plain)
+    }
+
+    // MARK: - Настройка сайдбара
+
+    private func customize() { workspace.customizeSidebar = true }
+
+    private func hide(_ items: [SidebarItem]) {
+        withAnimation(.easeOut(duration: 0.18)) { hiddenRaw = prefs.hiding(items).hiddenRaw }
+    }
+
+    private func fold(_ group: SidebarGroup) {
+        withAnimation(.easeOut(duration: 0.18)) { foldedRaw = prefs.toggling(group).foldedRaw }
     }
 
     // MARK: - Действия
@@ -362,9 +447,7 @@ struct TreeRow<Label: View, Trailing: View>: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            ForEach(0..<depth, id: \.self) { _ in
-                Rectangle().fill(Theme.line).frame(width: 1).frame(maxHeight: .infinity).padding(.leading, 8).padding(.trailing, 5)
-            }
+            Color.clear.frame(width: CGFloat(depth) * 16)
             Button(action: toggle) {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 9, weight: .bold))
@@ -380,7 +463,7 @@ struct TreeRow<Label: View, Trailing: View>: View {
             Spacer(minLength: 2)
             trailing.opacity(hovering ? 1 : 0).foregroundStyle(Theme.muted)
         }
-        .padding(.leading, 4).padding(.trailing, 6)
+        .padding(.leading, 2).padding(.trailing, 6)
         .frame(height: 28)
         .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
             .fill(selected ? Theme.selected : hovering ? Theme.hover : .clear))

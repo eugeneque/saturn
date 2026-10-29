@@ -193,11 +193,13 @@ struct QuietButtonStyle: ButtonStyle {
 
 /// Кнопка-иконка без рамки.
 struct IconButtonStyle: ButtonStyle {
+    var size: CGFloat = 26
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 13, weight: .medium))
             .foregroundStyle(Theme.muted)
-            .frame(width: 26, height: 26)
+            .frame(width: size, height: size)
             .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .fill(configuration.isPressed ? Theme.hover : .clear))
             .contentShape(Rectangle())
