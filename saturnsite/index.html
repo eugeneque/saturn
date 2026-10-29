@@ -5,152 +5,415 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Saturn — личная база знаний для Mac</title>
 <meta name="description" content="Saturn собирает заметки, почту, календарь и встречи в одну локальную базу на вашем Mac. Закрытая бета — оставьте заявку.">
-<meta name="theme-color" content="#0B0C10">
+<meta name="theme-color" content="#0C0D10">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Source+Serif+4:ital,opsz,wght@0,8..60,300;0,8..60,400;1,8..60,300;1,8..60,400&display=swap">
+<link rel="preload" href="assets/valley.webp" as="image">
 <link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add('js')</script>
 <script src="site.js" defer></script>
 </head>
 <body>
 
-<header class="hero">
-  <canvas class="stars" aria-hidden="true"></canvas>
-  <div class="corners" aria-hidden="true">
-    <span>Saturn · закрытая бета</span>
-    <span>macOS</span>
+<nav class="nav" aria-label="Главное меню">
+  <a class="brand" href="#"><svg viewBox="0 0 40 40" aria-hidden="true"><use href="#planet"/></svg>Saturn</a>
+  <div class="nav-links">
+    <a href="#features">Возможности</a>
+    <a href="#meetings">Встречи</a>
+    <a href="#privacy">Приватность</a>
+    <a href="#beta">Бета</a>
   </div>
-  <nav class="top">
-    <a class="brand" href="#"><svg class="planet-mark" viewBox="0 0 40 40" aria-hidden="true"><use href="#planet"/></svg>Saturn</a>
-    <a class="pill" href="#apply">Записаться</a>
-  </nav>
+  <a class="btn btn-sm btn-light" href="#apply"><span>Записаться</span></a>
+</nav>
 
+<!-- ── Первый экран ─────────────────────────────────────────── -->
+<header class="hero">
+  <div class="hero-art" aria-hidden="true">
+    <img src="assets/valley.webp" alt="">
+    <span class="mist m1"></span><span class="mist m2"></span>
+  </div>
   <div class="hero-body">
-    <svg class="planet" viewBox="0 0 40 40" aria-hidden="true"><use href="#planet"/></svg>
-    <p class="mono">Личная база знаний · для Mac</p>
-    <h1>Всё, что вы держите <em>в голове</em>, — в одном месте.</h1>
-    <p class="lead">Заметки, почта, календарь, встречи и сессии ИИ-агентов собираются в одну локальную базу и связываются сами. А Saturn живёт в вырезе камеры и показывает, чем вы заняты.</p>
-    <div class="cta">
-      <a class="button primary" href="#apply">Оставить заявку</a>
-      <a class="button ghost" href="#features">Что внутри</a>
+    <p class="badge" data-reveal><i></i>Закрытая бета · macOS</p>
+    <h1 data-split>Всё, что вы держите <em>в&nbsp;голове</em>, — в&nbsp;одном месте.</h1>
+    <p class="lead" data-reveal style="--d:.5s">Заметки, почта, календарь и встречи собираются в одну локальную базу на вашем Mac — и связываются между собой сами.</p>
+    <div class="cta" data-reveal style="--d:.65s">
+      <a class="btn btn-light" href="#apply"><span>Оставить заявку</span><svg class="arr" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
+      <a class="btn btn-glass" href="#features"><span>Что внутри</span></a>
     </div>
   </div>
-  <div class="corners bottom" aria-hidden="true">
-    <span>Ask questions.</span>
-    <span>Get answers.</span>
+  <div class="works" aria-label="Работает с сервисами">
+    <p class="mono">Работает с тем, чем вы уже пользуетесь</p>
+    <div class="marquee"><div class="track">
+      <span>Яндекс Почта</span><span>Gmail</span><span>Mail.ru</span><span>iCloud</span><span>Яндекс Календарь</span><span>CalDAV</span><span>Телемост</span><span>Zoom</span><span>Discord</span><span>Claude Code</span><span>Codex</span><span>Cursor</span><span>Ollama</span>
+    </div></div>
   </div>
 </header>
 
 <main>
-  <section class="promises">
-    <article>
-      <p class="mono">01 · Контроль</p>
-      <h3>Одна база <em>на всё</em></h3>
-      <p>Письма, встречи, страницы и работа агентов попадают в одно место — и связываются между собой: дата в заметке видит календарь, задачи из встречи встают на дашборд.</p>
-    </article>
-    <article>
-      <p class="mono">02 · Эффективность</p>
-      <h3>Что важно <em>сейчас</em></h3>
-      <p>Дашборд из виджетов отвечает на главный вопрос дня: встречи, задачи, почта, погода и курсы. Поиск находит что угодно в пару нажатий.</p>
-    </article>
-    <article>
-      <p class="mono">03 · Приватность</p>
-      <h3>Остаётся <em>на Mac</em></h3>
-      <p>Данные лежат на вашем компьютере. Расшифровка встреч и саммари — локальными моделями, без отправки звука в облако.</p>
-    </article>
+  <!-- ── Обещание ─────────────────────────────────────────── -->
+  <section class="intro wrap">
+    <div>
+      <p class="eyebrow" data-reveal>Одна база на всё</p>
+      <h2 data-split>Письма, встречи и&nbsp;страницы <em>знают друг о&nbsp;друге</em></h2>
+    </div>
+    <div class="intro-side">
+      <p class="muted" data-reveal>Дата в заметке видит календарь, задачи из встречи встают на дашборд, а поиск находит что угодно в пару нажатий. Вы пишете — Saturn раскладывает.</p>
+      <dl class="facts">
+        <div data-reveal style="--d:.05s"><dt class="mono">Звук в облако</dt><dd>0&nbsp;байт</dd></div>
+        <div data-reveal style="--d:.12s"><dt class="mono">Поиск по всему</dt><dd>⌘K</dd></div>
+        <div data-reveal style="--d:.19s"><dt class="mono">Для агентов</dt><dd>MCP</dd></div>
+      </dl>
+    </div>
   </section>
 
-  <section id="features" class="features">
-    <div class="section-head">
-      <p class="mono">Что внутри</p>
-      <h2>Notion, почта и диктофон, <em>которые знают друг о друге</em></h2>
+  <!-- ── Возможности: вкладки с живыми окнами ─────────────── -->
+  <section id="features" class="showcase wrap">
+    <div class="show-head">
+      <div>
+        <p class="eyebrow" data-reveal>Возможности</p>
+        <h2 data-split>Рабочее место, <em>которое собирается</em> само</h2>
+      </div>
+      <ul class="perks">
+        <li data-reveal><svg class="ico" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h6"/><circle cx="18" cy="16" r="3"/></svg><b>Блоки и базы</b><span>Страницы из блоков, таблицы и доски</span></li>
+        <li data-reveal style="--d:.08s"><svg class="ico" viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg><b>Связи сами</b><span>Даты, задачи и люди находят друг друга</span></li>
+        <li data-reveal style="--d:.16s"><svg class="ico" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><b>Локально</b><span>База живёт на вашем компьютере</span></li>
+      </ul>
     </div>
-    <div class="grid">
-      <article>
-        <span class="icon" aria-hidden="true">▤</span>
-        <h3>Пространства и страницы</h3>
-        <p>Блочный редактор с меню «/»: заголовки, чек-листы, таблицы, колонки, базы данных с видами «Таблица» и «Доска», формулы и встраивания.</p>
+
+    <div class="canvas" data-reveal>
+      <div class="tabs" role="tablist" aria-label="Разделы Saturn">
+        <button class="tab active" role="tab" aria-selected="true" data-tab="pages">
+          <span class="t-title">Страницы</span>
+          <span class="t-text">Блочный редактор с меню «/»: заголовки, чек-листы, таблицы, колонки, формулы и встраивания.</span>
+          <span class="bar"><i></i></span>
+        </button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="db">
+          <span class="t-title">Базы данных</span>
+          <span class="t-text">Одни и те же записи — таблицей или доской. Перетаскивайте карточки, фильтруйте, считайте.</span>
+          <span class="bar"><i></i></span>
+        </button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="mail">
+          <span class="t-title">Почта</span>
+          <span class="t-text">Несколько ящиков по IMAP в одном списке: Яндекс, Gmail, Mail.ru, iCloud и корпоративные.</span>
+          <span class="bar"><i></i></span>
+        </button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="cal">
+          <span class="t-title">Календарь</span>
+          <span class="t-text">Яндекс Календарь и любой CalDAV. «В пятницу в 15:00» в тексте — одним кликом событие со ссылкой на заметку.</span>
+          <span class="bar"><i></i></span>
+        </button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="meet">
+          <span class="t-title">Встречи</span>
+          <span class="t-text">Saturn замечает звонок, записывает его и пишет страницу: суть, решения, задачи и темы с таймкодами.</span>
+          <span class="bar"><i></i></span>
+        </button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="dash">
+          <span class="t-title">Дашборд</span>
+          <span class="t-text">Виджеты отвечают на главный вопрос дня: встречи, задачи, почта, погода и курсы.</span>
+          <span class="bar"><i></i></span>
+        </button>
+      </div>
+
+      <div class="stage">
+        <img class="stage-art" src="assets/valley.webp" alt="" aria-hidden="true">
+        <span class="dots" aria-hidden="true"></span>
+
+        <!-- Страницы -->
+        <div class="win active" data-pane="pages">
+          <div class="win-bar"><i></i><i></i><i></i><span>Работа · План запуска</span></div>
+          <div class="win-body split">
+            <aside class="side">
+              <p class="mono">Пространства</p>
+              <span class="si on">Работа</span><span class="si">Личное</span><span class="si">Учёба</span>
+              <p class="mono">Страницы</p>
+              <span class="si on">План запуска</span><span class="si">Исследование</span><span class="si">Встречи</span>
+            </aside>
+            <div class="doc-mock">
+              <p class="d-title">План запуска</p>
+              <p class="d-line">Цель — открыть бету для первых ста человек.</p>
+              <p class="d-check done"><i></i>Собрать список вопросов</p>
+              <p class="d-check"><i></i>Записать интервью</p>
+              <div class="d-line typing">/таб<span class="caret"></span>
+                <div class="slash">
+                  <span class="mono">Блоки</span>
+                  <span class="sl"><b>H</b>Заголовок</span>
+                  <span class="sl"><b>☐</b>Чек-лист</span>
+                  <span class="sl on"><b>▦</b>Таблица</span>
+                  <span class="sl"><b>⫴</b>Колонки</span>
+                  <span class="sl"><b>◫</b>База данных</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Базы данных -->
+        <div class="win" data-pane="db">
+          <div class="win-bar"><i></i><i></i><i></i><span>Задачи · Доска</span></div>
+          <div class="win-body">
+            <div class="views"><span>Таблица</span><span class="on">Доска</span><span>Календарь</span></div>
+            <div class="board">
+              <div class="col"><p class="mono">Надо · 3</p><span class="card">Макет онбординга<em>Аня</em></span><span class="card move">Тексты для рассылки<em>Илья</em></span><span class="card">Проверить формы</span></div>
+              <div class="col"><p class="mono">В работе · 2</p><span class="card">Синхронизация<em>Илья</em></span><span class="card ghost"></span></div>
+              <div class="col"><p class="mono">Готово · 4</p><span class="card done">Иконка приложения</span><span class="card done">Лендинг</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Почта -->
+        <div class="win" data-pane="mail">
+          <div class="win-bar"><i></i><i></i><i></i><span>Почта · Все ящики</span></div>
+          <div class="win-body">
+            <div class="mail-row unread"><i style="--c:#fc3f1d"></i><b>Аня Смирнова</b><span>Макеты к пятнице — посмотришь?</span><time>10:42</time></div>
+            <div class="mail-row"><i style="--c:#4285f4"></i><b>Команда</b><span>Итоги недели и планы</span><time>09:15</time></div>
+            <div class="mail-row unread"><i style="--c:#8e8e93"></i><b>Илья</b><span>Доступ к репозиторию</span><time>Вчера</time></div>
+            <div class="mail-row"><i style="--c:#005ff9"></i><b>Сервис доставки</b><span>Заказ передан курьеру</span><time>Вчера</time></div>
+            <div class="mail-row"><i style="--c:#fc3f1d"></i><b>Календарь</b><span>Приглашение: Ретро, ср 18:00</span><time>Пн</time></div>
+            <div class="accounts"><span><i style="--c:#fc3f1d"></i>Яндекс</span><span><i style="--c:#4285f4"></i>Gmail</span><span><i style="--c:#8e8e93"></i>iCloud</span></div>
+          </div>
+        </div>
+
+        <!-- Календарь -->
+        <div class="win" data-pane="cal">
+          <div class="win-bar"><i></i><i></i><i></i><span>Личное · Заметки</span></div>
+          <div class="win-body">
+            <p class="d-line big">Созвонимся с Аней <mark>в&nbsp;пятницу в&nbsp;15:00</mark>, обсудим макеты.</p>
+            <div class="pop"><b>Пт, 15:00 — 16:00</b><span>Созвон с Аней</span><span class="pop-btn">Добавить в календарь</span></div>
+            <div class="week">
+              <span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span class="today">Пт</span>
+              <i style="--x:1;--y:1">Планёрка</i><i style="--x:3;--y:2">Ретро</i><i class="new" style="--x:5;--y:3">Созвон с Аней</i>
+            </div>
+          </div>
+        </div>
+
+        <!-- Встречи -->
+        <div class="win" data-pane="meet">
+          <div class="win-bar"><i></i><i></i><i></i><span>Встречи · Телемост</span></div>
+          <div class="win-body">
+            <div class="rec"><span class="dot"></span><b>Идёт запись</b><time>12:48</time><div class="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+            <p class="mono">Саммари</p>
+            <p class="d-line">Договорились выпустить бету в ноябре и начать с небольшой группы.</p>
+            <p class="mono">Задачи</p>
+            <p class="d-check"><i></i>Аня — финальные макеты <em class="tc">04:12</em></p>
+            <p class="d-check"><i></i>Илья — письмо участникам <em class="tc">09:40</em></p>
+          </div>
+        </div>
+
+        <!-- Дашборд -->
+        <div class="win" data-pane="dash">
+          <div class="win-bar"><i></i><i></i><i></i><span>Дашборд · Сегодня</span></div>
+          <div class="win-body widgets">
+            <div class="wd wide"><p class="mono">Встречи</p><b>3 сегодня</b><span>Ближайшая — 11:30, Планёрка</span></div>
+            <div class="wd"><p class="mono">Погода</p><b>+14°</b><span>Ясно</span></div>
+            <div class="wd"><p class="mono">Задачи</p><b>5</b><span>2 на сегодня</span></div>
+            <div class="wd"><p class="mono">Почта</p><b>12</b><span>непрочитанных</span></div>
+            <div class="wd"><p class="mono">Курсы</p><svg viewBox="0 0 100 30" class="spark"><path d="M0 22 L14 18 L28 20 L42 12 L56 15 L70 8 L84 11 L100 4"/></svg></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Встречи ──────────────────────────────────────────── -->
+  <section id="meetings" class="meetings wrap">
+    <div class="m-head">
+      <div>
+        <p class="eyebrow" data-reveal>Встречи</p>
+        <h2 data-split>Звонок закончился — <em>страница уже готова</em></h2>
+      </div>
+      <div>
+        <p class="muted" data-reveal>Saturn замечает звонок в Телемосте, Zoom или Discord, записывает его и сам пишет страницу. Расшифровка и саммари — локальными моделями, без отправки звука в облако.</p>
+        <a class="btn btn-dark" href="#apply" data-reveal style="--d:.1s"><span>Попробовать в бете</span><svg class="arr" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
+      </div>
+    </div>
+
+    <div class="m-stage" data-reveal>
+      <img src="assets/valley.webp" alt="" aria-hidden="true">
+      <span class="dots" aria-hidden="true"></span>
+      <div class="m-card">
+        <div class="m-top">
+          <div><p class="m-meta">Телемост · 42 минуты · сегодня</p><p class="m-title">Планёрка по запуску</p></div>
+          <span class="chip"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>Страница готова</span>
+        </div>
+        <div class="m-stats">
+          <div><p class="mono"><i style="--c:#1f7a78"></i>Решения</p><b data-count="3">3</b></div>
+          <div><p class="mono"><i style="--c:#8b6cf0"></i>Задачи</p><b data-count="5">5</b></div>
+          <div><p class="mono"><i style="--c:#e0a040"></i>Темы</p><b data-count="7">7</b></div>
+          <div><p class="mono"><i style="--c:#4a90d9"></i>Даты</p><b data-count="2">2</b></div>
+        </div>
+        <div class="m-actions">
+          <button class="btn btn-sm btn-accent" type="button" data-pulse><span>Задачи на дашборд</span></button>
+          <button class="btn btn-sm btn-soft" type="button"><span>Открыть страницу</span></button>
+        </div>
+        <div class="note" aria-hidden="true">
+          <svg viewBox="0 0 60 70"><path d="M8 4 C 6 28, 20 50, 50 62"/><path d="M40 64 L50 62 L46 52"/></svg>
+          <span>Один клик — и задачи на месте</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Saturn в вырезе ───────────────────────────────────── -->
+  <section class="notch-sec">
+    <canvas class="stars" aria-hidden="true"></canvas>
+    <div class="wrap notch-grid">
+      <div>
+        <p class="eyebrow light" data-reveal>Saturn в вырезе</p>
+        <h2 data-split>Маленькая планета <em>над камерой</em></h2>
+        <p class="muted" data-reveal>Saturn живёт в вырезе экрана и показывает, чем вы заняты: слушает встречу, думает и работает вместе с вашим агентом, радуется, когда задача готова, и пританцовывает под музыку.</p>
+        <ul class="states" role="list">
+          <li data-state="listen" class="on">Слушает</li>
+          <li data-state="think">Думает</li>
+          <li data-state="work">Работает</li>
+          <li data-state="joy">Радуется</li>
+          <li data-state="music">Музыка</li>
+        </ul>
+      </div>
+      <div class="screen" data-reveal aria-hidden="true">
+        <div class="menubar"><span></span><span>Saturn</span><span>Файл</span><span>Правка</span><span class="clock">15:00</span></div>
+        <div class="island" data-state="listen">
+          <svg class="mascot" viewBox="0 0 40 40"><use href="#planet"/></svg>
+          <span class="i-text">
+            <b data-for="listen">Записываю встречу</b>
+            <b data-for="think">Claude Code думает…</b>
+            <b data-for="work">Пишет код · 3 файла</b>
+            <b data-for="joy">Готово!</b>
+            <b data-for="music">Сейчас играет</b>
+          </span>
+          <span class="fx">
+            <span class="fx-listen"><i></i><i></i><i></i></span>
+            <span class="fx-think"><i></i><i></i><i></i></span>
+            <span class="fx-work"></span>
+            <span class="fx-joy">✦</span>
+            <span class="fx-music"><i></i><i></i><i></i><i></i></span>
+          </span>
+        </div>
+        <div class="desk"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Приватность: картина из символов ──────────────────── -->
+  <section id="privacy" class="privacy">
+    <div class="glyph-frame wrap-wide" data-reveal>
+      <canvas class="glyphs" data-src="assets/valley.webp" aria-hidden="true"></canvas>
+    </div>
+    <div class="wrap p-grid">
+      <h2 data-split>Ваши данные <em>остаются на&nbsp;Mac</em></h2>
+      <div class="p-cols">
+        <div data-reveal><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><h3>Локальная база</h3><p>Страницы, письма и записи лежат на вашем компьютере, а не на чужом сервере.</p></div>
+        <div data-reveal style="--d:.08s"><svg class="ico" viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><h3>Расшифровка на месте</h3><p>Встречи расшифровываются локальными моделями — звук никуда не уходит.</p></div>
+        <div data-reveal style="--d:.16s"><svg class="ico" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><h3>Доступ по разрешению</h3><p>Агенты читают базу через MCP и дописывают страницы только с вашего согласия.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Ещё ──────────────────────────────────────────────── -->
+  <section class="more wrap">
+    <div class="more-head">
+      <p class="eyebrow" data-reveal>И ещё</p>
+      <h2 data-split>Мелочи, <em>из которых складывается день</em></h2>
+    </div>
+    <div class="bento">
+      <article class="b b-search" data-reveal>
+        <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
+        <h3>Поиск по всему</h3>
+        <p>Страницы, письма и встречи — в одном окне. Пара букв, и нужное уже наверху.</p>
+        <div class="kbd" aria-hidden="true"><kbd>⌘</kbd><kbd>K</kbd><span class="q">макеты пят<span class="caret"></span></span></div>
       </article>
-      <article>
-        <span class="icon" aria-hidden="true">✉</span>
-        <h3>Почта</h3>
-        <p>Несколько ящиков по IMAP в одном списке: Яндекс, Gmail, Mail.ru, iCloud, корпоративные. Письма раскладываются по своим папкам.</p>
-      </article>
-      <article>
-        <span class="icon" aria-hidden="true">◷</span>
-        <h3>Календарь</h3>
-        <p>Яндекс Календарь и любой CalDAV. Даты в тексте подсвечиваются: «в пятницу в 15:00» — одним кликом событие со ссылкой на заметку.</p>
-      </article>
-      <article>
-        <span class="icon" aria-hidden="true">◉</span>
-        <h3>Встречи</h3>
-        <p>Saturn замечает звонок в Телемосте, Zoom или Discord, записывает его и пишет страницу: суть, решения, задачи и темы с таймкодами.</p>
-      </article>
-      <article>
-        <span class="icon" aria-hidden="true">✦</span>
-        <h3>Saturn в вырезе</h3>
-        <p>Маскот над камерой: слушает, думает, работает и радуется вместе с агентом, танцует под музыку и показывает плеер.</p>
-      </article>
-      <article>
-        <span class="icon" aria-hidden="true">⌘</span>
+      <article class="b b-mcp" data-reveal style="--d:.06s">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg>
         <h3>Saturn MCP</h3>
-        <p>Claude Code, Codex и Cursor читают вашу базу через MCP — а с вашего разрешения дописывают в неё страницы.</p>
+        <p>Claude Code, Codex и Cursor ищут и читают вашу базу, а с разрешения — дописывают в неё.</p>
+        <code aria-hidden="true"><span>search</span><span>read_page</span><span>create_page</span></code>
+      </article>
+      <article class="b" data-reveal style="--d:.12s">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.7 1.8 1.8.7-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7z"/></svg>
+        <h3>Модели на выбор</h3>
+        <p>Пересказ, редактура и задачи по страницам — Claude, OpenAI или локальная Ollama.</p>
+      </article>
+      <article class="b" data-reveal style="--d:.18s">
+        <svg class="ico" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
+        <h3>Сводка новостей</h3>
+        <p>Ленты изданий в одном месте — интересное сохраняется страницей в базу.</p>
+      </article>
+      <article class="b" data-reveal style="--d:.24s">
+        <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        <h3>Пространства</h3>
+        <p>Работа, учёба и личное — отдельно, с папками и своими страницами.</p>
       </article>
     </div>
   </section>
 
-  <section class="moment">
-    <div class="corners" aria-hidden="true"><span>Как попасть в бету</span><span>4 шага</span></div>
-    <h2>Мы открываем Saturn <em>постепенно</em></h2>
+  <!-- ── Как попасть в бету ────────────────────────────────── -->
+  <section id="beta" class="beta wrap">
+    <div class="arch" data-reveal>
+      <div class="arch-art"><img src="assets/valley.webp" alt="" aria-hidden="true"></div>
+      <div class="arch-copy">
+        <svg class="arch-mark" viewBox="0 0 40 40" aria-hidden="true"><use href="#planet"/></svg>
+        <h2 data-split>Мы открываем Saturn <em>постепенно</em></h2>
+        <p>Читаем каждую заявку сами и пускаем небольшими группами.</p>
+      </div>
+    </div>
     <ol class="steps">
-      <li><b>Заявка</b><span>Расскажите о себе в форме ниже — это пара минут.</span></li>
-      <li><b>Проверка</b><span>Мы читаем каждую заявку сами и открываем доступ небольшими группами.</span></li>
-      <li><b>Письмо</b><span>Придёт на вашу почту — со ссылкой на установщик для macOS.</span></li>
-      <li><b>Первый вход</b><span>Входите по той же почте, ставите аватар и никнейм, создаёте пространства.</span></li>
+      <li data-reveal><b>Заявка</b><span>Расскажите о себе в форме ниже — это пара минут.</span></li>
+      <li data-reveal style="--d:.08s"><b>Проверка</b><span>Мы читаем каждую заявку и открываем доступ группами.</span></li>
+      <li data-reveal style="--d:.16s"><b>Письмо</b><span>Придёт на вашу почту — со ссылкой на установщик для macOS.</span></li>
+      <li data-reveal style="--d:.24s"><b>Первый вход</b><span>Входите по той же почте, ставите аватар и создаёте пространства.</span></li>
     </ol>
   </section>
 
-  <section id="apply" class="apply">
-    <div class="section-head">
-      <p class="mono">Заявка на тестирование</p>
-      <h2>Расскажите о себе — <em>мы напишем</em></h2>
-      <p class="muted">Войти в приложение можно будет с той почтой, которую вы укажете здесь.</p>
+  <!-- ── Анкета ───────────────────────────────────────────── -->
+  <section id="apply" class="apply wrap">
+    <div class="apply-copy">
+      <p class="eyebrow" data-reveal>Заявка на тестирование</p>
+      <h2 data-split>Расскажите о себе — <em>мы напишем</em></h2>
+      <p class="muted" data-reveal>Войти в приложение можно будет с той почтой, которую вы укажете здесь.</p>
     </div>
 
-    <form class="form" novalidate>
-      <div class="two">
-        <label>Как к вам обращаться<input name="name" required maxlength="100" autocomplete="name" placeholder="Имя"></label>
-        <label>Почта<input name="email" type="email" required maxlength="254" autocomplete="email" placeholder="you@example.com"></label>
-      </div>
-      <label><span>Чем вы занимаетесь <span class="opt">необязательно</span></span><input name="occupation" maxlength="200" placeholder="Например: продакт-менеджер, студент, исследователь"></label>
-      <label><span>Что хотите делать в Saturn <span class="opt">необязательно</span></span><textarea name="comment" rows="4" maxlength="1000" placeholder="Какие задачи хотите решить, чем пользуетесь сейчас"></textarea></label>
-      <div class="two">
-        <label><span>Telegram или другой контакт <span class="opt">необязательно</span></span><input name="contact" maxlength="100" placeholder="@username"></label>
-        <label>Устройство
-          <select name="platform">
-            <option value="macos" selected>Mac</option>
-            <option value="ios">iPhone или iPad — подожду</option>
-            <option value="android">Android — подожду</option>
-            <option value="windows">Windows — подожду</option>
-          </select>
-        </label>
-      </div>
-      <!-- Ловушка для ботов: люди это поле не видят. -->
-      <label class="trap" aria-hidden="true">Сайт<input name="website" tabindex="-1" autocomplete="off"></label>
-      <label class="consent"><input type="checkbox" name="consent" required> <span>Согласен(на) на обработку персональных данных по <a href="privacy.html" target="_blank">политике конфиденциальности</a></span></label>
-      <p class="error" role="alert" hidden></p>
-      <button class="button primary" type="submit">Отправить заявку</button>
-    </form>
+    <div class="apply-box" data-reveal>
+      <form class="form" novalidate>
+        <div class="two">
+          <label>Как к вам обращаться<input name="name" required maxlength="100" autocomplete="name" placeholder="Имя"></label>
+          <label>Почта<input name="email" type="email" required maxlength="254" autocomplete="email" placeholder="you@example.com"></label>
+        </div>
+        <label><span>Чем вы занимаетесь <span class="opt">необязательно</span></span><input name="occupation" maxlength="200" placeholder="Например: продакт-менеджер, студент, исследователь"></label>
+        <label><span>Что хотите делать в Saturn <span class="opt">необязательно</span></span><textarea name="comment" rows="4" maxlength="1000" placeholder="Какие задачи хотите решить, чем пользуетесь сейчас"></textarea></label>
+        <div class="two">
+          <label><span>Telegram или другой контакт <span class="opt">необязательно</span></span><input name="contact" maxlength="100" placeholder="@username"></label>
+          <label>Устройство
+            <select name="platform">
+              <option value="macos" selected>Mac</option>
+              <option value="ios">iPhone или iPad — подожду</option>
+              <option value="android">Android — подожду</option>
+              <option value="windows">Windows — подожду</option>
+            </select>
+          </label>
+        </div>
+        <!-- Ловушка для ботов: люди это поле не видят. -->
+        <label class="trap" aria-hidden="true">Сайт<input name="website" tabindex="-1" autocomplete="off"></label>
+        <label class="consent"><input type="checkbox" name="consent" required> <span>Согласен(на) на обработку персональных данных по <a href="privacy.html" target="_blank">политике конфиденциальности</a></span></label>
+        <p class="error" role="alert" hidden></p>
+        <button class="btn btn-dark" type="submit"><span>Отправить заявку</span><svg class="arr" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button>
+      </form>
 
-    <div class="done" hidden>
-      <svg class="planet" viewBox="0 0 40 40" aria-hidden="true"><use href="#planet"/></svg>
-      <h3>Заявка <em>у нас</em></h3>
-      <p>Спасибо! Мы прочитаем её и напишем на <b class="done-email"></b>, как только откроем доступ. Письмо придёт со ссылкой на установщик.</p>
+      <div class="done" hidden>
+        <svg class="planet" viewBox="0 0 40 40" aria-hidden="true"><use href="#planet"/></svg>
+        <h3>Заявка <em>у нас</em></h3>
+        <p>Спасибо! Мы прочитаем её и напишем на <b class="done-email"></b>, как только откроем доступ. Письмо придёт со ссылкой на установщик.</p>
+      </div>
     </div>
   </section>
 </main>
 
-<footer>
-  <span>© Saturn</span>
-  <a href="privacy.html">Политика конфиденциальности</a>
+<footer class="foot">
+  <div class="wrap foot-row">
+    <span>© Saturn</span>
+    <a href="privacy.html">Политика конфиденциальности</a>
+  </div>
+  <p class="foot-word" aria-hidden="true">Saturn</p>
 </footer>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -165,7 +428,7 @@
       <circle cx="16.6" cy="19" r="1.15" fill="#0B0C10"/>
       <circle cx="23.4" cy="19" r="1.15" fill="#0B0C10"/>
       <path d="M17.6 23.2 Q20 25 22.4 23.2" fill="none" stroke="#0B0C10" stroke-width="1.1" stroke-linecap="round"/>
-      <path d="M2.6 26.6 A18.5 6 -18 0 0 37.4 15.4" fill="none" stroke="url(#planet-fill)" stroke-width="1.6" transform="rotate(0)" />
+      <path d="M2.6 26.6 A18.5 6 -18 0 0 37.4 15.4" fill="none" stroke="url(#planet-fill)" stroke-width="1.6"/>
     </symbol>
   </defs>
 </svg>
