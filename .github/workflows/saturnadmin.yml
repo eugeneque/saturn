@@ -44,7 +44,7 @@ jobs:
           chmod 600 ~/.ssh/id_ed25519
       - name: Код на сервер
         run: |
-          rsync -az --delete --exclude node_modules --exclude 'data*' --exclude .env ./ deploy@${{ secrets.DEPLOY_HOST }}:/opt/saturn/app/
+          rsync -az --delete --exclude node_modules --exclude '/data' --exclude '/data-*' --exclude .env ./ deploy@${{ secrets.DEPLOY_HOST }}:/opt/saturn/app/
           rsync -az --delete --exclude README.md ../saturnsite/ deploy@${{ secrets.DEPLOY_HOST }}:/opt/saturn/site/
           rsync -az --delete --exclude README.md ../saturnweb/ deploy@${{ secrets.DEPLOY_HOST }}:/opt/saturn/web/
       - name: Пересборка и перезапуск
