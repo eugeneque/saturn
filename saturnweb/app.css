@@ -340,6 +340,8 @@ a { color: var(--accent); }
 .gate > * { --split: min(60cqh, 100cqw - 440px); }
 .gate-art { position: absolute; top: 0; bottom: 0; left: calc(var(--split) - 60cqh); }
 .gate-art img { display: block; height: 100%; width: auto; user-select: none; -webkit-user-drag: none; }
+/* Правый край картины растворяется в фоне — без видимого шва по текстуре ствола. */
+.gate-art img { -webkit-mask-image: linear-gradient(to right, #000 68%, transparent 98%); mask-image: linear-gradient(to right, #000 68%, transparent 98%); }
 .gate-tagline { position: absolute; left: 40px; bottom: 30px; width: calc(var(--split) - 80px); display: flex; flex-direction: column; gap: 14px; text-shadow: 0 1px 18px rgba(0,0,0,.45); pointer-events: none; }
 .gate-tagline .serif { font-size: min(44px, (var(--split) - 80px) / 12.5) !important; white-space: nowrap; }
 .gate-tagline .mono { color: rgba(255,255,255,.6); }
@@ -364,6 +366,7 @@ a { color: var(--accent); }
 /* Узкий экран: картина сверху и плавно уходит в тот же тёмный фон, форма — под ней. */
 @container gate (width < 720px) {
   .gate-art { position: relative; left: 0; height: min(54cqh, 460px); overflow: hidden; }
+  .gate-art img { -webkit-mask-image: none; mask-image: none; }
   .gate-art::after { content: ""; position: absolute; inset: 40% 0 0; background: linear-gradient(transparent, var(--gate-bg)); }
   .gate-panel { position: relative; left: 0; margin-top: -72px; padding: 0 24px 40px; overflow: visible; }
   .gate-mid { margin: 0 auto; gap: 22px; }
