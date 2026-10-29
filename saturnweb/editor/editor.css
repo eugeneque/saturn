@@ -1072,3 +1072,7 @@ body.read-only .md-fig figcaption.empty { display: none; }
 .sd-actions button:hover { background: var(--hover); }
 .sd-actions .sd-primary { background: var(--accent); border-color: transparent; color: #fff; }
 .sd-actions .sd-primary:hover { background: color-mix(in srgb, var(--accent) 88%, #000); }
+
+/* Индикаторы активных участников страницы. */
+.ce-block.saturn-presence-block { position: relative; box-shadow: inset 3px 0 #8b7cf7; }
+.saturn-presence-label { position: absolute; right: 0; top: -12px; z-index: 5; border-radius: 5px; background: #7564dc; color: white; padding: 2px 5px; font: 10px system-ui; pointer-events: none; }

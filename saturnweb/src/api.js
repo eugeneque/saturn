@@ -21,7 +21,7 @@ export const onUnauthorized = (fn) => listeners.add(fn);
 
 export async function api(path, body, opts = {}) {
   const headers = { 'x-saturn-platform': 'web', 'x-saturn-version': '0.1.0', 'x-saturn-os': navigator.userAgent.slice(0, 60) };
-  const t = token.get();
+  const t = opts.token === undefined ? token.get() : opts.token;
   if (t) headers.authorization = `Bearer ${t}`;
   let payload;
   if (body instanceof Blob) { payload = body; headers['content-type'] = body.type || 'application/octet-stream'; }

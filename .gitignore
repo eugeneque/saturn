@@ -7,3 +7,6 @@ vendor/
 node_modules/
 saturnadmin/data*/
 .env
+
+# Редактор macOS должен работать и в чистой сборке без локального кэша.
+!/saturnmacos/Resources/editor/vendor/

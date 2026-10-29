@@ -58,7 +58,7 @@ function App() {
   }, [phase]);
   useEffect(() => {
     if (phase !== 'ready') return;
-    const t = setInterval(() => { if (document.visibilityState === 'visible') pullChanges(); }, 20_000);
+    const t = setInterval(() => { if (document.visibilityState === 'visible') pullChanges(); }, 5_000);
     return () => clearInterval(t);
   }, [phase]);
 

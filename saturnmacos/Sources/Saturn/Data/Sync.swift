@@ -5,7 +5,7 @@ import Foundation
 ///
 /// Что поменялось здесь, отмечают триггеры в `sync_outbox` (`Schema.migrate`); раз в несколько секунд это уходит
 /// на сервер (`POST /v1/w/sync`), а с сервера забирается всё, что изменилось с прошлого раза (`GET /v1/w/changes`).
-/// Страница, изменённая в двух местах, достаётся более поздней правке. Пароли ящиков и ключи моделей уходят
+/// Правки страниц объединяются относительно исходной версии; конфликт остаётся локально до восстановления. Пароли ящиков и ключи моделей уходят
 /// на сервер (там они зашифрованы), а добавленные в вебе — забираются в Связку ключей (`/v1/w/secrets/reveal`).
 /// Письма, события календаря, виджеты и настройки не синхронизируются: каждое устройство держит их само.
 @MainActor
@@ -26,8 +26,10 @@ final class SyncCenter: ObservableObject {
 
     @Published private(set) var lastSync: Date?
     @Published private(set) var error: String?
+    @Published private(set) var pageErrors: [String: String] = [:]
     var onApplied: ((Applied) -> Void)?
 
+    var transport: ((String, String, [String: Any]?) async throws -> [String: Any])?
     private var library: Library?
     private var profileID = ""
     private var auth: () -> Auth? = { nil }
@@ -35,15 +37,17 @@ final class SyncCenter: ObservableObject {
     private var running = false
     private var lastPull = Date.distantPast
 
-    func attach(library: Library, profile: String, auth: @escaping () -> Auth?) {
+    func attach(library: Library, profile: String, auth: @escaping () -> Auth?, startAutomatically: Bool = true) {
         self.library = library
+        library.db.exec("DELETE FROM sync_editor_pending")
         profileID = profile
         self.auth = auth
         lastPull = .distantPast
         lastSync = nil
         error = nil
         timer?.invalidate()
-        // Свои правки уходят через несколько секунд, чужие забираются раз в 20 секунд (и при возврате в Saturn).
+        guard startAutomatically else { return }
+        // Свои правки уходят через несколько секунд, чужие забираются примерно раз в 4 секунды (и при возврате в Saturn).
         timer = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
@@ -56,7 +60,7 @@ final class SyncCenter: ObservableObject {
         let scope = "\(AccountAPI.server.absoluteString)#\(auth.user)"
         let first = library.setting("sync.scope") != scope
         let pending = library.db.scalar("SELECT COUNT(*) FROM sync_outbox") > 0
-        guard first || pending || force || Date().timeIntervalSince(lastPull) > 20 else { return }
+        guard first || pending || force || Date().timeIntervalSince(lastPull) > 4 else { return }
         running = true
         Task {
             defer { running = false }
@@ -64,8 +68,13 @@ final class SyncCenter: ObservableObject {
                 if first {
                     try await firstSync(auth.token, scope: scope)
                 } else {
+                    if library.setting("sync.merge.scope") != scope {
+                        let initial = try await request("GET", "v1/w/changes?since=0", nil, token: auth.token)
+                        try await apply(initial, token: auth.token)
+                        library.setSetting("sync.merge.scope", scope)
+                    }
                     try await push(auth.token)
-                    if force || Date().timeIntervalSince(lastPull) > 20 { try await pull(auth.token) }
+                    if force || Date().timeIntervalSince(lastPull) > 4 { try await pull(auth.token) }
                 }
                 error = nil
                 lastSync = Date()
@@ -77,14 +86,27 @@ final class SyncCenter: ObservableObject {
 
     // MARK: - Отправка
 
-    private func push(_ token: String) async throws {
+    func push(_ token: String) async throws {
         guard let db = library?.db else { return }
         // Пачками: страницы бывают большими, а сервер принимает до 8 МБ за раз.
+        var skipped = Set<String>()
         for _ in 0..<20 {
-            let rows = db.query("SELECT kind, id, seq FROM sync_outbox ORDER BY seq LIMIT 100") { ($0.text(0), $0.text(1), $0.int(2)) }
+            let rows = db.query("SELECT kind, id, seq FROM sync_outbox ORDER BY seq") { ($0.text(0), $0.text(1), $0.int(2)) }.filter { !skipped.contains($0.1) }
             if rows.isEmpty { return }
+            if let first = rows.first, first.0 == "page", let op = payload("page", first.1), let data = op["data"] as? [String: Any] {
+                if db.query("SELECT id FROM sync_editor_pending WHERE id = ?", [first.1], { $0.text(0) }).first != nil { skipped.insert(first.1); continue }
+                do {
+                    try await pushPage(first.1, seq: first.2, data: data, token: token)
+                    pageErrors.removeValue(forKey: first.1)
+                } catch let failure as AccountAPI.Failure where [400, 403, 404, 409].contains(failure.status) {
+                    pageErrors[first.1] = failure.message
+                    skipped.insert(first.1)
+                }
+                continue
+            }
             var ops: [[String: Any]] = [], size = 0, sent: [(String, String, Int64)] = []
             for (kind, id, seq) in rows {
+                if kind == "page", payload(kind, id) != nil { break }
                 let op = payload(kind, id) ?? ["kind": kind, "id": id, "deleted": true]
                 size += ((op["data"] as? [String: Any])?["content"] as? String)?.utf8.count ?? 0
                 if !sent.isEmpty, size > 4_000_000 { break }
@@ -99,6 +121,39 @@ final class SyncCenter: ObservableObject {
             db.transaction {
                 for (kind, id, seq) in sent { db.run("DELETE FROM sync_outbox WHERE kind = ? AND id = ? AND seq = ?", [kind, id, seq]) }
             }
+        }
+    }
+
+    private func saveBase(_ id: String, _ value: [String: Any]) {
+        guard let db = library?.db, let bytes = try? JSONSerialization.data(withJSONObject: value) else { return }
+        db.run("INSERT OR REPLACE INTO sync_page_base(id, data) VALUES(?, ?)", [id, String(decoding: bytes, as: UTF8.self)])
+    }
+
+    private func pushPage(_ id: String, seq: Int64, data: [String: Any], token: String) async throws {
+        guard let db = library?.db else { return }
+        let raw = db.query("SELECT data FROM sync_page_base WHERE id = ?", [id]) { $0.text(0) }.first
+        var base = raw.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+        if base == nil {
+            do {
+                _ = try await request("GET", "v1/w/pages/\(id)", nil, token: token)
+                throw AccountAPI.Failure(message: "Для страницы нет исходной версии. Локальные правки сохранены; скопируйте их перед синхронизацией.", status: 409)
+            } catch let e as AccountAPI.Failure where e.status == 404 {
+                _ = try await request("POST", "v1/w/sync", ["ops": [["kind": "page", "id": id, "data": data]]], token: token)
+                base = data
+            }
+        }
+        guard let original = base else { return }
+        let fields = ["content", "title", "icon", "cover", "spaceId", "folderId", "sort"]
+        let patch = data.filter { fields.contains($0.key) }
+        let response = try await request("POST", "v1/w/pages/\(id)/merge", ["base": original, "patch": patch], token: token)
+        // Если пользователь продолжил ввод, его текущая версия основана на отправленной, а не на ответе сервера.
+        let same = db.scalar("SELECT COUNT(*) FROM sync_outbox WHERE kind = 'page' AND id = ? AND seq = ?", [id, seq]) > 0
+        if same {
+            db.run("DELETE FROM sync_outbox WHERE kind = 'page' AND id = ? AND seq = ?", [id, seq])
+            saveBase(id, data)
+            try await apply(["pages": [response]], token: token)
+        } else {
+            saveBase(id, data)
         }
     }
 
@@ -175,11 +230,22 @@ final class SyncCenter: ObservableObject {
 
     /// Применяет изменения с сервера, не будя триггеры. Возвращает «вид/id» всего, что пришло.
     @discardableResult
-    private func apply(_ r: [String: Any], token: String) async throws -> Set<String> {
+    func apply(_ r: [String: Any], token: String) async throws -> Set<String> {
         guard let library else { return [] }
         let db = library.db
         let records = r["records"] as? [[String: Any]] ?? []
-        let pages = r["pages"] as? [[String: Any]] ?? []
+        var incoming = Dictionary(uniqueKeysWithValues: db.query("SELECT id, data FROM sync_page_remote") { ($0.text(0), $0.text(1)) }.compactMap { id, raw -> (String, [String: Any])? in
+            guard let p = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] else { return nil }
+            return (id, p)
+        })
+        for p in r["pages"] as? [[String: Any]] ?? [] { if let id = p["id"] as? String { incoming[id] = p } }
+        let pages = Array(incoming.values)
+        var locked = Set<String>(), deferred = Set<String>()
+        for p in pages {
+            guard let id = p["id"] as? String, let prepare = library.prepareRemoteEditors[id] else { continue }
+            if await prepare() { locked.insert(id) } else { deferred.insert(id) }
+        }
+        defer { for id in locked { library.finishRemoteEditors[id]?(false) } }
         let deleted = r["deleted"] as? [[String: Any]] ?? []
         guard !records.isEmpty || !pages.isEmpty || !deleted.isEmpty else { return [] }
 
@@ -193,9 +259,10 @@ final class SyncCenter: ObservableObject {
 
             for d in deleted {
                 guard let kind = d["kind"] as? String, let id = d["id"] as? String else { continue }
+                if kind == "page" && outbox.contains("page/\(id)") { continue }
                 switch kind {
-                case "page": db.run("DELETE FROM pages WHERE id = ?", [id])
-                case "space": db.run("DELETE FROM spaces WHERE id = ?", [id])
+                case "page": db.run("DELETE FROM pages WHERE id = ?", [id]); db.run("DELETE FROM sync_page_base WHERE id = ?", [id])
+                case "space": db.run("DELETE FROM spaces WHERE id = ?", [id]); db.run("DELETE FROM settings WHERE key = ?", ["sync.shared.\(id)"])
                 case "folder": db.run("DELETE FROM folders WHERE id = ?", [id])
                 case "mailAccount":
                     if db.run("DELETE FROM mail_accounts WHERE id = ?", [id]) > 0 { applied.mail = true }
@@ -218,6 +285,10 @@ final class SyncCenter: ObservableObject {
             }) { $0["kind"] as? String ?? "" }
 
             for s in byKind["space"] ?? [] {
+                if let id = s["id"] as? String {
+                    if s["shared"] as? Bool == true { library.setSetting("sync.shared.\(id)", "1") }
+                    else { db.run("DELETE FROM settings WHERE key = ?", ["sync.shared.\(id)"]) }
+                }
                 db.run("""
                     INSERT INTO spaces(id, name, icon, sort, created) VALUES(?,?,?,?,?)
                     ON CONFLICT(id) DO UPDATE SET name = excluded.name, icon = excluded.icon, sort = excluded.sort
@@ -298,8 +369,14 @@ final class SyncCenter: ObservableObject {
                     (title: $0.text(0), icon: $0.text(1), cover: $0.text(2), content: $0.text(3), space: $0.text(4), folder: $0.optText(5),
                      sort: $0.double(6), updated: $0.date(7))
                 }.first
-                // Здесь правили позже, и правка ещё не ушла — оставляем свою.
-                if let local, outbox.contains("page/\(id)"), local.updated >= updated { continue }
+                if deferred.contains(id) || outbox.contains("page/\(id)") {
+                    if let bytes = try? JSONSerialization.data(withJSONObject: p) {
+                        db.run("INSERT OR REPLACE INTO sync_page_remote(id, data) VALUES(?, ?)", [id, String(decoding: bytes, as: UTF8.self)])
+                    }
+                    continue
+                }
+                db.run("DELETE FROM sync_page_remote WHERE id = ?", [id])
+                saveBase(id, p)
                 let title = p["title"] as? String ?? "", icon = p["icon"] as? String ?? "", cover = p["cover"] as? String ?? ""
                 let content = p["content"] as? String ?? "", space = p["spaceId"] as? String ?? "", folder = p["folderId"] as? String
                 let sort = p["sort"] as? Double ?? 0
@@ -319,6 +396,10 @@ final class SyncCenter: ObservableObject {
             db.run("DELETE FROM sync_mute")
         }
 
+        for id in locked {
+            library.finishRemoteEditors[id]?(edited.contains(id))
+        }
+        locked.removeAll()
         // Пароли ящиков и ключи моделей, добавленных или сменённых на другом устройстве.
         for s in secrets {
             let name = secretName(s.kind, s.id)
@@ -343,10 +424,16 @@ final class SyncCenter: ObservableObject {
     private func firstSync(_ token: String, scope: String) async throws {
         guard let library else { return }
         let db = library.db
+        db.run("DELETE FROM sync_page_base")
         let r = try await request("GET", "v1/w/changes?since=0", nil, token: token)
         lastPull = Date()
         let server = try await apply(r, token: token)
+        let pendingPages = db.query("SELECT id, seq FROM sync_outbox WHERE kind = 'page'") { ($0.text(0), $0.int(1)) }
         let fromServer = { (kind: String, id: String) in server.contains("\(kind)/\(id)") }
+        let sharedSpaces = Set((r["records"] as? [[String: Any]] ?? []).compactMap { record -> String? in
+            guard record["kind"] as? String == "space", record["shared"] as? Bool == true else { return nil }
+            return record["id"] as? String
+        })
 
         db.transaction {
             db.run("INSERT INTO sync_mute(x) VALUES(1)")
@@ -355,7 +442,7 @@ final class SyncCenter: ObservableObject {
             // Пространства с тем же названием — одно и то же: содержимое своего переезжает в серверное.
             let spaces = db.query("SELECT id, name FROM spaces") { (id: $0.text(0), name: $0.text(1).lowercased()) }
             for local in spaces where !fromServer("space", local.id) {
-                guard let twin = spaces.first(where: { fromServer("space", $0.id) && $0.name == local.name }) else { continue }
+                guard let twin = spaces.first(where: { fromServer("space", $0.id) && !sharedSpaces.contains($0.id) && $0.name == local.name }) else { continue }
                 db.run("UPDATE folders SET space_id = ? WHERE space_id = ?", [twin.id, local.id])
                 db.run("UPDATE pages SET space_id = ? WHERE space_id = ?", [twin.id, local.id])
                 db.run("DELETE FROM spaces WHERE id = ?", [local.id])
@@ -414,6 +501,10 @@ final class SyncCenter: ObservableObject {
                 adoptSecret("model", from: local.0, to: twin.0)
             }
 
+            // Сохраняем локальные правки страниц, которые ещё не дошли до сервера.
+            for (id, seq) in pendingPages where db.query("SELECT id FROM pages WHERE id = ?", [id], { $0.text(0) }).first != nil {
+                db.run("INSERT OR REPLACE INTO sync_outbox(kind, id, seq) VALUES('page', ?, ?)", [id, seq])
+            }
             // Всё остальное своё — на сервер.
             for t in Self.tracked {
                 let ids = db.query("SELECT id FROM \(t.table)" + (t.filter.map { " WHERE \($0)" } ?? "")) { $0.text(0) }
@@ -428,6 +519,7 @@ final class SyncCenter: ObservableObject {
 
         if let now = r["now"] as? Double { library.setSetting("sync.cursor", String(Int64(now))) }
         library.setSetting("sync.scope", scope)
+        library.setSetting("sync.merge.scope", scope)
         try await push(token)
     }
 
@@ -439,9 +531,25 @@ final class SyncCenter: ObservableObject {
         Keychain.delete(secretName(kind, local))
     }
 
+    func recoverPage(_ id: String) async throws {
+        guard let library, let auth = auth(), let local = payload("page", id)?["data"] as? [String: Any] else { return }
+        let db = library.db
+        guard db.scalar("SELECT COUNT(*) FROM sync_editor_pending WHERE id = ?", [id]) == 0 else { throw AccountAPI.Failure(message: "Дождитесь сохранения ввода", status: 409) }
+        let seq = db.query("SELECT seq FROM sync_outbox WHERE kind = 'page' AND id = ?", [id]) { $0.int(0) }.first
+        let key = "sync.recovery.\(id).\(seq ?? 0)"
+        let recoveryID = library.setting(key) ?? UUID().uuidString
+        library.setSetting(key, recoveryID)
+        let result = try await request("POST", "v1/w/pages/\(id)/recover", ["recoveryId": recoveryID, "local": local], token: auth.token)
+        if let seq { db.run("DELETE FROM sync_outbox WHERE kind = 'page' AND id = ? AND seq = ?", [id, seq]) }
+        pageErrors.removeValue(forKey: id)
+        let pages = [result["copy"], result["page"]].compactMap { $0 as? [String: Any] }
+        try await apply(["pages": pages], token: auth.token)
+    }
+
     // MARK: - Сеть
 
     private func request(_ method: String, _ path: String, _ body: [String: Any]?, token: String) async throws -> [String: Any] {
+        if let transport { return try await transport(method, path, body) }
         guard let url = URL(string: path, relativeTo: AccountAPI.server) else { throw AccountAPI.Failure(message: "Неверный адрес", status: 0) }
         var req = URLRequest(url: url, timeoutInterval: 60)
         req.httpMethod = method

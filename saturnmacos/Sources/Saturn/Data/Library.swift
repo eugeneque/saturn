@@ -121,6 +121,9 @@ enum Schema {
         // и из MCP-сервера в другом процессе. Пока применяется пришедшее с сервера, в sync_mute есть строка — триггеры молчат.
         db.exec("""
         CREATE TABLE IF NOT EXISTS sync_outbox(kind TEXT NOT NULL, id TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY(kind, id));
+        CREATE TABLE IF NOT EXISTS sync_page_remote(id TEXT PRIMARY KEY, data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS sync_page_base(id TEXT PRIMARY KEY, data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS sync_editor_pending(id TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS sync_mute(x INTEGER);
         """)
         for t in SyncCenter.tracked {
@@ -148,6 +151,8 @@ final class Library: ObservableObject {
     @Published private(set) var pages: [PageInfo] = []
     @Published private(set) var widgets: [Widget] = []
     /// Страницы, которые только что пришли с сервера изменёнными, — открытый редактор перечитывает их.
+    var prepareRemoteEditors: [String: () async -> Bool] = [:]
+    var finishRemoteEditors: [String: (Bool) -> Void] = [:]
     let remoteEdits = PassthroughSubject<Set<String>, Never>()
 
     init(directory: URL) throws {
@@ -226,6 +231,7 @@ final class Library: ObservableObject {
     }
 
     func deleteSpace(_ id: String) {
+        guard setting("sync.shared.\(id)") != "1" else { return }
         db.run("DELETE FROM spaces WHERE id = ?", [id]); reload()
     }
 

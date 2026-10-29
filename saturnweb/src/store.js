@@ -2,12 +2,13 @@
 // Аналог Data/Library.swift: те же операции, только база — на сервере (saturnadmin/src/workspace.ts).
 // Правки применяются сразу на экране, запрос уходит следом; ошибка — всплывашка, данные перечитываются.
 import { useEffect, useState } from '../vendor/preact-htm.js';
-import { api, uid } from './api.js';
+import { PageSync } from './page-sync.js';
+import { api, uid, store, token } from './api.js';
 import { WELCOME, READING_LIST } from './seed.js';
 import { toast } from './ui.js';
 
 export const db = {
-  spaces: [], folders: [], pages: [], widgets: [], settings: {}, events: [], models: [],
+  spaces: [], folders: [], pages: [], invitations: [], widgets: [], settings: {}, events: [], models: [],
   mailAccounts: [], mailFolders: [], calAccounts: [], meetings: [], secrets: new Set(),
 };
 
@@ -37,9 +38,13 @@ const send = (path, body) => {
 
 export async function reload() {
   const b = await api('/v1/w/bootstrap');
+  db.invitations = b.invitations || [];
   db.spaces = b.space.sort(bySort);
   db.folders = b.folder.sort((a, b2) => bySort(a, b2) || a.name.localeCompare(b2.name));
   db.pages = b.pages.sort(bySort);
+  for (const p of db.pages) {
+    if (sync().busy(p.id)) Object.assign(p, sync().visible(p.id));
+  }
   // Время правки каждой страницы на сервере: что стало новее — изменили на другом устройстве.
   const remote = new Set(b.pages.filter((p) => serverUpdated.has(p.id) && p.updated > serverUpdated.get(p.id)).map((p) => p.id));
   serverUpdated = new Map(b.pages.map((p) => [p.id, p.updated]));
@@ -53,6 +58,7 @@ export async function reload() {
   db.meetings = b.meeting;
   db.secrets = new Set(b.secrets);
   changed();
+  if ([...sync().pages.keys()].some(id => sync().busy(id))) { clearTimeout(flushTimer); flushTimer = setTimeout(flushPages, 1000); }
   if (remote.size) remoteListeners.forEach((fn) => fn(remote));
   return b;
 }
@@ -64,7 +70,7 @@ export const onRemoteEdits = (fn) => { remoteListeners.add(fn); return () => rem
 
 /** Подтянуть изменения с других устройств, если здесь ничего не сохраняется прямо сейчас. */
 export async function pullChanges() {
-  if (pending.size || inflight || creating.size) return;
+  if (inflight || creating.size) return;
   await reload().catch(() => {});
 }
 
@@ -137,60 +143,62 @@ export function createPage(spaceId, folderId = null, t = '', content = '') {
   const now = Date.now();
   const p = { id: uid(), spaceId, folderId, title: t, icon: '', cover: '', sort: now / 1000, created: now, updated: now };
   db.pages.push(p); changed();
+  sync().seed(p.id, { ...p, content });
   const done = send(`/v1/w/pages/${p.id}`, { spaceId, folderId, title: t, content, sort: p.sort, created: now })
     .then((r) => { if (r?.updated) serverUpdated.set(p.id, r.updated); });
   creating.set(p.id, done);
   done.finally(() => creating.delete(p.id));
   return p.id;
 }
-export const loadPage = async (id) => { await created(id); return api(`/v1/w/pages/${id}`); };
-
-/** Страницы, запрос на создание которых ещё в пути: правки к ним уходят только после него. */
 const creating = new Map();
-export const created = (id) => creating.get(id) || Promise.resolve();
-
-/** Изменения одной страницы копятся и уходят пачкой — не на каждое нажатие клавиши. */
-const pending = new Map();
-let flushTimer = null;
+export const created = id => creating.get(id) || Promise.resolve();
+const clientId = uid();
+let engine, flushTimer;
+function sync() {
+  const scope = store.get('saturn.me')?.user?.id || 'unknown';
+  if (!engine || engine.scope !== scope) {
+    engine?.dispose();
+    const credential = token.get();
+    engine = new PageSync({ storage: localStorage, scope, clientId, changed,
+      request: (path, body) => api(path, body, { token: credential }),
+      remote: id => remoteListeners.forEach(fn => fn(new Set([id]))) });
+  }
+  return engine;
+}
+export const loadPage = async id => { await created(id); return sync().load(id); };
+export const fetchRemotePage = id => sync().fetchRemote(id);
+export const adoptRemotePage = (id, doc) => sync().adopt(id, doc);
+export const pageSaveError = id => ['conflict', 'offline', 'error'].includes(sync().state(id)?.status);
+export const pageDraftSafe = id => !sync().state(id)?.storageError;
+export const hasLocalPageChanges = id => sync().busy(id);
+export const markPageDirty = id => sync().markDirty(id);
+export const pageDrafts = id => sync().drafts(id);
+export function restorePageDraft(id, draft) { const doc = sync().restore(id, draft); Object.assign(page(id) || {}, doc); return doc; }
+export async function recoverPage(id) { const result = await sync().recover(id, uid()); if (result) await reload(); return result; }
+export function retryPage(id) { return sync().flush(id, true); }
 export function savePage(id, patch) {
-  const p = page(id);
-  if (!p) return;
-  const { content, ...meta } = patch;
-  Object.assign(p, meta);
-  if ('content' in patch || 'title' in patch || 'icon' in patch || 'cover' in patch) p.updated = Date.now();
-  changed();
-  pending.set(id, { ...(pending.get(id) || {}), ...patch });
-  clearTimeout(flushTimer);
-  flushTimer = setTimeout(flushPages, 600);
+  const p = page(id); if (!p) return;
+  sync().edit(id, patch, { ...p });
+  const { content, ...meta } = patch; Object.assign(p, meta); changed();
+  clearTimeout(flushTimer); flushTimer = setTimeout(flushPages, 600);
 }
 export async function flushPages() {
   clearTimeout(flushTimer);
-  const list = [...pending];
-  pending.clear();
-  await Promise.all(list.map(async ([id, patch]) => {
-    await created(id);
-    const r = await send(`/v1/w/pages/${id}`, patch);
-    // Своя правка — не повод перечитывать страницу.
-    if (r?.updated) serverUpdated.set(id, r.updated);
-  }));
+  const queue = sync();
+  await Promise.all([...queue.pages.keys()].map(async id => { await created(id); await queue.flush(id); }));
 }
-window.addEventListener('beforeunload', () => {
-  // Последние правки — keepalive-запросом, он переживёт закрытие вкладки.
-  for (const [id, patch] of pending) {
-    fetch(`/v1/w/pages/${id}`, { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json', authorization: `Bearer ${JSON.parse(localStorage.getItem('saturn.token') || '""')}` }, body: JSON.stringify(patch) });
-  }
-});
+window.addEventListener('online', () => { flushPages(); });
 export function movePage(id, spaceId, folderId) { savePage(id, { spaceId, folderId: folderId ?? null }); }
 export function deletePage(id) {
-  pending.delete(id);
-  db.pages = db.pages.filter((p) => p.id !== id); changed();
-  send(`/v1/w/pages/${id}/delete`, {});
+  const queue = sync(); queue.pages.delete(id); localStorage.removeItem(queue.key(id));
+  db.pages = db.pages.filter(p => p.id !== id); changed(); send(`/v1/w/pages/${id}/delete`, {});
 }
 export async function appendToPage(id, markdown, heading) {
   await flushPages();
+  if (hasLocalPageChanges(id)) throw new Error('Сначала сохраните текущие правки');
   const p = await api(`/v1/w/pages/${id}/append`, { markdown, heading });
-  serverUpdated.set(id, p.updated);
-  Object.assign(page(id) || {}, p); changed();
+  serverUpdated.set(id, p.updated); Object.assign(page(id) || {}, p); changed();
+  remoteListeners.forEach(fn => fn(new Set([id])));
 }
 
 // Настройки

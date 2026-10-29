@@ -113,6 +113,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
             if applied.calendars { self.calendars.reload(); self.calendars.syncAll() }
             if applied.models { self.integrations.reload() }
         }
+        NotificationCenter.default.publisher(for: .saturnInvitationAccepted)
+            .sink { [weak self] _ in self?.sync.tick(force: true) }
+            .store(in: &bag)
         NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
             .sink { [weak self] _ in self?.sync.tick(force: true) }
             .store(in: &bag)
@@ -222,6 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
                 .environmentObject(calendars)
                 .environmentObject(integrations)
                 .environmentObject(account)
+                .environmentObject(sync)
                 .environmentObject(hub)
                 .environmentObject(music)
                 .environmentObject(meetings)

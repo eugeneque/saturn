@@ -1,6 +1,38 @@
 // Мост между редактором и Saturn: Swift зовёт window.saturn.load(...), редактор шлёт изменения в webkit.messageHandlers.saturn.
 (function () {
-  const post = (msg) => window.webkit?.messageHandlers?.saturn?.postMessage(msg);
+  let editSeq = 0, dirty = false, composing = false, loading = false, generation = 0;
+  const unacked = new Set();
+  const post = (msg) => {
+    if (['change', 'title', 'icon', 'cover'].includes(msg.type)) { msg.editSeq = ++editSeq; unacked.add(editSeq); }
+    window.webkit?.messageHandlers?.saturn?.postMessage(msg);
+  };
+  document.addEventListener('compositionstart', () => { composing = true; });
+  document.addEventListener('compositionend', () => { composing = false; scheduleSave(); });
+  document.addEventListener('input', e => { if (e.target.closest('#editor')) scheduleSave(); }, true);
+  let selectionBookmark = null, saving = false, remoteLocked = false;
+  function prepareRemote() {
+    if (remoteLocked || dirty || saving || composing || loading || unacked.size) return false;
+    const sel = document.getSelection(), node = sel?.anchorNode;
+    const el = node?.nodeType === 1 ? node : node?.parentElement;
+    const block = el?.closest('.ce-block');
+    selectionBookmark = { block: block?.dataset.id, title: !!el?.closest('#title'), offset: sel?.anchorOffset || 0, scroll: scrollY };
+    remoteLocked = true; document.body.inert = true;
+    return true;
+  }
+  function cancelRemote() { remoteLocked = false; document.body.inert = false; }
+  async function loadRemote(doc) {
+    const bookmark = selectionBookmark;
+    try {
+      await load(doc);
+      cancelRemote();
+      const target = bookmark?.title ? $('title') : [...document.querySelectorAll('.ce-block')].find(el => el.dataset.id === bookmark?.block)?.querySelector('[contenteditable=true]');
+      if (target) {
+        target.focus(); const walk = document.createTreeWalker(target, NodeFilter.SHOW_TEXT); const text = walk.nextNode();
+        if (text) document.getSelection().setPosition(text, Math.min(bookmark.offset, text.length));
+      }
+      if (bookmark) scrollTo(0, bookmark.scroll);
+    } finally { cancelRemote(); }
+  }
   // Ошибки редактора — в системный журнал Saturn (Console.app, «Saturn: editor»).
   window.addEventListener('error', (e) => post({ type: 'jsError', text: `${e.message} @ ${e.filename?.split('/').pop()}:${e.lineno}` }));
   window.addEventListener('unhandledrejection', (e) => post({ type: 'jsError', text: String(e.reason?.stack || e.reason) }));
@@ -102,6 +134,9 @@
   }, true);
 
   function scheduleSave() {
+    if (loading) return;
+    dirty = true;
+    post({ type: 'dirty' });
     clearTimeout(saveTimer);
     saveTimer = setTimeout(saveNow, 350);
     window.SaturnDates.schedule();
@@ -109,14 +144,22 @@
 
   async function saveNow() {
     clearTimeout(saveTimer);
-    if (!editor) return;
-    const data = await editor.save();
+    if (!editor || loading || composing || saving) return;
+    const current = editor, epoch = generation;
+    dirty = false;
+    saving = true;
+    let data;
+    try { data = await current.save(); } catch (e) { dirty = true; throw e; } finally { saving = false; }
+    if (epoch !== generation || current !== editor) return;
     post({ type: 'change', data: JSON.stringify(data) });
+    if (dirty) { post({ type: 'dirty' }); clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 350); }
   }
   // Перед переходом на другую страницу (новая страница из «/») изменения уходят сразу.
   UI.Bridge.saveNow = saveNow;
 
   async function load(doc) {
+    loading = true; generation++; clearTimeout(saveTimer);
+    try {
     $('crumbs').textContent = doc.crumbs || '';
     $('meta').textContent = doc.meta || '';
     $('title').textContent = doc.title || '';
@@ -146,6 +189,7 @@
     releaseEditor = UI.Editors.add(editor, $('editor'));
     window.SaturnDates.configure(doc.dates);
     if (!doc.title) $('title').focus();
+    } finally { loading = false; }
   }
 
   // Заголовок: Enter переводит в первый блок, без переносов строк.
@@ -183,7 +227,43 @@
   const cover = new P.Cover({ el: $('cover'), onChange: (data) => post({ type: 'cover', data }) });
   $('addCover').addEventListener('click', () => cover.addRandom());
 
+  // Сообщаем только положение в документе; сам текст и выделение не передаются.
+  let presenceTimer;
+  document.addEventListener('selectionchange', () => {
+    clearTimeout(presenceTimer);
+    presenceTimer = setTimeout(() => {
+      const node = document.getSelection()?.anchorNode;
+      const element = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
+      if (!element?.closest('#editor') || !editor) { post({ type: 'presence', block: '' }); return; }
+      const index = editor.blocks.getCurrentBlockIndex();
+      const block = index >= 0 ? editor.blocks.getBlockByIndex(index) : null;
+      post({ type: 'presence', block: element.closest('.ce-block')?.dataset.id || block?.id || '' });
+    }, 150);
+  });
+  function setPresence(participants) {
+    document.querySelectorAll('.saturn-presence-label').forEach(el => el.remove());
+    document.querySelectorAll('.saturn-presence-block').forEach(el => el.classList.remove('saturn-presence-block'));
+    for (const person of participants || []) {
+      if (!person.block) continue;
+      const block = [...document.querySelectorAll('.ce-block')].find(el => el.dataset.id === person.block);
+      if (!block) continue;
+      block.classList.add('saturn-presence-block');
+      const label = document.createElement('span'); label.className = 'saturn-presence-label'; label.textContent = person.name;
+      block.appendChild(label);
+    }
+  }
   window.saturn = {
+    setPresence,
+    prepareRemote, cancelRemote, loadRemote, saveNow,
+    async flushLocal() {
+      await saveNow();
+      for (let i = 0; i < 100; i++) {
+        if (!dirty && !saving && !unacked.size) return;
+        await new Promise(resolve => setTimeout(resolve, 30));
+      }
+      throw new Error('Дождитесь сохранения ввода');
+    },
+    ackLocal(seq) { unacked.delete(seq); },
     load,
     pickIcon,
     aiResult(id, text, error) { formatBar.aiResult(id, text, error); },

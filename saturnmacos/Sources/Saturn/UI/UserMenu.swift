@@ -1,10 +1,12 @@
 import SwiftUI
+import AppKit
 
 /// Пользователь в правом верхнем углу окна: аватар с именем, по клику — карточка-меню (профиль, входящие,
 /// приглашения, подписка, настройки, выход). Как usermenu.js в вебе.
 struct UserButton: View {
     @EnvironmentObject var profiles: ProfileStore
     @EnvironmentObject var meetings: MeetingRecorder
+    @EnvironmentObject var account: AccountCenter
     @AppStorage(Changelog.seenKey, store: AppPaths.defaults) private var seenRelease = ""
     @AppStorage(Inbox.seenKey, store: AppPaths.defaults) private var inboxSeen = 0.0
     @State private var open = false
@@ -14,7 +16,7 @@ struct UserButton: View {
     @State private var hovering = false
 
     var body: some View {
-        let unread = Inbox.items(meetings: meetings, seenRelease: seenRelease, seen: inboxSeen).filter(\.fresh).count
+        let unread = Inbox.items(meetings: meetings, seenRelease: seenRelease, seen: inboxSeen).filter(\.fresh).count + account.invitations.count
         Button { open.toggle() } label: {
             HStack(spacing: 7) {
                 ProfileAvatar(profile: profiles.current, size: 24)
@@ -217,6 +219,9 @@ enum Inbox {
 }
 
 private struct InboxView: View {
+    @EnvironmentObject var account: AccountCenter
+    @State private var inviteError = ""
+    @State private var responding = false
     @EnvironmentObject var meetings: MeetingRecorder
     @EnvironmentObject var workspace: Workspace
     @AppStorage(Changelog.seenKey, store: AppPaths.defaults) private var seenRelease = ""
@@ -227,15 +232,35 @@ private struct InboxView: View {
         let items = Inbox.items(meetings: meetings, seenRelease: seenRelease, seen: inboxSeen)
         VStack(alignment: .leading, spacing: 2) {
             Text("Входящие").font(Theme.text(13.5, weight: .semibold)).padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 6)
-            if items.isEmpty {
+            if items.isEmpty && account.invitations.isEmpty {
                 Text("Пока тихо").font(Theme.text(13)).foregroundStyle(Theme.muted).frame(maxWidth: .infinity).padding(.vertical, 30)
             }
+            ForEach(account.invitations) { invite in
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Приглашение в «\(invite.spaceName)»").font(Theme.text(13, weight: .semibold))
+                    Text(invite.senderName.isEmpty ? invite.senderEmail : "\(invite.senderName) · \(invite.senderEmail)").font(Theme.text(11.5)).foregroundStyle(Theme.muted)
+                    HStack {
+                        Button("Принять") { respond(invite, accept: true) }
+                        Button("Отклонить") { respond(invite, accept: false) }
+                    }.disabled(responding)
+                }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if !inviteError.isEmpty { Text(inviteError).font(Theme.text(11.5)).foregroundStyle(Theme.danger).padding(.horizontal, 10) }
             ForEach(items) { i in
                 MenuRow(symbol: i.symbol, title: "", action: { close(); workspace.open(i.route) }, trailing: InboxLine(item: i), height: 54)
             }
         }
         .padding(8)
         .frame(width: 360)
+        .task { await account.refreshInvitations() }
+    }
+    private func respond(_ invite: AccountCenter.Invitation, accept: Bool) {
+        responding = true; inviteError = ""
+        Task {
+            defer { responding = false }
+            do { try await account.respondToInvitation(invite.id, accept: accept) }
+            catch { inviteError = error.localizedDescription; await account.refreshInvitations() }
+        }
     }
 }
 
@@ -257,43 +282,54 @@ private struct InboxLine: View {
 
 // MARK: - Приглашения
 
-/// Задел под совместные пространства, как в Notion и Figma: входящие приглашения и приглашение коллеги.
 private struct InvitationsSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var account: AccountCenter
+    @State private var spaces: [InviteSpace] = []
+    @State private var selected = ""
     @State private var email = ""
+    @State private var message = ""
+    @State private var busy = false
+
+    private struct InviteSpace: Decodable, Identifiable { let id, name: String; let icon: String? }
+    private struct Bootstrap: Decodable { let space: [InviteSpace] }
+    private struct Sent: Decodable { let ok: Bool }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
-                Image(systemName: "person.badge.plus").font(.system(size: 16, weight: .medium))
-                    .frame(width: 36, height: 36)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.hover))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Приглашения").font(Theme.text(15, weight: .semibold))
-                    Text("Совместная работа над пространствами").font(Theme.text(12.5)).foregroundStyle(Theme.muted)
-                }
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Приглашения").font(Theme.text(15, weight: .semibold))
+            Text("Совместная работа над пространствами").font(Theme.text(12.5)).foregroundStyle(Theme.muted)
+            Text("Пригласить в пространство").font(Theme.text(11.5, weight: .medium)).foregroundStyle(Theme.faint)
+            Picker("Пространство", selection: $selected) {
+                if spaces.isEmpty { Text("Нет доступных пространств").tag("") }
+                ForEach(spaces) { space in Text("\(space.icon ?? "") \(space.name)").tag(space.id) }
             }
-            .padding(.bottom, 16)
-
-            Text("Вас пригласили").font(Theme.text(11.5, weight: .medium)).foregroundStyle(Theme.faint).padding(.bottom, 6)
-            Text("Приглашений пока нет. Когда коллега позовёт вас в своё пространство, оно появится здесь.")
-                .font(Theme.text(12.5)).foregroundStyle(Theme.muted)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
-
-            Text("Пригласить в Saturn").font(Theme.text(11.5, weight: .medium)).foregroundStyle(Theme.faint).padding(.top, 16).padding(.bottom, 6)
-            HStack(spacing: 8) {
-                TextField("почта коллеги", text: $email).textFieldStyle(.roundedBorder)
-                Button("Пригласить") {}.disabled(true)
+            HStack {
+                TextField("Почта пользователя", text: $email).textFieldStyle(.roundedBorder)
+                Button("Пригласить") { Task { await invite() } }.disabled(selected.isEmpty || email.trimmingCharacters(in: .whitespaces).isEmpty || busy)
             }
-            Text("Скоро: общие пространства, права доступа и совместное редактирование страниц.")
-                .font(Theme.text(11.5)).foregroundStyle(Theme.faint).padding(.top, 8)
-
-            HStack { Spacer(); Button("Закрыть") { dismiss() }.keyboardShortcut(.cancelAction) }.padding(.top, 18)
-        }
-        .padding(20)
-        .frame(width: 440)
+            Text("Приглашение появится во входящих пользователя Saturn.").font(Theme.text(11.5)).foregroundStyle(Theme.muted)
+            if !message.isEmpty { Text(message).font(Theme.text(11.5)).foregroundStyle(Theme.muted) }
+            HStack { Spacer(); Button("Закрыть") { dismiss() }.keyboardShortcut(.cancelAction) }
+        }.padding(20).frame(width: 480).task { await load() }
     }
+    private func load() async {
+        guard let token = account.syncAuth?.token else { message = "Войдите в аккаунт Saturn"; return }
+        do {
+            let result: Bootstrap = try await AccountAPI.call("GET", "v1/w/bootstrap", token: token)
+            spaces = result.space; selected = spaces.first?.id ?? ""
+        } catch { message = error.localizedDescription }
+    }
+    private func invite() async {
+        guard let token = account.syncAuth?.token else { message = "Войдите в аккаунт Saturn"; return }
+        busy = true; defer { busy = false }
+        do {
+            let _: Sent = try await AccountAPI.call("POST", "v1/w/invites", body: ["spaceId": selected, "email": email], token: token)
+            email = ""; message = "Приглашение отправлено"
+        } catch { message = error.localizedDescription }
+    }
+}
+
+extension Notification.Name {
+    static let saturnInvitationAccepted = Notification.Name("saturnInvitationAccepted")
 }

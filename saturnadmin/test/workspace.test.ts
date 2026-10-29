@@ -175,3 +175,189 @@ test('синхронизация с macOS: изменения, удаления,
     assert.ok(ch.deleted.some((d: any) => d.kind === 'page' && d.id === 'mp'));
     assert.ok(!ch.pages.some((p: any) => p.id === 'mp'));
 });
+
+
+test('приглашение открывает только выбранное пространство', async () => {
+    const { run } = await import('../src/db.ts');
+    const { createSession } = await import('../src/auth.ts');
+    run("INSERT INTO users (id, email, created_at) VALUES (?, ?, ?)", 'collab', 'collab@test.local', Date.now());
+    run("INSERT INTO beta_requests (user_id, status, created_at) VALUES (?, 'approved', ?)", 'collab', Date.now());
+    const guest = createSession('app', 'collab', '', 'web');
+    await call('/v1/w/records', {kind: 'space', id: 'shared-test', data: {name: 'Команда'}});
+    await call('/v1/w/pages/shared-page', {spaceId: 'shared-test', title: 'Общее'});
+    await call('/v1/w/records', {kind: 'space', id: 'private-test', data: {name: 'Личное'}});
+    await call('/v1/w/pages/private-page', {spaceId: 'private-test', title: 'Секрет'});
+    await assert.rejects(call('/v1/w/pages/shared-page', undefined, guest), {status: 404});
+    await call('/v1/w/invites', {spaceId: 'shared-test', email: 'COLLAB@test.local'});
+    await assert.rejects(call('/v1/w/invites', {spaceId: 'shared-test', email: 'collab@test.local'}), {status: 409});
+    let pending = (await call('/v1/w/invites', undefined, guest)).invitations;
+    assert.equal(pending.length, 1);
+    assert.equal(pending[0].spaceName, 'Команда');
+    await assert.rejects(call(`/v1/w/invites/${pending[0].id}/respond`, {action: 'accept'}), {status: 404});
+    await call(`/v1/w/invites/${pending[0].id}/respond`, {action: 'decline'}, guest);
+    await assert.rejects(call('/v1/w/pages/shared-page', undefined, guest), {status: 404});
+    await call('/v1/w/invites', {spaceId: 'shared-test', email: 'collab@test.local'});
+    pending = (await call('/v1/w/invites', undefined, guest)).invitations;
+    await call(`/v1/w/invites/${pending[0].id}/respond`, {action: 'accept'}, guest);
+    await assert.rejects(call(`/v1/w/invites/${pending[0].id}/respond`, {action: 'accept'}, guest), {status: 404});
+    await call('/v1/w/invites', {spaceId: 'shared-test', email: 'future@test.local'}, guest);
+    run("INSERT INTO users (id, email, created_at) VALUES (?, ?, ?)", 'future', 'future@test.local', Date.now());
+    run("INSERT INTO beta_requests (user_id, status, created_at) VALUES (?, 'approved', ?)", 'future', Date.now());
+    const future = createSession('app', 'future', '', 'web');
+    const futureInvite = (await call('/v1/w/invites', undefined, future)).invitations[0];
+    assert.equal(futureInvite.senderEmail, 'collab@test.local');
+    await call(`/v1/w/invites/${futureInvite.id}/respond`, {action: 'accept'}, future);
+    assert.equal((await call('/v1/w/pages/shared-page', undefined, future)).title, 'Общее');
+    const boot = await call('/v1/w/bootstrap', undefined, guest);
+    assert.ok(boot.space.some((s: any) => s.id === 'shared-test' && s.shared));
+    assert.ok(!boot.space.some((s: any) => s.id === 'private-test'));
+    const ownerSession = 'owner-presence-session-123';
+    const guestSession = 'guest-presence-session-123';
+    await call('/v1/w/pages/shared-page/presence', {session: ownerSession, block: 'block-1'});
+    const presence = await call('/v1/w/pages/shared-page/presence', {session: guestSession, block: 'block-2'}, guest);
+    assert.equal(presence.participants.length, 1);
+    assert.equal(presence.participants[0].block, 'block-1');
+    await assert.rejects(call('/v1/w/pages/private-page/presence', {session: guestSession}, guest), {status: 404});
+    await call('/v1/w/pages/shared-page/presence', {session: guestSession, leave: true}, guest);
+    assert.equal((await call('/v1/w/pages/shared-page/presence', {session: ownerSession})).participants.length, 0);
+    const sharedText = JSON.stringify({blocks: [{id:'x', type:'paragraph', data:{text:'первая'}}, {id:'y', type:'paragraph', data:{text:'вторая'}}]});
+    await call('/v1/w/pages/shared-page/merge', {base: await call('/v1/w/pages/shared-page'), patch: {content: sharedText}});
+    const sharedBase = await call('/v1/w/pages/shared-page', undefined, guest);
+    const ownerEdit = JSON.parse(sharedText), guestEdit = JSON.parse(sharedText);
+    ownerEdit.blocks[0].data.text = 'первая правка'; guestEdit.blocks[1].data.text = 'вторая правка';
+    await call('/v1/w/pages/shared-page/merge', {base: sharedBase, patch: {content: JSON.stringify(ownerEdit)}});
+    const mergedShared = await call('/v1/w/pages/shared-page/merge', {base: sharedBase, patch: {content: JSON.stringify(guestEdit)}}, guest);
+    assert.deepEqual(JSON.parse(mergedShared.content).blocks.map((b: any) => b.data.text), ['первая правка', 'вторая правка']);
+    const changes = await call('/v1/w/changes?since=' + Date.now(), undefined, guest);
+    assert.ok(changes.records.some((r: any) => r.id === 'shared-test' && r.shared));
+    assert.ok(changes.pages.some((p: any) => p.id === 'shared-page'));
+    assert.ok(!changes.pages.some((p: any) => p.id === 'private-page'));
+    await call('/v1/w/sync', {ops: [{kind: 'page', id: 'native-page', data: {spaceId: 'shared-test', title: 'С Mac', updated: Date.now()}}]}, guest);
+    assert.equal((await call('/v1/w/pages/native-page')).title, 'С Mac');
+    await call('/v1/w/sync', {ops: [{kind: 'page', id: 'native-page', deleted: true}]}, guest);
+    await assert.rejects(call('/v1/w/pages/native-page'), {status: 404});
+    await assert.rejects(call('/v1/w/pages/shared-page', {title: 'Старый клиент'}, guest), {status:409});
+    await assert.rejects(call('/v1/w/sync', {ops:[{kind:'page',id:'shared-page',data:{spaceId:'shared-test',title:'Старый клиент',updated:Date.now()+10000}}]}, guest), {status:409});
+    await assert.rejects(call('/v1/w/batch', {ops:[{id:'shared-page',page:{title:'Старый клиент'}}]}), {status:409});
+    await call('/v1/w/pages/shared-page/merge', {base: await call('/v1/w/pages/shared-page', undefined, guest), patch:{title: 'Изменено'}}, guest);
+    assert.equal((await call('/v1/w/pages/shared-page')).title, 'Изменено');
+    await assert.rejects(call('/v1/w/pages/private-page', undefined, guest), {status: 404});
+    await assert.rejects(call('/v1/w/pages/private-page/recover', {recoveryId:'forbidden',local:{title:'Copy',content:''}}, guest), {status:404});
+    await assert.rejects(call('/v1/w/pages/private-page/merge', {base: {title: 'Секрет'}, patch: {title: 'Подмена'}}, guest), {status: 404});
+    await assert.rejects(call('/v1/w/pages/private-page', {spaceId: 'shared-test', title: 'Подмена'}, guest), {status: 404});
+    await assert.rejects(call('/v1/w/records/delete', {kind: 'space', id: 'shared-test'}, guest), {status: 403});
+    await call('/v1/w/records/delete', {kind: 'space', id: 'shared-test'});
+    assert.equal((await call('/v1/w/invites', undefined, guest)).invitations.length, 0);
+    const removed = await call('/v1/w/changes?since=0', undefined, guest);
+    assert.ok(removed.deleted.some((d: any) => d.kind === 'space' && d.id === 'shared-test'));
+});
+
+test('трёхстороннее объединение сохраняет независимые правки и отклоняет конфликт', async () => {
+    const initial = JSON.stringify({ blocks: [
+        { id: 'a', type: 'paragraph', data: { text: 'один два' } },
+        { id: 'b', type: 'paragraph', data: { text: 'другой' } },
+    ] });
+    await call('/v1/w/pages/merge-test', { spaceId: 's1', title: 'Совместная', content: initial });
+    const base = await call('/v1/w/pages/merge-test');
+    const first = JSON.stringify({ blocks: [
+        { id: 'a', type: 'paragraph', data: { text: 'ОДИН два' } },
+        { id: 'b', type: 'paragraph', data: { text: 'другой' } },
+    ] });
+    const second = JSON.stringify({ blocks: [
+        { id: 'a', type: 'paragraph', data: { text: 'один два' } },
+        { id: 'b', type: 'paragraph', data: { text: 'изменён' } },
+    ] });
+    await call('/v1/w/pages/merge-test/merge', { base, patch: { content: first } });
+    const merged = await call('/v1/w/pages/merge-test/merge', { base, patch: { content: second } });
+    assert.deepEqual(JSON.parse(merged.content).blocks.map((b: any) => b.data.text), ['ОДИН два', 'изменён']);
+    const conflicting = JSON.stringify({ blocks: [
+        { id: 'a', type: 'paragraph', data: { text: 'ИНАЧЕ два' } },
+        { id: 'b', type: 'paragraph', data: { text: 'другой' } },
+    ] });
+    await assert.rejects(call('/v1/w/pages/merge-test/merge', { base, patch: { content: conflicting } }), { status: 409 });
+    assert.equal((await call('/v1/w/pages/merge-test')).content, merged.content);
+    const disjointBase = merged;
+    const changeStart = JSON.parse(merged.content), changeEnd = JSON.parse(merged.content);
+    changeStart.blocks[0].data.text = 'НОВЫЙ ' + changeStart.blocks[0].data.text;
+    changeEnd.blocks[0].data.text += ' конец';
+    await call('/v1/w/pages/merge-test/merge', { base: disjointBase, patch: { content: JSON.stringify(changeStart) } });
+    const combined = await call('/v1/w/pages/merge-test/merge', { base: disjointBase, patch: { content: JSON.stringify(changeEnd) } });
+    assert.equal(JSON.parse(combined.content).blocks[0].data.text, 'НОВЫЙ ОДИН два конец');
+});
+
+// These are the production browser queues with independent client identities and a real HTTP server.
+// @ts-expect-error Browser module has no declaration file.
+const { PageSync } = await import('../../saturnweb/src/page-sync.js');
+function memoryStorage() {
+    const values = new Map<string, string>();
+    return { get length() { return values.size; }, key: (i: number) => [...values.keys()][i],
+        getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => values.set(k, v), removeItem: (k: string) => values.delete(k) };
+}
+test('два клиента: одновременный ввод, offline, reconnect и изоляция черновиков', async () => {
+    const content = (a: string, b: string) => JSON.stringify({ blocks: [
+        { id: 'a', type: 'paragraph', data: { text: a } }, { id: 'b', type: 'paragraph', data: { text: b } }
+    ] });
+    await call('/v1/w/pages/two-clients', { spaceId: 's1', title: 'Sync', content: content('A', 'B') });
+    const storage = memoryStorage(); let offline = false;
+    const a = new PageSync({ request: call, storage, scope: 'user', clientId: 'tab-a' });
+    const b = new PageSync({ request: (path: string, body?: object) => {
+        if (offline) return Promise.reject(Object.assign(new Error('offline'), { status: 0 })); return call(path, body);
+    }, storage, scope: 'user', clientId: 'tab-b' });
+    await Promise.all([a.load('two-clients'), b.load('two-clients')]);
+    a.edit('two-clients', { content: content('A1', 'B') }); b.edit('two-clients', { content: content('A', 'B1') });
+    assert.equal(storage.length, 2);
+    await Promise.all([a.flush('two-clients'), b.flush('two-clients')]);
+    assert.equal((await call('/v1/w/pages/two-clients')).content, content('A1', 'B1'));
+    await Promise.all([a.load('two-clients'), b.load('two-clients')]);
+    offline = true;
+    b.edit('two-clients', { content: content('A1', 'B2 offline') }); await b.flush('two-clients');
+    assert.equal(b.state('two-clients').status, 'offline');
+    a.edit('two-clients', { content: content('A2 online', 'B1') }); await a.flush('two-clients');
+    assert.equal(storage.length, 1); // A cannot erase B's draft.
+    const reloaded = new PageSync({ request: call, storage, scope: 'user', clientId: 'tab-after-restart' });
+    await reloaded.load('two-clients'); assert.equal(reloaded.busy('two-clients'), false);
+    assert.equal(reloaded.drafts('two-clients').length, 1);
+    offline = false; await b.flush('two-clients');
+    assert.equal((await call('/v1/w/pages/two-clients')).content, content('A2 online', 'B2 offline'));
+    assert.equal(storage.length, 0);
+});
+
+test('конфликт восстанавливается идемпотентной копией, исходная страница не меняется', async () => {
+    await call('/v1/w/pages/recovery-source', { spaceId: 's1', title: 'Base', content: '' });
+    const storage = memoryStorage(), a = new PageSync({ request: call, storage, scope: 'u', clientId: 'a' });
+    const b = new PageSync({ request: call, storage, scope: 'u', clientId: 'b' });
+    await Promise.all([a.load('recovery-source'), b.load('recovery-source')]);
+    a.edit('recovery-source', { title: 'First' }); b.edit('recovery-source', { title: 'Second' });
+    await a.flush('recovery-source'); await b.flush('recovery-source');
+    assert.equal(b.state('recovery-source').status, 'conflict');
+    const recovered = await b.recover('recovery-source', 'recovery-operation');
+    assert.equal(recovered.copy.title, 'Second — восстановленная копия');
+    const again = await call('/v1/w/pages/recovery-source/recover', { recoveryId: 'recovery-operation', local: {title:'Do not duplicate',content:''} });
+    assert.equal(again.copy.id, recovered.copy.id);
+    assert.equal((await call('/v1/w/pages/recovery-source')).title, 'First');
+    assert.equal(b.busy('recovery-source'), false);
+});
+
+test('новый ввод во время запроса и потерянный ответ не теряют правки', async () => {
+    await call('/v1/w/pages/delayed', { spaceId:'s1', title:'Base', content:'' });
+    let release: () => void = () => {}, captured: () => void = () => {};
+    const started = new Promise<void>(r => captured = r), gate = new Promise<void>(r => release = r);
+    let delay = true;
+    const a = new PageSync({ storage: memoryStorage(), scope:'u', clientId:'a', request: async (path: string, body?: object) => {
+        const result = await call(path, body);
+        if (body && delay) { delay = false; captured(); await gate; }
+        return result;
+    }});
+    await a.load('delayed'); a.edit('delayed', {title:'First'});
+    const sending = a.flush('delayed'); await started;
+    a.edit('delayed', {title:'First plus typing'}); release(); await sending;
+    assert.equal((await call('/v1/w/pages/delayed')).title, 'First plus typing');
+    let lose = true;
+    const b = new PageSync({ storage: memoryStorage(), scope:'u', clientId:'b', request: async (path: string, body?: object) => {
+        const result = await call(path, body);
+        if (body && lose) { lose = false; throw new Error('response lost'); } return result;
+    }});
+    await b.load('delayed'); b.edit('delayed', {title:'Final'}); await b.flush('delayed');
+    assert.equal(b.state('delayed').status, 'offline'); await b.flush('delayed');
+    assert.equal((await call('/v1/w/pages/delayed')).title, 'Final'); assert.equal(b.busy('delayed'), false);
+});

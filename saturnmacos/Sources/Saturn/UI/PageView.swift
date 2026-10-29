@@ -21,6 +21,8 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
     private weak var library: Library?
     private weak var integrations: Integrations?
     private var pageID = ""
+    var activeBlock = ""
+    private var remoteLoad = false
     private var ready = false
     private var pending: [String: Any]?
     private var sentIndex: [[String: String]] = []
@@ -48,6 +50,19 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
 
     func open(_ page: String, library: Library, integrations: Integrations? = nil, accent: Color) {
         self.library = library
+        library.prepareRemoteEditors[page] = { [weak self] in
+            guard let self else { return true }
+            guard self.ready else { return false }
+            return (try? await self.webView.evaluateJavaScript("window.saturn.prepareRemote()")) as? Bool ?? false
+        }
+        library.finishRemoteEditors[page] = { [weak self, weak library] changed in
+            guard let self, let library else { return }
+            if changed {
+                self.remoteLoad = true
+                self.open(page, library: library, accent: accent)
+                self.remoteLoad = false
+            } else { self.webView.evaluateJavaScript("window.saturn.cancelRemote()") }
+        }
         if let integrations { self.integrations = integrations }
         pageID = page
         media.directory = library.mediaDirectory
@@ -73,7 +88,16 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
         open(pageID, library: library, accent: accent)
     }
 
+    func flushLocal() async throws {
+        _ = try await webView.callAsyncJavaScript("await window.saturn.flushLocal()", arguments: [:], in: nil, contentWorld: .page)
+    }
+
     func pickIcon() { webView.evaluateJavaScript("window.saturn.pickIcon()") }
+
+    fileprivate func setPresence(_ participants: [PagePresence]) {
+        guard let data = try? JSONEncoder().encode(participants) else { return }
+        webView.evaluateJavaScript("window.saturn.setPresence(\(String(decoding: data, as: UTF8.self)))")
+    }
 
     /// Календарь изменился — даты на странице перекрашиваются.
     func refreshDates() { if ready { webView.evaluateJavaScript("window.saturn.refreshDates()") } }
@@ -246,19 +270,28 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
 
     private func send(_ doc: [String: Any]) {
         guard let data = try? JSONSerialization.data(withJSONObject: doc) else { return }
-        webView.evaluateJavaScript("window.saturn.load(\(String(decoding: data, as: UTF8.self)))")
+        webView.evaluateJavaScript("window.saturn.\(remoteLoad ? "loadRemote" : "load")(\(String(decoding: data, as: UTF8.self)))")
     }
 
     nonisolated func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
-        let text = body["text"] as? String ?? ""
-        let data = body["data"] as? String ?? ""
         MainActor.assumeIsolated {
+            guard let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
+            let text = body["text"] as? String ?? ""
+            let data = body["data"] as? String ?? ""
+            defer { if let seq = body["editSeq"] as? Int { webView.evaluateJavaScript("window.saturn.ackLocal(\(seq))") } }
             switch type {
             case "ready":
                 ready = true
                 if let p = pending { send(p); pending = nil }
-            case "change": library?.saveContent(pageID, data)
+            case "dirty":
+                if let db = library?.db {
+                    db.run("INSERT OR REPLACE INTO sync_editor_pending(id) VALUES(?)", [pageID])
+                    db.run("INSERT OR REPLACE INTO sync_outbox(kind, id, seq) VALUES('page', ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM sync_outbox))", [pageID])
+                }
+            case "presence": activeBlock = body["block"] as? String ?? ""
+            case "change":
+                library?.saveContent(pageID, data)
+                library?.db.run("DELETE FROM sync_editor_pending WHERE id = ?", [pageID])
             case "title": library?.setTitle(pageID, text)
             case "icon": library?.setIcon(pageID, text)
             case "ai": rewrite(text, action: body["action"] as? String ?? "", id: body["requestId"] as? String ?? "")
@@ -387,12 +420,20 @@ private struct EditorWebView: NSViewRepresentable {
     func updateNSView(_ nsView: WKWebView, context: Context) {}
 }
 
+private struct PagePresence: Codable, Identifiable {
+    let userId, name, block: String
+    var id: String { userId }
+}
+private struct PagePresenceResponse: Decodable { let participants: [PagePresence] }
+
 struct PageView: View {
     @EnvironmentObject var library: Library
     @EnvironmentObject var workspace: Workspace
     @EnvironmentObject var integrations: Integrations
     @EnvironmentObject var meetings: MeetingRecorder
     @EnvironmentObject var calendars: CalendarCenter
+    @EnvironmentObject var account: AccountCenter
+    @EnvironmentObject var sync: SyncCenter
     let pageID: String
 
     @AppStorage(Paint.planetKey) private var planet = Paint.sky
@@ -402,11 +443,24 @@ struct PageView: View {
     @State private var aiError: String?
     @State private var confirmAction: AIAction?
     @State private var eventDraft: EventDraft?
+    @State private var participants: [PagePresence] = []
+    @State private var presenceSession = UUID().uuidString
 
     var body: some View {
         if let page = library.page(pageID) {
             VStack(spacing: 0) {
                 toolbar(page)
+                if let error = sync.pageErrors[pageID] {
+                    HStack {
+                        Text(error).font(Theme.text(11.5))
+                        Button("Сохранить отдельной страницей") {
+                            Task { do { try await editor.flushLocal(); try await sync.recoverPage(pageID) } catch { aiError = error.localizedDescription } }
+                        }
+                    }.padding(8).foregroundStyle(Theme.danger)
+                }
+                if let error = sync.error {
+                    HStack { Text(error).font(Theme.text(11.5)); Spacer() }.padding(8).foregroundStyle(Theme.danger)
+                }
                 editorArea
             }
             .onChange(of: meetings.touched) { _, t in
@@ -419,8 +473,19 @@ struct PageView: View {
                 editor.onOpenCalendar = { [workspace] in workspace.open(.calendar) }
                 editor.open(pageID, library: library, integrations: integrations, accent: Theme.accent(planet))
             }
+            .task(id: pageID) {
+                while !Task.isCancelled {
+                    if let auth = account.syncAuth {
+                        do {
+                            let result: PagePresenceResponse = try await AccountAPI.call("POST", "v1/w/pages/\(pageID)/presence", body: ["session": presenceSession, "block": editor.activeBlock], token: auth.token)
+                            if !Task.isCancelled { participants = result.participants; editor.setPresence(result.participants) }
+                        } catch { participants = []; editor.setPresence([]) }
+                    }
+                    do { try await Task.sleep(for: .seconds(5)) } catch { break }
+                }
+            }
             .onChange(of: library.pages) { editor.updatePages() }
-            .onReceive(library.remoteEdits) { if $0.contains(pageID) { editor.reload(accent: Theme.accent(planet)) } }
+
             .alert("Удалить страницу «\(page.displayTitle)»?", isPresented: $confirmDelete) {
                 Button("Удалить", role: .destructive) {
                     library.deletePage(pageID)
@@ -480,6 +545,10 @@ struct PageView: View {
         HStack(spacing: 6) {
             crumbs(page)
             Spacer()
+            if !participants.isEmpty {
+                Text(participants.map(\.name).joined(separator: ", "))
+                    .font(Theme.text(11.5)).foregroundStyle(Theme.muted).lineLimit(1)
+            }
             Text(page.updated, format: .relative(presentation: .named))
                 .font(Theme.text(11.5)).foregroundStyle(Theme.faint)
                 .padding(.trailing, 6)

@@ -9,7 +9,8 @@
     "start": "node --env-file-if-exists=.env src/server.ts",
     "dev": "node --env-file-if-exists=.env --watch src/server.ts",
     "test": "node --test test/*.test.ts",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "test:collaboration": "node --test test/browser-collab.e2e.ts"
   },
   "dependencies": {
     "imapflow": "^2.9.1",
@@ -17,6 +18,7 @@
     "nodemailer": "^7.0.6"
   },
   "devDependencies": {
+    "@playwright/test": "^1.64.1",
     "@types/mailparser": "^3.9.0",
     "@types/node": "^24.3.0",
     "@types/nodemailer": "^7.0.1",

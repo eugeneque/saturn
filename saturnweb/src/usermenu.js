@@ -1,18 +1,20 @@
 // Пользователь в правом верхнем углу: аватар с именем, по клику — карточка-меню (профиль, входящие,
 // приглашения, подписка, настройки, выход). «Входящие» собирают события Saturn — новую версию и готовые записи
-// встреч; «Приглашения» — задел под совместные пространства, как в Notion и Figma.
+// встреч и приглашения в общие пространства.
 import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
+import { api } from './api.js';
 import { isPro, signOut, useAccount } from './account.js';
 import { dateTitle, latest, SEEN_KEY } from './changelog.js';
 import * as S from './store.js';
-import { Avatar, html, Icon, modal, popover, relative } from './ui.js';
+import { Avatar, html, Icon, modal, popover, relative, toast } from './ui.js';
 import { open } from './workspace.js';
 
 const INBOX_SEEN = 'inbox.seen';
 
 /** События для «Входящих», свежие сверху. */
 function inboxItems() {
-  const items = [];
+  const items = S.db.invitations.map(i => ({ id: 'invite-' + i.id, invitation: i, icon: 'user-plus', time: i.created,
+    title: `Приглашение в «${i.spaceName}»`, detail: i.senderName || i.senderEmail, fresh: true }));
   const shown = S.setting(SEEN_KEY) === latest.version;
   items.push({ id: 'release-' + latest.version, icon: 'gift', time: +new Date(latest.date + 'T09:00:00'),
     title: `Saturn ${latest.version}: ${latest.title}`, detail: dateTitle(latest), fresh: !shown, route: { type: 'whatsNew' } });
@@ -35,34 +37,36 @@ function Inbox({ close }) {
   // Открыли «Входящие» — всё, что видели, прочитано (новая версия гаснет, когда откроют «Что нового?»).
   useEffect(() => () => S.setSetting(INBOX_SEEN, String(Date.now())), []);
   const go = (i) => { close(); open(i.route); };
+  const respond = async (i, action) => {
+    try { await api(`/v1/w/invites/${encodeURIComponent(i.id)}/respond`, { action }); await S.reload(); toast(action === 'accept' ? 'Вы присоединились к пространству' : 'Приглашение отклонено'); }
+    catch (e) { toast(e.message, true); }
+  };
   return html`<div class="inbox">
     <div class="row inbox-head"><b class="grow">Входящие</b>
       ${items.some((i) => i.fresh) ? html`<button class="link-btn" onClick=${() => S.setSetting(INBOX_SEEN, String(Date.now()))}>Прочитать всё</button>` : null}</div>
-    ${items.length ? items.map((i, n) => html`<button key=${i.id} class=${'inbox-item' + (i.fresh ? ' fresh' : '')} style=${{ animationDelay: n * 30 + 'ms' }} onClick=${() => go(i)}>
-      <span class="inbox-ico"><${Icon} name=${i.icon} /></span>
-      <span class="grow"><span class="inbox-title">${i.title}</span><span class="inbox-detail">${i.detail} · ${relative(i.time)}</span></span>
-    </button>`) : html`<div class="empty-state" style="padding:36px 10px"><div class="muted">Пока тихо</div></div>`}
+    ${items.length ? items.map((i, n) => i.invitation ? html`<div key=${i.id} class="inbox-item fresh" style=${{ animationDelay: n * 30 + 'ms' }}>
+      <span class="inbox-ico"><${Icon} name=${i.icon} /></span><span class="grow"><span class="inbox-title">${i.title}</span><span class="inbox-detail">${i.detail} · ${relative(i.time)}</span>
+      <span class="row" style="margin-top:8px"><button class="btn small primary" onClick=${() => respond(i.invitation, 'accept')}>Принять</button><button class="btn small" onClick=${() => respond(i.invitation, 'decline')}>Отклонить</button></span></span></div>` : html`<button key=${i.id} class=${'inbox-item' + (i.fresh ? ' fresh' : '')} style=${{ animationDelay: n * 30 + 'ms' }} onClick=${() => go(i)}>
+      <span class="inbox-ico"><${Icon} name=${i.icon} /></span><span class="grow"><span class="inbox-title">${i.title}</span><span class="inbox-detail">${i.detail} · ${relative(i.time)}</span></span></button>`) : html`<div class="empty-state" style="padding:36px 10px"><div class="muted">Пока тихо</div></div>`}
   </div>`;
 }
 
 function Invitations({ close }) {
+  const db = S.useData();
+  const [spaceId, setSpaceId] = useState(db.spaces[0]?.id || '');
   const [email, setEmail] = useState('');
-  return html`
-    <div class="modal-head"><div class="row"><span class="um-ico-lg"><${Icon} name="user-plus" /></span>
-      <div class="grow"><div style="font-weight:600;font-size:15px">Приглашения</div>
-        <div class="muted" style="font-size:12.5px">Совместная работа над пространствами</div></div></div></div>
-    <div class="modal-body">
-      <div class="side-custom-h" style="margin-top:0">Вас пригласили</div>
-      <div class="invite-empty">Приглашений пока нет. Когда коллега позовёт вас в своё пространство, оно появится здесь.</div>
-      <div class="side-custom-h">Пригласить в Saturn</div>
-      <div class="row">
-        <label class="field grow"><${Icon} name="mail" style=${{ color: 'var(--muted)' }} />
-          <input type="email" placeholder="почта коллеги" value=${email} onInput=${(e) => setEmail(e.target.value)} autofocus /></label>
-        <button class="btn primary" disabled>Пригласить</button>
-      </div>
-      <div class="faint" style="font-size:11.5px;margin-top:8px">Скоро: общие пространства, права доступа и совместное редактирование страниц.</div>
-    </div>
-    <div class="modal-foot"><button class="btn" onClick=${close}>Закрыть</button></div>`;
+  const [busy, setBusy] = useState(false);
+  const invite = async () => {
+    setBusy(true);
+    try { await api('/v1/w/invites', { spaceId, email }); setEmail(''); toast('Приглашение отправлено'); }
+    catch (e) { toast(e.message, true); } finally { setBusy(false); }
+  };
+  return html`<div class="modal-head"><div class="row"><span class="um-ico-lg"><${Icon} name="user-plus" /></span><div class="grow"><div style="font-weight:600;font-size:15px">Приглашения</div><div class="muted" style="font-size:12.5px">Совместная работа над пространствами</div></div></div></div>
+    <div class="modal-body"><div class="side-custom-h" style="margin-top:0">Пригласить в пространство</div>
+      <select class="winput" value=${spaceId} onChange=${e => setSpaceId(e.target.value)}>${db.spaces.map(s => html`<option value=${s.id}>${s.icon} ${s.name}</option>`)}</select>
+      <div class="row" style="margin-top:12px"><input class="winput grow" type="email" placeholder="Почта пользователя" value=${email} onInput=${e => setEmail(e.target.value)} /><button class="btn primary" disabled=${!spaceId || !email.trim() || busy} onClick=${invite}>Пригласить</button></div>
+      <div class="muted" style="margin-top:8px">Приглашение появится во входящих пользователя Saturn.</div>
+    </div><div class="modal-foot"><button class="btn" onClick=${close}>Закрыть</button></div>`;
 }
 export const openInvitations = () => modal((c) => html`<${Invitations} close=${c} />`);
 

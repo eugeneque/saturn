@@ -14,6 +14,7 @@ let package = Package(
         .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.6.4"),
     ],
     targets: [
+        .testTarget(name: "SaturnTests", dependencies: ["Saturn"], path: "Tests/SaturnTests"),
         .executableTarget(
             name: "Saturn",
             dependencies: [.product(name: "Sparkle", package: "Sparkle")],

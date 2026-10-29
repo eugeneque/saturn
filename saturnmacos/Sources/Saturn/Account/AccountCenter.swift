@@ -23,6 +23,13 @@ final class AccountCenter: ObservableObject {
     @Published private(set) var license: License?
     /// Профиль на сервере (ник, имя) — приходит при входе и обновлении.
     @Published private(set) var user: AccountAPI.User?
+    struct Invitation: Decodable, Identifiable {
+        let id, spaceId, spaceName, senderName, senderEmail: String
+        let created: Double
+    }
+    private struct InvitationList: Decodable { let invitations: [Invitation] }
+    @Published private(set) var invitations: [Invitation] = []
+    private var invitationTimer: Timer?
     @Published private(set) var busy = false
     @Published var error: String?
     /// Код последней ошибки сервера: по нему экран входа предлагает оставить заявку.
@@ -60,6 +67,7 @@ final class AccountCenter: ObservableObject {
         error = nil
         errorCode = nil
         user = nil
+        invitations = []
         stopPolling()
         let stored = Keychain.get(licenseKey).flatMap { License(token: $0, server: AccountAPI.server) }
         license = stored
@@ -70,7 +78,11 @@ final class AccountCenter: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.refresh() }
         }
-        Task { await refresh() }
+        invitationTimer?.invalidate()
+        invitationTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.refreshInvitations() }
+        }
+        Task { await refresh(); await refreshInvitations() }
     }
 
     func sendCode(to email: String) async {
@@ -182,6 +194,23 @@ final class AccountCenter: ObservableObject {
         }
     }
 
+    func refreshInvitations() async {
+        guard let auth = syncAuth else { invitations = []; return }
+        do {
+            let result: InvitationList = try await AccountAPI.call("GET", "v1/w/invites", token: auth.token)
+            guard syncAuth?.user == auth.user, syncAuth?.token == auth.token else { return }
+            invitations = result.invitations
+        } catch { /* Оставляем последний список до восстановления связи. */ }
+    }
+
+    func respondToInvitation(_ id: String, accept: Bool) async throws {
+        guard let auth = syncAuth else { throw AccountAPI.Failure(message: "Войдите в аккаунт Saturn", status: 401) }
+        struct Response: Decodable { let ok: Bool }
+        let _: Response = try await AccountAPI.call("POST", "v1/w/invites/\(id)/respond", body: ["action": accept ? "accept" : "decline"], token: auth.token)
+        await refreshInvitations()
+        if accept { NotificationCenter.default.post(name: .saturnInvitationAccepted, object: nil) }
+    }
+
     func signOut() async {
         if let token = Keychain.get(sessionKey) {
             let _: AccountAPI.Empty? = try? await AccountAPI.call("POST", "v1/auth/logout", token: token)
@@ -198,6 +227,7 @@ final class AccountCenter: ObservableObject {
         Keychain.delete(licenseKey)
         license = nil
         user = nil
+        invitations = []
         phase = .signedOut
         applyPlan()
     }
