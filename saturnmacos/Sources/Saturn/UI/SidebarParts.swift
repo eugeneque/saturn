@@ -9,7 +9,7 @@ enum SidebarGroup: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .main: return "Главное"
+        case .main: return "Панель разделов"
         case .tools: return "Инструменты"
         case .spaces: return "Пространства"
         case .bottom: return "Внизу"
@@ -19,16 +19,17 @@ enum SidebarGroup: String, CaseIterable, Identifiable {
 
 /// Пункт сайдбара, который пользователь может спрятать. «Настройки» не прячутся: через них всё возвращают.
 enum SidebarItem: String, CaseIterable, Identifiable {
-    case dashboard, mail, calendar, news, apps, mcp, spaces, whatsNew, pro
+    case dashboard, mail, calendar, news, meetings, apps, mcp, spaces, whatsNew, pro
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .dashboard: return "Дашборд"
+        case .dashboard: return "Главная"
         case .mail: return "Почта"
         case .calendar: return "Календарь"
         case .news: return "Новости"
+        case .meetings: return "Встречи"
         case .apps: return "Приложения"
         case .mcp: return "Saturn MCP"
         case .spaces: return "Пространства"
@@ -39,10 +40,11 @@ enum SidebarItem: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .dashboard: return "square.grid.2x2"
+        case .dashboard: return "house"
         case .mail: return "envelope"
         case .calendar: return "calendar"
         case .news: return "newspaper"
+        case .meetings: return "waveform"
         case .apps: return "puzzlepiece.extension"
         case .mcp: return "point.3.connected.trianglepath.dotted"
         case .spaces: return "square.stack"
@@ -57,6 +59,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .mail: return .mail
         case .calendar: return .calendar
         case .news: return .news
+        case .meetings: return .meetings(nil)
         case .apps: return .apps
         case .mcp: return .mcp
         case .whatsNew: return .whatsNew
@@ -66,8 +69,8 @@ enum SidebarItem: String, CaseIterable, Identifiable {
 
     var group: SidebarGroup {
         switch self {
-        case .dashboard, .mail, .calendar: return .main
-        case .news, .apps, .mcp: return .tools
+        case .dashboard, .mail, .calendar, .news: return .main
+        case .meetings, .apps, .mcp: return .tools
         case .spaces: return .spaces
         case .whatsNew, .pro: return .bottom
         }

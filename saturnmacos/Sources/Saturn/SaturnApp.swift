@@ -129,7 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
                 .map { ($0.title, $0.attendees) }
         }
         meetings.ownerName = { [weak self] in self?.profiles?.current.name ?? "" }
-        meetings.openPage = { [weak self] in self?.showMain(.page($0)) }
+        meetings.openPage = { [weak self] in self?.showMain(.meetings($0)) }
         calendars.openPage = { [weak self] in self?.showMain(.page($0)) }
         // `--retranscribe <папка встречи>` — заново расшифровать записанную встречу (и пересчитать саммари),
         // `--summarize <папка встречи>` — пересчитать только саммари; обе обновляют страницу встречи.

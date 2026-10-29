@@ -1,7 +1,8 @@
 // Записи встреч в браузере — аналог Meetings/ в macOS. Две дорожки: микрофон («Я») и звук вкладки или окна
 // со встречей («Собеседники», через «Поделиться экраном» со звуком). Расшифровка — Whisper в OpenAI по ключу
 // подключённой модели; без него — живое распознавание речи браузера (Chrome) по микрофону.
-// Саммари и «Спросить о встрече» пишет подключённая модель. Страница появляется в пространстве «Встречи».
+// Саммари и «Спросить о встрече» пишет подключённая модель. Запись появляется в разделе «Встречи» (meetingsview.js);
+// её страница живёт в служебном пространстве «Встречи», которое сайдбар не показывает.
 import { useEffect, useState } from '../vendor/preact-htm.js';
 import { complete, hasModel } from './ai.js';
 import { api, upload, uid } from './api.js';
@@ -20,6 +21,8 @@ const para = (text) => ({ type: 'paragraph', data: { text } });
 const list = (items, checklist = false) => ({ type: 'list', data: { style: checklist ? 'checklist' : 'unordered', meta: {}, items: items.map((c) => ({ content: c, meta: checklist ? { checked: false } : {}, items: [] })) } });
 
 export const meetingOf = (pageId) => S.db.meetings.find((m) => m.pageId === pageId);
+/** Страницы записей не показываются в дереве пространств — у них свой раздел. */
+export const isMeetingPage = (pageId) => S.db.meetings.some((m) => m.pageId === pageId);
 
 // MARK: - Запись
 
@@ -141,7 +144,7 @@ async function process(tracks, started, ended, live) {
   const id = uid();
   await S.put('meeting', { id, pageId, ...meta, phrases, audio, summary: null });
   await S.flushPages();
-  open({ type: 'page', id: pageId });
+  open({ type: 'meetings', id: pageId });
   if (analyze) summarize(id).catch((e) => toast(`Саммари не получилось: ${e.message}`, true));
 }
 

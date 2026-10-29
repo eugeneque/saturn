@@ -312,7 +312,35 @@ final class MeetingRecorder: ObservableObject {
 
     /// Страница встречи — по имени её папки в тексте («Аудио: …/meetings/<id>»).
     private func page(for dir: URL, in lib: Library) -> String? {
-        lib.pages.first { lib.content(of: $0.id).contains(dir.lastPathComponent) }?.id
+        lib.page(containing: dir.lastPathComponent)
+    }
+
+    /// Записанная встреча для раздела «Встречи»: папка, страница, что известно и саммари.
+    struct Record: Identifiable {
+        let id: String
+        let page: String
+        let meta: MeetingMeta
+        let summary: MeetingSummary?
+    }
+
+    /// Все записи профиля со страницами, свежие сверху.
+    func records() -> [Record] {
+        guard let lib = library() else { return [] }
+        let root = lib.directory.appendingPathComponent("meetings", isDirectory: true)
+        let dirs = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+        return dirs.compactMap { dir -> Record? in
+            guard let meta = MeetingMeta.load(dir), let page = page(for: dir, in: lib) else { return nil }
+            let summary = (try? Data(contentsOf: dir.appendingPathComponent("summary.json"))).flatMap { try? JSONDecoder().decode(MeetingSummary.self, from: $0) }
+            return Record(id: dir.lastPathComponent, page: page, meta: meta, summary: summary)
+        }
+        .sorted { $0.meta.started > $1.meta.started }
+    }
+
+    /// Удаляет запись: страницу и папку с аудио и расшифровкой.
+    func delete(_ record: Record) {
+        guard let lib = library() else { return }
+        lib.deletePage(record.page)
+        try? FileManager.default.removeItem(at: lib.directory.appendingPathComponent("meetings/\(record.id)", isDirectory: true))
     }
 
     /// Расшифровать записанную встречу заново и пересчитать саммари.

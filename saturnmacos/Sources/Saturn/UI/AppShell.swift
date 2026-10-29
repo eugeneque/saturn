@@ -1,17 +1,23 @@
 import SwiftUI
 
-/// Главное окно: сайдбар слева, сверху — вкладки открытых страниц, ниже — содержимое активной вкладки.
+/// Главное окно: сайдбар слева (прячется ⌘\), сверху — вкладки и пользователь, ниже — содержимое активной вкладки.
 struct AppShell: View {
+    static let sidebarHiddenKey = "saturn.sidebar.collapsed"
     @EnvironmentObject var profiles: ProfileStore
     @EnvironmentObject var workspace: Workspace
     @AppStorage(Paint.planetKey) private var planet = Paint.sky
+    @AppStorage(sidebarHiddenKey, store: AppPaths.defaults) private var sidebarHidden = false
 
     var body: some View {
         HStack(spacing: 0) {
-            Sidebar()
-                .frame(width: 256)
-                .background(Theme.sidebar)
-            Rectangle().fill(Theme.line).frame(width: 1)
+            if !sidebarHidden {
+                Sidebar()
+                    .frame(width: 256)
+                    .background(Theme.sidebar)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+                Rectangle().fill(Theme.line).frame(width: 1)
+                    .transition(.opacity)
+            }
             VStack(spacing: 0) {
                 TabBar()
                 Rectangle().fill(Theme.line).frame(height: 1)
@@ -27,6 +33,10 @@ struct AppShell: View {
         .tint(Theme.accent(planet))
         .ignoresSafeArea()
         .frame(minWidth: 1040, minHeight: 640)
+        .background {
+            Button("") { withAnimation(.spring(response: 0.38, dampingFraction: 0.88)) { sidebarHidden.toggle() } }
+                .keyboardShortcut("\\", modifiers: .command).opacity(0).allowsHitTesting(false)
+        }
         .onAppear { workspace.load(profile: profiles.current.id) }
         .onChange(of: profiles.current.id) { workspace.load(profile: profiles.current.id) }
     }
@@ -46,6 +56,7 @@ struct AppShell: View {
         case .settings: DashboardView() // старые сохранённые вкладки; «Настройки» теперь окно поверх
         case .pro: ProView()
         case .whatsNew: WhatsNewView()
+        case .meetings(let page): MeetingsView(selected: page)
         }
     }
 }
@@ -72,7 +83,8 @@ struct RouteLabel {
     @MainActor
     init(_ route: Route, library: Library) {
         switch route {
-        case .dashboard: (symbol, emoji, title) = ("square.grid.2x2", "", "Дашборд")
+        case .dashboard: (symbol, emoji, title) = ("house", "", "Главная")
+        case .meetings: (symbol, emoji, title) = ("waveform", "", "Встречи")
         case .mail: (symbol, emoji, title) = ("envelope", "", "Почта")
         case .calendar: (symbol, emoji, title) = ("calendar", "", "Календарь")
         case .news: (symbol, emoji, title) = ("newspaper", "", "Новости")
@@ -95,21 +107,36 @@ struct RouteLabel {
 struct TabBar: View {
     @EnvironmentObject var workspace: Workspace
     @EnvironmentObject var library: Library
+    @AppStorage(AppShell.sidebarHiddenKey, store: AppPaths.defaults) private var sidebarHidden = false
 
     var body: some View {
         HStack(spacing: 0) {
+            if sidebarHidden {
+                // Сайдбар спрятан — светофор окна над вкладками, кнопка вернуть сайдбар рядом с ним.
+                Button { withAnimation(.spring(response: 0.38, dampingFraction: 0.88)) { sidebarHidden = false } } label: {
+                    Image(systemName: "sidebar.left")
+                }
+                .buttonStyle(IconButtonStyle())
+                .help("Показать сайдбар (⌘\\)")
+                .padding(.leading, 78)
+                .transition(.opacity.combined(with: .move(edge: .leading)))
+            }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     ForEach(workspace.tabs) { tab in
                         TabChip(tab: tab, label: RouteLabel(tab.route, library: library), active: tab.id == workspace.selectedTab)
+                            .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.94, anchor: .leading)), removal: .opacity))
                     }
                     Button { workspace.open(.dashboard) } label: { Image(systemName: "plus") }
                         .buttonStyle(IconButtonStyle())
                         .help("Новая вкладка")
                 }
                 .padding(.horizontal, 10)
+                .animation(.spring(response: 0.32, dampingFraction: 0.85), value: workspace.tabs)
+                .animation(.easeOut(duration: 0.15), value: workspace.selectedTab)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            UserButton().padding(.trailing, 10)
         }
         .frame(height: 44)
         .padding(.top, 4)

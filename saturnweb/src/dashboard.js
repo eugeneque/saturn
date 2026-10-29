@@ -39,7 +39,7 @@ export function WidgetCard({ w, editing, onDrag, dragging, onDropOn }) {
       { label: 'Стиль', items: [['color', 'Цветной'], ['monochrome', 'Монохромный']].map(([k, t]) => ({ label: ((isMono(w) ? 'monochrome' : 'color') === k ? '✓ ' : '') + t, action: () => S.updateWidget(w.id, { config: k }) })) },
       { label: 'Переместить раньше', action: () => shift(w, -1) },
       { label: 'Переместить позже', action: () => shift(w, 1) }, '-',
-      { label: 'Убрать с дашборда', danger: true, action: () => S.removeWidget(w.id) },
+      { label: 'Убрать с главной', danger: true, action: () => S.removeWidget(w.id) },
     ]);
   };
   return html`<div class=${'widget' + (isMono(w) ? ' mono-style' : '') + (dragging ? ' dragging' : '') + (cols === 4 ? ' span-4' : '')}
@@ -111,7 +111,7 @@ export function DashboardView() {
 
   return html`<div class="scroll"><div class=${'dash' + (editing ? ' editing' : '')}>
     <div class="section-head">
-      <div class="grow"><${Mono}>${new Date().toLocaleDateString('ru', { weekday: 'long', day: 'numeric', month: 'long' })}<//><${Serif} lead="Дашборд" size=${34} style=${{ marginTop: '8px' }} /></div>
+      <div class="grow"><${Mono}>${new Date().toLocaleDateString('ru', { weekday: 'long', day: 'numeric', month: 'long' })}<//><${Serif} lead="Главная" size=${34} style=${{ marginTop: '8px' }} /></div>
       ${editing ? html`<button class="btn" onClick=${(e) => menu(e.currentTarget, [{ label: 'Цветной', action: () => S.setAllWidgetsStyle('color') }, { label: 'Монохромный', action: () => S.setAllWidgetsStyle('monochrome') }])}><${Icon} name="palette" /> Стиль для всех</button>` : null}
       <button class="btn" onClick=${() => setEditing(!editing)}>${editing ? 'Готово' : html`<${Icon} name="sliders-horizontal" /> Настроить`}</button>
       <button class="btn primary" onClick=${openGallery}><${Icon} name="plus" /> Добавить виджет</button>

@@ -14,6 +14,10 @@ enum Route: Hashable, Codable {
     case settings
     case pro
     case whatsNew
+    /// Записи встреч; с id страницы — открыта эта запись.
+    case meetings(String?)
+
+    var isMeetings: Bool { if case .meetings = self { return true } else { return false } }
 
     /// Вкладками открываются только страницы из пространств; разделы приложения показываются без вкладки.
     var isTabbable: Bool {

@@ -273,6 +273,16 @@ final class Library: ObservableObject {
         touch(page)
     }
 
+    /// Страницы записей встреч — в их тексте путь к папке «meetings/<id>». В дереве их нет: у встреч свой раздел.
+    func meetingPageIDs() -> Set<String> {
+        Set(db.query("SELECT id FROM pages WHERE plain LIKE '%/meetings/%'") { $0.text(0) })
+    }
+
+    /// Страница, в тексте которой встречается `text`.
+    func page(containing text: String) -> String? {
+        db.query("SELECT id FROM pages WHERE plain LIKE ?", ["%" + text + "%"]) { $0.text(0) }.first
+    }
+
     func setIcon(_ page: String, _ icon: String) {
         db.run("UPDATE pages SET icon = ?, updated = ? WHERE id = ?", [icon, Date(), page])
         touch(page)

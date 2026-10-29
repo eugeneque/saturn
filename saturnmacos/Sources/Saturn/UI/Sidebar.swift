@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Сайдбар: профиль, поиск, разделы, дерево пространств, внизу — обновление, «Что нового?» и настройки.
+/// Сайдбар: поиск, панель главных разделов (активный разъезжается с подписью), инструменты, дерево пространств,
+/// внизу — обновление, «Что нового?» и настройки. Пользователь — в правом верхнем углу окна (UserMenu.swift).
 /// Любой раздел и группу можно спрятать (правый клик или «Настроить сайдбар») — выбор хранится в `SidebarPrefs`.
 struct Sidebar: View {
     @EnvironmentObject var profiles: ProfileStore
@@ -12,13 +13,15 @@ struct Sidebar: View {
     @AppStorage(SidebarPrefs.foldedKey, store: AppPaths.defaults) private var foldedRaw = ""
     @AppStorage(Changelog.seenKey, store: AppPaths.defaults) private var seenRelease = ""
     @AppStorage(Paint.planetKey) private var planet = Paint.sky
+    @AppStorage(AppShell.sidebarHiddenKey, store: AppPaths.defaults) private var sidebarHidden = false
 
     @State private var query = ""
     @State private var collapsed: Set<String> = []
     @State private var renaming: String?
     @State private var draft = ""
     @State private var pendingDelete: Deletion?
-    @State private var newProfile = false
+    @State private var hoveringTop = false
+    @Namespace private var dock
     /// Версия, плашку которой закрыли до следующего запуска.
     @State private var dismissedUpdate: String?
     @FocusState private var renameFocus: Bool
@@ -46,9 +49,9 @@ struct Sidebar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Color.clear.frame(height: 40)
-            profileSwitcher.padding(.horizontal, 10)
-            searchField.padding(.horizontal, 10).padding(.top, 8)
+            brand.padding(.leading, 78).padding(.trailing, 10).frame(height: 40)
+            searchField.padding(.horizontal, 10).padding(.top, 6)
+            if query.trimmingCharacters(in: .whitespaces).isEmpty { sectionDock.padding(.horizontal, 10).padding(.top, 10) }
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 1) {
@@ -71,33 +74,39 @@ struct Sidebar: View {
         } message: {
             Text("Всё содержимое будет удалено без возможности восстановления.")
         }
-        .sheet(isPresented: $newProfile) { NewProfileSheet() }
+        .onHover { h in withAnimation(.easeOut(duration: 0.2)) { hoveringTop = h } }
     }
 
-    // MARK: - Профиль и поиск
+    // MARK: - Шапка, поиск и панель разделов
 
-    @State private var profileMenu = false
-
-    private var profileSwitcher: some View {
-        Button { profileMenu.toggle() } label: {
-            HStack(spacing: 9) {
-                ProfileAvatar(profile: profiles.current, size: 26)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(profiles.current.name).font(Theme.text(13.5, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
-                    Text(profiles.current.plan == .pro ? "Saturn Pro" : "Бесплатный план")
-                        .font(Theme.text(11)).foregroundStyle(Theme.muted)
-                }
-                Spacer()
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.faint)
+    /// Справа от светофора — кнопка «скрыть сайдбар», видна по наведению на сайдбар.
+    private var brand: some View {
+        HStack {
+            Spacer()
+            Button { withAnimation(.spring(response: 0.38, dampingFraction: 0.88)) { sidebarHidden = true } } label: {
+                Image(systemName: "sidebar.left")
             }
-            .padding(.horizontal, 6).padding(.vertical, 5)
-            .contentShape(Rectangle())
+            .buttonStyle(IconButtonStyle())
+            .help("Скрыть сайдбар (⌘\\)")
+            .opacity(hoveringTop ? 1 : 0)
         }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
-        .popover(isPresented: $profileMenu, arrowEdge: .bottom) {
-            ProfileMenu(close: { profileMenu = false }, newProfile: { newProfile = true })
+    }
+
+    /// Главные разделы значками в ряд; активный разъезжается в «пилюлю» с подписью, подложка переезжает за ним.
+    private var sectionDock: some View {
+        let items = SidebarItem.group(.main).filter(prefs.shows)
+        return HStack(spacing: 2) {
+            ForEach(items) { item in
+                DockButton(item: item, selected: item.route == workspace.activeRoute, unread: item == .mail ? mail.unread : 0, namespace: dock) {
+                    withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) { if let r = item.route { workspace.open(r) } }
+                }
+                .contextMenu { hideMenu([item]) }
+            }
         }
+        .padding(3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Theme.ink.opacity(0.04)))
+        .animation(.spring(response: 0.42, dampingFraction: 0.8), value: workspace.activeRoute)
     }
 
     /// Поиск в духе панели команд: тихая плашка с подсказкой ⌘K, по ⌘K — фокус сюда.
@@ -131,12 +140,13 @@ struct Sidebar: View {
 
     private var sections: some View {
         VStack(alignment: .leading, spacing: 1) {
-            ForEach(SidebarItem.group(.main).filter(prefs.shows)) { row($0) }
             let tools = SidebarItem.group(.tools).filter(prefs.shows)
             if !tools.isEmpty {
                 GroupHeader(title: SidebarGroup.tools.title, folded: prefs.folded(.tools), fold: { fold(.tools) },
                             hide: { hide(tools) }, customize: customize)
-                if !prefs.folded(.tools) { ForEach(tools) { row($0) } }
+                if !prefs.folded(.tools) {
+                    ForEach(tools) { row($0) }.transition(.opacity.combined(with: .move(edge: .top)))
+                }
             }
         }
     }
@@ -145,7 +155,7 @@ struct Sidebar: View {
     private func row(_ item: SidebarItem) -> some View {
         if let route = item.route {
             SidebarRow(symbol: item.symbol, title: item.title, count: item == .mail && mail.unread > 0 ? mail.unread : nil,
-                       selected: workspace.activeRoute == route) { workspace.open(route) }
+                       selected: workspace.activeRoute == route || (item == .meetings && workspace.activeRoute?.isMeetings == true)) { workspace.open(route) }
                 .contextMenu { hideMenu([item]) }
         }
     }
@@ -167,7 +177,7 @@ struct Sidebar: View {
                     .help("Новое пространство")
             }
 
-            if !prefs.folded(.spaces) { ForEach(library.spaces) { space in
+            if !prefs.folded(.spaces) { ForEach(visibleSpaces) { space in
                 TreeRow(depth: 0, expandable: true, expanded: !collapsed.contains(space.id),
                         selected: workspace.activeRoute == .space(space.id),
                         toggle: { toggle(space.id) }, open: { workspace.open(.space(space.id)) }) {
@@ -188,9 +198,26 @@ struct Sidebar: View {
 
                 if !collapsed.contains(space.id) {
                     children(space: space.id, folder: nil, depth: 1)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                 }
-            } }
+            }.transition(.opacity) }
         }
+    }
+
+    /// Записи встреч в дереве не показываем — у них свой раздел; пространство только из записей прячем целиком.
+    private var meetingPages: Set<String> { library.meetingPageIDs() }
+
+    private var visibleSpaces: [Space] {
+        let hidden = meetingPages
+        return library.spaces.filter { sp in
+            let pages = library.pages.filter { $0.spaceId == sp.id }
+            return pages.isEmpty || !pages.allSatisfy { hidden.contains($0.id) } || !library.folders(in: sp.id, parent: nil).isEmpty
+        }
+    }
+
+    private func pages(in space: String, folder: String?) -> [PageInfo] {
+        let hidden = meetingPages
+        return library.pages(in: space, folder: folder).filter { !hidden.contains($0.id) }
     }
 
     private func children(space: String, folder: String?, depth: Int) -> AnyView {
@@ -214,9 +241,12 @@ struct Sidebar: View {
                     Button("Удалить", role: .destructive) { pendingDelete = .folder(f) }
                 }
                 .dropDestination(for: String.self) { items, _ in drop(items, space: space, folder: f.id) }
-                if open { children(space: space, folder: f.id, depth: depth + 1) }
+                if open {
+                    children(space: space, folder: f.id, depth: depth + 1)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
             }
-            ForEach(library.pages(in: space, folder: folder)) { p in
+            ForEach(pages(in: space, folder: folder)) { p in
                 TreeRow(depth: depth, expandable: false, expanded: false, selected: workspace.activeRoute == .page(p.id),
                         toggle: {}, open: { workspace.open(.page(p.id)) }) {
                     icon(p.icon, fallback: "doc.text")
@@ -230,7 +260,7 @@ struct Sidebar: View {
                     Button("Удалить", role: .destructive) { pendingDelete = .page(p) }
                 }
             }
-            if library.folders(in: space, parent: folder).isEmpty && library.pages(in: space, folder: folder).isEmpty {
+            if library.folders(in: space, parent: folder).isEmpty && pages(in: space, folder: folder).isEmpty {
                 Text("Нет страниц").font(Theme.text(12)).foregroundStyle(Theme.faint)
                     .padding(.leading, CGFloat(depth) * 16 + 24).frame(height: 24)
             }
@@ -361,17 +391,17 @@ struct Sidebar: View {
     private func customize() { workspace.customizeSidebar = true }
 
     private func hide(_ items: [SidebarItem]) {
-        withAnimation(.easeOut(duration: 0.18)) { hiddenRaw = prefs.hiding(items).hiddenRaw }
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { hiddenRaw = prefs.hiding(items).hiddenRaw }
     }
 
     private func fold(_ group: SidebarGroup) {
-        withAnimation(.easeOut(duration: 0.18)) { foldedRaw = prefs.toggling(group).foldedRaw }
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { foldedRaw = prefs.toggling(group).foldedRaw }
     }
 
     // MARK: - Действия
 
     private func toggle(_ id: String) {
-        withAnimation(.easeOut(duration: 0.15)) {
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
             if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
         }
     }
@@ -453,6 +483,7 @@ struct TreeRow<Label: View, Trailing: View>: View {
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(Theme.faint)
                     .rotationEffect(.degrees(expanded ? 90 : 0))
+                    .animation(.spring(response: 0.3, dampingFraction: 0.75), value: expanded)
                     .frame(width: 14, height: 20)
                     .contentShape(Rectangle())
             }
@@ -460,6 +491,7 @@ struct TreeRow<Label: View, Trailing: View>: View {
             .opacity(expandable ? 1 : 0)
             .disabled(!expandable)
             HStack(spacing: 7) { label }
+                .offset(x: hovering && !selected ? 1 : 0)
             Spacer(minLength: 2)
             trailing.opacity(hovering ? 1 : 0).foregroundStyle(Theme.muted)
         }
@@ -469,7 +501,60 @@ struct TreeRow<Label: View, Trailing: View>: View {
             .fill(selected ? Theme.selected : hovering ? Theme.hover : .clear))
         .contentShape(Rectangle())
         .onTapGesture(perform: open)
-        .onHover { hovering = $0 }
+        .onHover { h in withAnimation(.easeOut(duration: 0.14)) { hovering = h } }
+        .animation(.easeOut(duration: 0.18), value: selected)
+    }
+}
+
+/// Кнопка панели разделов: значок, у активной — подпись и общая подложка (matchedGeometryEffect), которая переезжает.
+private struct DockButton: View {
+    let item: SidebarItem
+    let selected: Bool
+    let unread: Int
+    let namespace: Namespace.ID
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: item.symbol)
+                    .font(.system(size: 13.5, weight: selected ? .semibold : .medium))
+                    .scaleEffect(selected ? 1.06 : 1)
+                    .overlay(alignment: .topTrailing) {
+                        if unread > 0 && !selected {
+                            Circle().fill(Color(hex: 0x1F8A8A)).frame(width: 6, height: 6)
+                                .overlay(Circle().strokeBorder(Theme.sidebar, lineWidth: 1.5))
+                                .offset(x: 4, y: -3)
+                                .transition(.scale)
+                        }
+                    }
+                if selected {
+                    Text(item.title).font(Theme.text(13, weight: .semibold)).lineLimit(1).fixedSize()
+                        .transition(.asymmetric(insertion: .opacity.combined(with: .move(edge: .leading)).animation(.easeOut(duration: 0.22).delay(0.06)),
+                                                removal: .opacity.animation(.easeOut(duration: 0.1))))
+                    if unread > 0 { Text("\(unread)").font(Theme.mono(10.5)).foregroundStyle(Theme.muted) }
+                }
+            }
+            .foregroundStyle(selected || hovering ? Theme.ink : Theme.muted)
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            .frame(maxWidth: selected ? .infinity : nil)
+            .background {
+                if selected {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.surface)
+                        .shadow(color: .black.opacity(0.08), radius: 1.5, y: 1)
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.line.opacity(0.8)))
+                        .matchedGeometryEffect(id: "pill", in: namespace)
+                } else if hovering {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.ink.opacity(0.05))
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle(scale: 0.94))
+        .help(item.title)
+        .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hovering = h } }
     }
 }
 
@@ -512,51 +597,5 @@ enum AvatarCache {
         let img = NSImage(contentsOf: url)
         images[url] = img
         return img
-    }
-}
-
-/// Меню профиля как в референсе: карточка с аватаром, профили, разделы аккаунта.
-private struct ProfileMenu: View {
-    @EnvironmentObject var profiles: ProfileStore
-    @EnvironmentObject var workspace: Workspace
-    let close: () -> Void
-    let newProfile: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(profiles.current.name).font(Theme.text(15, weight: .semibold))
-                    Text(profiles.current.email.isEmpty ? "Почта не указана" : profiles.current.email)
-                        .font(Theme.text(12.5)).foregroundStyle(Theme.muted)
-                }
-                Spacer()
-                ProfileAvatar(profile: profiles.current, size: 40)
-            }
-            .padding(12)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.surface))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.line))
-            .padding(.bottom, 6)
-
-            ForEach(profiles.profiles.filter { $0.id != profiles.current.id }) { p in
-                item("arrow.left.arrow.right", "Перейти: \(p.name)") { profiles.switchTo(p.id) }
-            }
-            item("person.badge.plus", "Новый профиль") { newProfile() }
-            item("person.crop.circle", "Профиль и аккаунт") { workspace.settingsSection = .profile; workspace.open(.settings) }
-            HStack {
-                item("bolt.fill", "Подписка") { workspace.open(.pro) }
-                Text(profiles.current.plan == .pro ? "PRO" : "FREE")
-                    .font(.system(size: 10.5, weight: .heavy)).padding(.horizontal, 7).frame(height: 20)
-                    .background(Capsule().fill(profiles.current.plan == .pro ? Color.green.opacity(0.25) : Theme.hover))
-                    .padding(.trailing, 8)
-            }
-            item("gearshape", "Настройки") { workspace.settingsSection = .general; workspace.open(.settings) }
-        }
-        .padding(10)
-        .frame(width: 280)
-    }
-
-    private func item(_ symbol: String, _ title: String, action: @escaping () -> Void) -> some View {
-        SidebarRow(symbol: symbol, title: title, selected: false) { close(); action() }
     }
 }

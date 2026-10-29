@@ -187,7 +187,8 @@ export function PageView({ id }) {
   return html`<div class="page-wrap">
     <div class="page-bar">
       <div class="row grow" style="gap:2px;font-size:12.5px">
-        ${s ? html`<button class="crumb" onClick=${() => open({ type: 'space', id: s.id })}>${s.icon ? s.icon + ' ' : ''}${s.name}</button>` : null}
+        ${meetingOf(id) ? html`<button class="crumb" onClick=${() => open({ type: 'meetings' })}>Встречи</button>`
+          : s ? html`<button class="crumb" onClick=${() => open({ type: 'space', id: s.id })}>${s.icon ? s.icon + ' ' : ''}${s.name}</button>` : null}
         ${S.folderPath(p.folderId).map((f) => html`<span class="faint">/</span><button class="crumb" onClick=${() => open({ type: 'folder', id: f.id })}>${f.name}</button>`)}
         <span class="faint">/</span><span class="ellipsis" style="padding:0 6px">${S.title(p)}</span>
       </div>

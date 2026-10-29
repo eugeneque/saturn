@@ -1,4 +1,4 @@
-// Главное окно: сайдбар слева, сверху — вкладки, ниже — содержимое. Аналог UI/AppShell.swift.
+// Главное окно: сайдбар слева (прячется ⌘\), сверху — вкладки и пользователь, ниже — содержимое. Аналог UI/AppShell.swift.
 import { useEffect, useState } from '../vendor/preact-htm.js';
 import { AppsView } from './apps.js';
 import { CalendarView } from './calendar/view.js';
@@ -6,12 +6,14 @@ import { calendars } from './calendar/center.js';
 import { CollectionView } from './collection.js';
 import { DashboardView } from './dashboard.js';
 import { mail, MailView } from './mail.js';
+import { MeetingsView } from './meetingsview.js';
 import { MCPView } from './mcp.js';
 import { NewsView } from './news.js';
 import { PageView } from './page.js';
 import { ProView } from './pro.js';
 import { openSettings } from './settings.js';
 import { Sidebar } from './sidebar.js';
+import { UserButton } from './usermenu.js';
 import { WhatsNewView } from './whatsnew.js';
 import * as S from './store.js';
 import { html, Icon, menu } from './ui.js';
@@ -23,16 +25,18 @@ function label(route) {
     case 'folder': return { icon: 'folder', title: S.folder(route.id)?.name || 'Папка' };
     case 'page': { const p = S.page(route.id); return { icon: 'file-text', emoji: p?.icon, title: p ? S.title(p) : 'Страница' }; }
   }
-  return { icon: 'layout-grid', title: 'Дашборд' };
+  return { icon: 'house', title: 'Главная' };
 }
 
-function TabBar({ onMenu }) {
+function TabBar({ onMenu, sideHidden, onShowSide }) {
   S.useData();
   const w = W.useWorkspace();
   const [drop, setDrop] = useState(null);
   const sel = W.selectedTab();
   return html`<div class="tabbar">
     <button class="icon-btn menu-toggle" onClick=${onMenu} title="Меню"><${Icon} name="menu" /></button>
+    <button class=${'icon-btn side-show' + (sideHidden ? ' on' : '')} onClick=${onShowSide} title="Показать сайдбар (⌘\\)" tabIndex=${sideHidden ? 0 : -1}><${Icon} name="panel-left" /></button>
+    <div class="tabs">
     ${w.tabs.map((t) => { const l = label(t.route); return html`
       <div key=${t.id} class=${'tab' + (t.id === sel ? ' on' : '') + (drop === t.id ? ' drop' : '')} onClick=${() => W.select(t.id)}
         onAuxClick=${(e) => e.button === 1 && W.close(t.id)}
@@ -45,6 +49,8 @@ function TabBar({ onMenu }) {
         <button class="x" onClick=${(e) => { e.stopPropagation(); W.close(t.id); }} title="Закрыть"><${Icon} name="x" /></button>
       </div>`; })}
     <button class="icon-btn" title="Новая вкладка" onClick=${() => W.open({ type: 'dashboard' })}><${Icon} name="plus" /></button>
+    </div>
+    <${UserButton} />
   </div>`;
 }
 
@@ -61,6 +67,7 @@ function Content() {
     case 'mail': return html`<${MailView} />`;
     case 'calendar': return html`<${CalendarView} />`;
     case 'news': return html`<${NewsView} />`;
+    case 'meetings': return html`<${MeetingsView} id=${r.id} />`;
     case 'apps': return html`<${AppsView} />`;
     case 'mcp': return html`<${MCPView} />`;
     case 'pro': return html`<${ProView} />`;
@@ -72,6 +79,8 @@ function Content() {
 export function Shell({ onTheme }) {
   const w = W.useWorkspace();
   const [side, setSide] = useState(false);
+  const [hidden, setHidden] = useState(() => localStorage.getItem('saturn.sidebar') === 'hidden');
+  const hide = (v) => { setHidden(v); localStorage.setItem('saturn.sidebar', v ? 'hidden' : ''); };
 
   useEffect(() => {
     mail.start();
@@ -88,16 +97,17 @@ export function Shell({ onTheme }) {
       if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); W.selectNext(e.shiftKey ? -1 : 1); }
       else if (e.altKey && e.code === 'KeyW') { e.preventDefault(); W.closeActive(); }
       else if (e.altKey && e.code === 'KeyT') { e.preventDefault(); W.open({ type: 'dashboard' }); }
-      else if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); setSide(true); document.querySelector('.sidebar .field input')?.focus(); }
+      else if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); setSide(true); hide(false); setTimeout(() => document.querySelector('.sidebar .field input')?.focus(), 50); }
+      else if (mod && e.key === '\\') { e.preventDefault(); setHidden((v) => { localStorage.setItem('saturn.sidebar', v ? '' : 'hidden'); return !v; }); }
     };
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);
   }, []);
 
   return html`<div class="shell">
-    <${Sidebar} open=${side} onNavigate=${() => setSide(false)} />
+    <${Sidebar} open=${side} collapsed=${hidden} onCollapse=${() => hide(true)} onNavigate=${() => setSide(false)} />
     <div class="main" onClick=${() => side && setSide(false)}>
-      <${TabBar} onMenu=${(e) => { e.stopPropagation(); setSide(!side); }} />
+      <${TabBar} onMenu=${(e) => { e.stopPropagation(); setSide(!side); }} sideHidden=${hidden} onShowSide=${() => hide(false)} />
       <div class="content"><${Content} /></div>
     </div>
   </div>`;

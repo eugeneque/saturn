@@ -1,27 +1,29 @@
-// Сайдбар: профиль, поиск, разделы, дерево пространств, внизу — «Что нового?» и настройки — как UI/Sidebar.swift.
+// Сайдбар: поиск, панель главных разделов (активный разъезжается с подписью), инструменты, дерево пространств,
+// внизу — «Что нового?» и настройки — как UI/Sidebar.swift. Пользователь — в правом верхнем углу (usermenu.js).
 // Любой раздел и группу можно спрятать (правый клик или «Настроить сайдбар»); выбор хранится в настройках
 // аккаунта, поэтому одинаков на любом компьютере. Плашки обновления нет: веб всегда последней версии.
 import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
-import { isPro, signOut, useAccount } from './account.js';
+import { isPro } from './account.js';
 import { latest, SEEN_KEY } from './changelog.js';
 import { mail, useMail } from './mail.js';
-import { MeetingControl } from './meetings.js';
+import { isMeetingPage, MeetingControl } from './meetings.js';
 import { DATABASE } from './seed.js';
 import * as S from './store.js';
-import { Avatar, confirmBox, highlighted, html, Icon, menu, Mono, Moment, popover, Toggle } from './ui.js';
+import { confirmBox, highlighted, html, Icon, menu, Mono, Moment, popover, Toggle } from './ui.js';
 import { activeRoute, open, prune, useWorkspace } from './workspace.js';
 
 const isOn = (r, type, id) => r.type === type && (id == null || r.id === id);
 
 // MARK: - Что можно спрятать (как SidebarItem / SidebarGroup в SidebarParts.swift)
 
-const GROUPS = { main: 'Главное', tools: 'Инструменты', spaces: 'Пространства', bottom: 'Внизу' };
+const GROUPS = { main: 'Панель разделов', tools: 'Инструменты', spaces: 'Пространства', bottom: 'Внизу' };
 /** «Настройки» не прячутся: через них всё возвращают. */
 const ITEMS = [
-  { id: 'dashboard', group: 'main', icon: 'layout-grid', title: 'Дашборд' },
+  { id: 'dashboard', group: 'main', icon: 'house', title: 'Главная' },
   { id: 'mail', group: 'main', icon: 'mail', title: 'Почта' },
   { id: 'calendar', group: 'main', icon: 'calendar', title: 'Календарь' },
-  { id: 'news', group: 'tools', icon: 'newspaper', title: 'Новости' },
+  { id: 'news', group: 'main', icon: 'newspaper', title: 'Новости' },
+  { id: 'meetings', group: 'tools', icon: 'audio-lines', title: 'Встречи' },
   { id: 'apps', group: 'tools', icon: 'puzzle', title: 'Приложения' },
   { id: 'mcp', group: 'tools', icon: 'waypoints', title: 'Saturn MCP' },
   { id: 'spaces', group: 'spaces', icon: 'layers', title: 'Пространства' },
@@ -79,9 +81,24 @@ const GroupHead = ({ group, ids, children }) => {
   </div>`;
 };
 
-export function Sidebar({ open: mobileOpen, onNavigate }) {
+/** Сворачиваемое содержимое: высота анимируется через grid-template-rows, свёрнутое не ловит фокус. */
+const Fold = ({ open: isOpen, children }) => html`<div class=${'fold' + (isOpen ? ' open' : '')} inert=${!isOpen}><div>${children}</div></div>`;
+
+/** Панель главных разделов: значки в ряд, активный разъезжается в «пилюлю» с подписью. */
+function Dock({ items, route, go }) {
+  if (!items.length) return null;
+  return html`<nav class="dock">
+    ${items.map((i) => { const on = isOn(route, i.id); const unread = i.id === 'mail' ? mail.unread() : 0; return html`
+      <button key=${i.id} class=${'dock-btn' + (on ? ' on' : '')} title=${i.title} aria-current=${on ? 'page' : null} onClick=${() => go({ type: i.id })}
+        onContextMenu=${(e) => { e.preventDefault(); menu(e, [{ label: `Скрыть «${i.title}»`, action: () => setVisible([i.id], false) }, { label: 'Настроить сайдбар…', action: customizeSidebar }]); }}>
+        <span class="dock-ico"><${Icon} name=${i.icon} />${unread > 0 && !on ? html`<span class="dock-dot"></span>` : null}</span>
+        <span class="dock-label">${i.title}${unread > 0 && on ? html`<span class="dock-count">${unread}</span>` : null}</span>
+      </button>`; })}
+  </nav>`;
+}
+
+export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, onNavigate }) {
   const db = S.useData();
-  const a = useAccount();
   useWorkspace();
   const route = activeRoute();
   const [query, setQuery] = useState('');
@@ -160,7 +177,7 @@ export function Sidebar({ open: mobileOpen, onNavigate }) {
   const emoji = (e, fallback) => (e ? html`<span style="font-size:13px">${e}</span>` : html`<${Icon} name=${fallback} />`);
 
   function children(space, parent, depth) {
-    const folders = S.foldersIn(space, parent), pages = S.pagesIn(space, parent);
+    const folders = S.foldersIn(space, parent), pages = S.pagesIn(space, parent).filter((p) => !isMeetingPage(p.id));
     return html`
       ${folders.map((f) => { const exp = !collapsed.has(f.id); return html`
         <${Row} key=${f.id} depth=${depth} expandable expanded=${exp} selected=${isOn(route, 'folder', f.id)} dropKey=${f.id}
@@ -175,7 +192,7 @@ export function Sidebar({ open: mobileOpen, onNavigate }) {
             { label: 'Переименовать', action: () => setRenaming(f.id) },
             { label: 'Удалить', danger: true, action: () => remove('folder', f) }])}
           extra=${dropProps(f.id, space, f.id)} />
-        ${exp ? children(space, f.id, depth + 1) : null}`; })}
+        <${Fold} open=${exp}>${children(space, f.id, depth + 1)}<//>`; })}
       ${pages.map((p) => html`
         <${Row} key=${p.id} depth=${depth} selected=${isOn(route, 'page', p.id)} onOpen=${(e) => go({ type: 'page', id: p.id })}
           icon=${emoji(p.icon, 'file-text')} name=${html`<span class=${'name' + (p.title ? '' : ' empty')}>${S.title(p)}</span>`}
@@ -184,7 +201,12 @@ export function Sidebar({ open: mobileOpen, onNavigate }) {
       ${!folders.length && !pages.length ? html`<div class="tree-empty" style=${{ paddingLeft: depth * 16 + 24 + 'px' }}>Нет страниц</div>` : null}`;
   }
 
-  const MAIN = ITEMS.filter((i) => i.group === 'main');
+  const MAIN = ITEMS.filter((i) => i.group === 'main' && shows(i.id));
+  // Служебное пространство, где лежат только записи встреч, в дереве не нужно: у встреч свой раздел.
+  const spaces = db.spaces.filter((sp) => {
+    const pages = db.pages.filter((p) => p.spaceId === sp.id);
+    return !pages.length || !pages.every((p) => isMeetingPage(p.id)) || db.folders.some((f) => f.spaceId === sp.id);
+  });
   const tools = ITEMS.filter((i) => i.group === 'tools' && shows(i.id));
   const sectionFor = (i) => html`
     <button key=${i.id} class=${'side-row' + (isOn(route, i.id) ? ' on' : '')} onClick=${() => go({ type: i.id })}
@@ -201,44 +223,34 @@ export function Sidebar({ open: mobileOpen, onNavigate }) {
     return () => removeEventListener('saturn:customize-sidebar', show);
   }, []);
 
-  const user = a.me?.user || {};
   const pro = isPro();
-  const profileMenu = (e) => menu(e.currentTarget, [
-    { header: user.email },
-    { label: 'Профиль и аккаунт', icon: 'circle-user', action: () => go({ type: 'settings', id: 'profile' }) },
-    { label: `Подписка · ${pro ? 'PRO' : 'FREE'}`, icon: 'zap', action: () => go({ type: 'pro' }) },
-    { label: 'Настройки', icon: 'settings', action: () => go({ type: 'settings', id: 'general' }) },
-    '-',
-    { label: 'Выйти', icon: 'log-out', action: () => signOut() },
-  ], { width: 260 });
 
-  return html`<aside class=${'sidebar' + (mobileOpen ? ' open' : '')}>
+  return html`<aside class=${'sidebar' + (mobileOpen ? ' open' : '') + (hiddenSide ? ' collapsed' : '')} inert=${hiddenSide && !mobileOpen}>
+    <div class="side-inner">
     <div class="side-top">
-      <button class="profile-btn" onClick=${profileMenu}>
-        <${Avatar} name=${user.name} color=${db.settings['profile.color']} photo=${db.settings['profile.avatar']} size=${26} pro=${pro} />
-        <div class="grow"><div class="ellipsis" style="font-weight:600">${user.name || user.email}</div>
-          <div class="muted" style="font-size:11px">${pro ? 'Saturn Pro' : 'Бесплатный план'}</div></div>
-        <${Icon} name="chevrons-up-down" style=${{ color: 'var(--faint)', fontSize: '11px' }} />
-      </button>
+      <div class="side-brand">
+        <span class="side-logo"></span><span class="grow">Saturn</span>
+        <button class="icon-btn side-collapse" title="Скрыть сайдбар (⌘\\)" onClick=${onCollapse}><${Icon} name="panel-left" /></button>
+      </div>
       <label class="field side-search"><${Icon} name="search" style=${{ color: 'var(--muted)', fontSize: '13px' }} />
         <input value=${query} onInput=${(e) => setQuery(e.target.value)} placeholder="Поиск" onKeyDown=${(e) => { if (e.key === 'Escape') { setQuery(''); e.target.blur(); } }} />
         ${query ? html`<button class="icon-btn" style="width:18px;height:18px" onClick=${() => setQuery('')}><${Icon} name="x" /></button>` : html`<kbd>⌘K</kbd>`}
       </label>
+      ${!hits ? html`<${Dock} items=${MAIN} route=${route} go=${go} />` : null}
     </div>
     <div class="side-scroll">
-      ${hits ? html`<div>
+      ${hits ? html`<div class="side-hits">
         <${Mono} style=${{ padding: '0 9px 6px' }}>${hits.length ? `Найдено: ${hits.length}` : 'Ничего не нашлось'}<//>
         ${hits.map((h) => html`<button class=${'hit' + (isOn(route, 'page', h.page.id) ? ' on' : '')} onClick=${() => go({ type: 'page', id: h.page.id })}>
           <div class="row" style="gap:6px">${h.page.icon ? html`<span>${h.page.icon}</span>` : null}<span class="ellipsis" style="font-weight:500;font-size:13px">${S.title(h.page)}</span></div>
           ${h.snippet ? html`<div class="muted" style="font-size:11.5px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${highlighted(h.snippet)}</div>` : null}
         </button>`)}
       </div>` : html`
-        ${MAIN.filter((i) => shows(i.id)).map(sectionFor)}
         ${tools.length ? html`<${GroupHead} group="tools" ids=${tools.map((i) => i.id)} />
-          ${folded().has('tools') ? null : tools.map(sectionFor)}` : null}
+          <${Fold} open=${!folded().has('tools')}>${tools.map(sectionFor)}<//>` : null}
         ${shows('spaces') ? html`<${GroupHead} group="spaces" ids=${['spaces']}>
           <button class="icon-btn" style="width:20px;height:20px" title="Новое пространство" onClick=${() => setRenaming(S.createSpace('Новое пространство'))}><${Icon} name="plus" /></button><//>` : null}
-        ${!shows('spaces') || folded().has('spaces') ? null : db.spaces.map((s) => { const exp = !collapsed.has(s.id); return html`
+        ${shows('spaces') ? html`<${Fold} open=${!folded().has('spaces')}>${spaces.map((s) => { const exp = !collapsed.has(s.id); return html`
           <${Row} key=${s.id} depth=${0} expandable expanded=${exp} selected=${isOn(route, 'space', s.id)} dropKey=${s.id}
             onToggle=${() => toggle(s.id)} onOpen=${() => go({ type: 'space', id: s.id })} icon=${emoji(s.icon, 'layers')}
             name=${renaming === s.id ? html`<${Rename} value=${s.name} commit=${(v) => S.updateSpace(s.id, { name: v })} />` : html`<span class="name">${s.name}</span>`}
@@ -250,7 +262,7 @@ export function Sidebar({ open: mobileOpen, onNavigate }) {
               { label: 'Переименовать', action: () => setRenaming(s.id) },
               { label: 'Удалить', danger: true, action: () => remove('space', s) }])}
             extra=${dropProps(s.id, s.id, null)} />
-          ${exp ? children(s.id, null, 1) : null}`; })}
+          <${Fold} open=${exp}>${children(s.id, null, 1)}<//>`; })}<//>` : null}
       `}
     </div>
     <div class="side-bottom">
@@ -268,6 +280,7 @@ export function Sidebar({ open: mobileOpen, onNavigate }) {
         <button class="side-row" onClick=${() => go({ type: 'settings', id: 'general' })}><span class="ico"><${Icon} name="settings" /></span>Настройки</button>
         <button class="icon-btn" ref=${customBtn} style="width:30px;height:30px" title="Настроить сайдбар" onClick=${customizeSidebar}><${Icon} name="sliders-horizontal" /></button>
       </div>
+    </div>
     </div>
   </aside>`;
 }

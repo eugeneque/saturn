@@ -17,6 +17,8 @@ enum Theme {
     static let selected = Color.dynamic(light: 0xE4E2DC, dark: 0x22232A)
     /// Фон «моментов» — глубокий космос в обеих темах.
     static let space = Color(hex: 0x0B0C10)
+    /// Запись, удаление, непрочитанное.
+    static let danger = Color(hex: 0xD9453B)
 
     /// Акцент приложения — основной цвет Saturn; «по агенту» — фирменная бирюза.
     static func accent(_ paint: Paint) -> Color {
@@ -192,6 +194,17 @@ struct QuietButtonStyle: ButtonStyle {
 }
 
 /// Кнопка-иконка без рамки.
+/// Кнопка, которая чуть проседает при нажатии, — для строк сайдбара, панели разделов и меню.
+struct PressableStyle: ButtonStyle {
+    var scale: CGFloat = 0.97
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? scale : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
 struct IconButtonStyle: ButtonStyle {
     var size: CGFloat = 26
 
