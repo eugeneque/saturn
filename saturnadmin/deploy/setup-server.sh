@@ -34,8 +34,8 @@ if [ ! -f /opt/saturn/.env ]; then
 DOMAIN=$DOMAIN
 PUBLIC_URL=https://$DOMAIN
 ADMIN_EMAILS=$ADMIN_EMAILS
-# SMTP_URL=smtps://login:password@smtp.yandex.ru:465
-# MAIL_FROM=Saturn <no-reply@$DOMAIN>
+# SMTP_URL=smtps://name%40yandex.ru:app-password@smtp.yandex.ru:465
+# MAIL_FROM=Saturn <name@yandex.ru>
 LICENSE_DAYS=14
 BETA_DEFAULT_DAYS=90
 ENV
