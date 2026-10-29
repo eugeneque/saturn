@@ -1,14 +1,83 @@
-// Сайдбар: профиль, поиск, разделы и дерево пространств — как UI/Sidebar.swift.
+// Сайдбар: профиль, поиск, разделы, дерево пространств, внизу — «Что нового?» и настройки — как UI/Sidebar.swift.
+// Любой раздел и группу можно спрятать (правый клик или «Настроить сайдбар»); выбор хранится в настройках
+// аккаунта, поэтому одинаков на любом компьютере. Плашки обновления нет: веб всегда последней версии.
 import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
 import { isPro, signOut, useAccount } from './account.js';
+import { latest, SEEN_KEY } from './changelog.js';
 import { mail, useMail } from './mail.js';
 import { MeetingControl } from './meetings.js';
 import { DATABASE } from './seed.js';
 import * as S from './store.js';
-import { Avatar, confirmBox, highlighted, html, Icon, menu, Mono, Moment, SearchField } from './ui.js';
+import { Avatar, confirmBox, highlighted, html, Icon, menu, Mono, Moment, popover, Toggle } from './ui.js';
 import { activeRoute, open, prune, useWorkspace } from './workspace.js';
 
 const isOn = (r, type, id) => r.type === type && (id == null || r.id === id);
+
+// MARK: - Что можно спрятать (как SidebarItem / SidebarGroup в SidebarParts.swift)
+
+const GROUPS = { main: 'Главное', tools: 'Инструменты', spaces: 'Пространства', bottom: 'Внизу' };
+/** «Настройки» не прячутся: через них всё возвращают. */
+const ITEMS = [
+  { id: 'dashboard', group: 'main', icon: 'layout-grid', title: 'Дашборд' },
+  { id: 'mail', group: 'main', icon: 'mail', title: 'Почта' },
+  { id: 'calendar', group: 'main', icon: 'calendar', title: 'Календарь' },
+  { id: 'news', group: 'tools', icon: 'newspaper', title: 'Новости' },
+  { id: 'apps', group: 'tools', icon: 'puzzle', title: 'Приложения' },
+  { id: 'mcp', group: 'tools', icon: 'waypoints', title: 'Saturn MCP' },
+  { id: 'spaces', group: 'spaces', icon: 'layers', title: 'Пространства' },
+  { id: 'whatsNew', group: 'bottom', icon: 'gift', title: 'Что нового?' },
+  { id: 'pro', group: 'bottom', icon: 'sparkles', title: 'Карточка Saturn Pro' },
+];
+const list = (key) => new Set((S.setting(key) || '').split(',').filter(Boolean));
+const hidden = () => list('sidebar.hidden');
+const folded = () => list('sidebar.folded');
+const save = (key, set) => S.setSetting(key, [...set].sort().join(','));
+const shows = (id) => !hidden().has(id);
+function setVisible(ids, visible) {
+  const h = hidden();
+  ids.forEach((id) => (visible ? h.delete(id) : h.add(id)));
+  save('sidebar.hidden', h);
+}
+function fold(group) {
+  const f = folded();
+  f.has(group) ? f.delete(group) : f.add(group);
+  save('sidebar.folded', f);
+}
+
+/** Открыть «Настроить сайдбар» откуда угодно (ссылка в «Что нового?»). */
+export const customizeSidebar = () => dispatchEvent(new Event('saturn:customize-sidebar'));
+
+function Customizer() {
+  S.useData();
+  const h = hidden();
+  return html`<div class="side-custom">
+    <div style="font-weight:600;font-size:14px">Настроить сайдбар</div>
+    <div class="muted" style="font-size:12px;margin:3px 0 4px">Спрячьте то, чем не пользуетесь. Выбор сохранится в аккаунте.</div>
+    ${Object.entries(GROUPS).map(([g, title]) => html`
+      <div class="side-custom-h">${title}</div>
+      ${ITEMS.filter((i) => i.group === g).map((i) => html`<label class="side-custom-row">
+        <span class="ico"><${Icon} name=${i.icon} /></span><span class="grow">${i.title}</span>
+        <${Toggle} on=${!h.has(i.id)} onChange=${(v) => setVisible([i.id], v)} />
+      </label>`)}`)}
+    <div class="row" style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px">
+      <span class="grow faint" style="font-size:11.5px">Настройки всегда на месте</span>
+      <button class="btn small" disabled=${!h.size} onClick=${() => save('sidebar.hidden', new Set())}>Показать всё</button>
+    </div>
+  </div>`;
+}
+
+/** Заголовок группы, как в Notion: тихий текст, по наведению — шеврон и действия; клик сворачивает. */
+const GroupHead = ({ group, ids, children }) => {
+  const isFolded = folded().has(group);
+  return html`<div class=${'side-group' + (isFolded ? ' folded' : '')} onClick=${() => fold(group)}
+    onContextMenu=${(e) => { e.preventDefault(); menu(e, [
+      { label: isFolded ? 'Развернуть' : 'Свернуть', action: () => fold(group) },
+      { label: 'Скрыть группу', action: () => setVisible(ids, false) },
+      { label: 'Настроить сайдбар…', action: customizeSidebar }]); }}>
+    <span>${GROUPS[group]}</span><${Icon} name="chevron-down" class="chev" />
+    <span class="grow"></span><span class="trail" onClick=${(e) => e.stopPropagation()}>${children}</span>
+  </div>`;
+};
 
 export function Sidebar({ open: mobileOpen, onNavigate }) {
   const db = S.useData();
@@ -81,7 +150,7 @@ export function Sidebar({ open: mobileOpen, onNavigate }) {
 
   const Row = ({ depth, expandable, expanded, selected, onToggle, onOpen, icon, name, empty, trailing, onContext, extra = {}, dropKey }) => html`
     <div class=${'tree-row' + (selected ? ' on' : '') + (dropKey && dropTarget === dropKey ? ' drop' : '')} onClick=${onOpen} onContextMenu=${(e) => { e.preventDefault(); onContext?.(e); }} ...${extra}>
-      ${Array.from({ length: depth }, () => html`<span class="guide"></span>`)}
+      <span style=${{ width: depth * 16 + 'px', flex: 'none' }}></span>
       <button class=${'chev' + (expanded ? ' open' : '')} style=${{ visibility: expandable ? 'visible' : 'hidden' }} onClick=${(e) => { e.stopPropagation(); onToggle?.(); }}><${Icon} name="chevron-right" /></button>
       <span class="ico">${icon}</span>
       ${name}
@@ -112,14 +181,25 @@ export function Sidebar({ open: mobileOpen, onNavigate }) {
           icon=${emoji(p.icon, 'file-text')} name=${html`<span class=${'name' + (p.title ? '' : ' empty')}>${S.title(p)}</span>`}
           onContext=${(e) => menu(e, [{ label: 'Открыть', action: () => go({ type: 'page', id: p.id }) }, { label: 'Удалить', danger: true, action: () => remove('page', p) }])}
           extra=${dragProps(p)} />`)}
-      ${!folders.length && !pages.length ? html`<div class="tree-empty" style=${{ paddingLeft: depth * 14 + 36 + 'px' }}>Пусто</div>` : null}`;
+      ${!folders.length && !pages.length ? html`<div class="tree-empty" style=${{ paddingLeft: depth * 16 + 24 + 'px' }}>Нет страниц</div>` : null}`;
   }
 
-  const sectionRow = (type, icon, label, count) => html`
-    <button class=${'side-row' + (isOn(route, type) ? ' on' : '')} onClick=${() => go({ type })}>
-      <span class="ico"><${Icon} name=${icon} /></span><span class="grow ellipsis">${label}</span>
-      ${count ? html`<span class="count">${count}</span>` : null}
+  const MAIN = ITEMS.filter((i) => i.group === 'main');
+  const tools = ITEMS.filter((i) => i.group === 'tools' && shows(i.id));
+  const sectionFor = (i) => html`
+    <button key=${i.id} class=${'side-row' + (isOn(route, i.id) ? ' on' : '')} onClick=${() => go({ type: i.id })}
+      onContextMenu=${(e) => { e.preventDefault(); menu(e, [{ label: `Скрыть «${i.title}»`, action: () => setVisible([i.id], false) }, { label: 'Настроить сайдбар…', action: customizeSidebar }]); }}>
+      <span class="ico"><${Icon} name=${i.icon} /></span><span class="grow ellipsis">${i.title}</span>
+      ${i.id === 'mail' && mail.unread() ? html`<span class="count">${mail.unread()}</span>` : null}
     </button>`;
+
+  // «Настроить сайдбар» — всплывающее окно у кнопки внизу; открывается и ссылкой из «Что нового?».
+  const customBtn = useRef();
+  useEffect(() => {
+    const show = () => customBtn.current && popover(customBtn.current, () => html`<${Customizer} />`, { width: 290, padding: 16 });
+    addEventListener('saturn:customize-sidebar', show);
+    return () => removeEventListener('saturn:customize-sidebar', show);
+  }, []);
 
   const user = a.me?.user || {};
   const pro = isPro();
@@ -140,7 +220,10 @@ export function Sidebar({ open: mobileOpen, onNavigate }) {
           <div class="muted" style="font-size:11px">${pro ? 'Saturn Pro' : 'Бесплатный план'}</div></div>
         <${Icon} name="chevrons-up-down" style=${{ color: 'var(--faint)', fontSize: '11px' }} />
       </button>
-      <div style="padding:10px 2px 0"><${SearchField} value=${query} onInput=${setQuery} placeholder="Поиск по страницам" /></div>
+      <label class="field side-search"><${Icon} name="search" style=${{ color: 'var(--muted)', fontSize: '13px' }} />
+        <input value=${query} onInput=${(e) => setQuery(e.target.value)} placeholder="Поиск" onKeyDown=${(e) => { if (e.key === 'Escape') { setQuery(''); e.target.blur(); } }} />
+        ${query ? html`<button class="icon-btn" style="width:18px;height:18px" onClick=${() => setQuery('')}><${Icon} name="x" /></button>` : html`<kbd>⌘K</kbd>`}
+      </label>
     </div>
     <div class="side-scroll">
       ${hits ? html`<div>
@@ -150,15 +233,12 @@ export function Sidebar({ open: mobileOpen, onNavigate }) {
           ${h.snippet ? html`<div class="muted" style="font-size:11.5px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${highlighted(h.snippet)}</div>` : null}
         </button>`)}
       </div>` : html`
-        ${sectionRow('dashboard', 'layout-grid', 'Дашборд')}
-        ${sectionRow('mail', 'mail', 'Почта', mail.unread())}
-        ${sectionRow('calendar', 'calendar', 'Календарь')}
-        ${sectionRow('news', 'newspaper', 'Новости')}
-        ${sectionRow('apps', 'puzzle', 'Приложения')}
-        ${sectionRow('mcp', 'waypoints', 'Saturn MCP')}
-        <div class="side-head"><${Mono}>Пространства<//>
-          <button class="icon-btn" title="Новое пространство" onClick=${() => setRenaming(S.createSpace('Новое пространство'))}><${Icon} name="plus" /></button></div>
-        ${db.spaces.map((s) => { const exp = !collapsed.has(s.id); return html`
+        ${MAIN.filter((i) => shows(i.id)).map(sectionFor)}
+        ${tools.length ? html`<${GroupHead} group="tools" ids=${tools.map((i) => i.id)} />
+          ${folded().has('tools') ? null : tools.map(sectionFor)}` : null}
+        ${shows('spaces') ? html`<${GroupHead} group="spaces" ids=${['spaces']}>
+          <button class="icon-btn" style="width:20px;height:20px" title="Новое пространство" onClick=${() => setRenaming(S.createSpace('Новое пространство'))}><${Icon} name="plus" /></button><//>` : null}
+        ${!shows('spaces') || folded().has('spaces') ? null : db.spaces.map((s) => { const exp = !collapsed.has(s.id); return html`
           <${Row} key=${s.id} depth=${0} expandable expanded=${exp} selected=${isOn(route, 'space', s.id)} dropKey=${s.id}
             onToggle=${() => toggle(s.id)} onOpen=${() => go({ type: 'space', id: s.id })} icon=${emoji(s.icon, 'layers')}
             name=${renaming === s.id ? html`<${Rename} value=${s.name} commit=${(v) => S.updateSpace(s.id, { name: v })} />` : html`<span class="name">${s.name}</span>`}
@@ -173,13 +253,21 @@ export function Sidebar({ open: mobileOpen, onNavigate }) {
           ${exp ? children(s.id, null, 1) : null}`; })}
       `}
     </div>
-    ${!pro ? html`<button class="pro-card" onClick=${() => go({ type: 'pro' })}>
-      <${Moment}><div style="height:52px;display:flex;align-items:center;justify-content:center;font-family:var(--serif);font-size:17px">Saturn <em> Pro</em></div><//>
-      <div class="row"><span class="grow">Синхронизация, ИИ и больше почты</span><${Icon} name="arrow-up-right" /></div>
-    </button>` : null}
     <div class="side-bottom">
+      ${!pro && shows('pro') ? html`<button class="pro-card" onClick=${() => go({ type: 'pro' })}
+        onContextMenu=${(e) => { e.preventDefault(); menu(e, [{ label: 'Скрыть «Карточка Saturn Pro»', action: () => setVisible(['pro'], false) }]); }}>
+        <${Moment}><div class="pro-strip"><span>Saturn <em>Pro</em></span><span class="grow"></span><span class="pro-note">ИИ и синхронизация</span><${Icon} name="arrow-up-right" /></div><//>
+      </button>` : null}
       <${MeetingControl} />
-      <button class="side-row" onClick=${() => go({ type: 'settings', id: 'general' })}><span class="ico"><${Icon} name="settings" /></span>Настройки</button>
+      ${shows('whatsNew') ? html`<button class=${'side-row' + (isOn(route, 'whatsNew') ? ' on' : '')} onClick=${() => go({ type: 'whatsNew' })}
+        onContextMenu=${(e) => { e.preventDefault(); menu(e, [{ label: 'Скрыть «Что нового?»', action: () => setVisible(['whatsNew'], false) }, { label: 'Настроить сайдбар…', action: customizeSidebar }]); }}>
+        <span class="ico"><${Icon} name="gift" /></span><span class="grow ellipsis">Что нового?</span>
+        ${S.setting(SEEN_KEY) !== latest.version ? html`<span class="side-dot"></span>` : null}
+      </button>` : null}
+      <div class="row" style="gap:2px">
+        <button class="side-row" onClick=${() => go({ type: 'settings', id: 'general' })}><span class="ico"><${Icon} name="settings" /></span>Настройки</button>
+        <button class="icon-btn" ref=${customBtn} style="width:30px;height:30px" title="Настроить сайдбар" onClick=${customizeSidebar}><${Icon} name="sliders-horizontal" /></button>
+      </div>
     </div>
   </aside>`;
 }

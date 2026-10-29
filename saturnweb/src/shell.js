@@ -12,6 +12,7 @@ import { PageView } from './page.js';
 import { ProView } from './pro.js';
 import { openSettings } from './settings.js';
 import { Sidebar } from './sidebar.js';
+import { WhatsNewView } from './whatsnew.js';
 import * as S from './store.js';
 import { html, Icon, menu } from './ui.js';
 import * as W from './workspace.js';
@@ -63,6 +64,7 @@ function Content() {
     case 'apps': return html`<${AppsView} />`;
     case 'mcp': return html`<${MCPView} />`;
     case 'pro': return html`<${ProView} />`;
+    case 'whatsNew': return html`<${WhatsNewView} focus=${r.id} />`;
   }
   return html`<${DashboardView} />`;
 }

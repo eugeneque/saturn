@@ -361,3 +361,97 @@ a { color: var(--accent); }
   .news-hero { grid-template-columns: 1fr; }
   .onb-body { padding: 32px 20px; }
 }
+
+/* MARK: - Сайдбар: группы, скрытие, низ (как Sidebar.swift) */
+.side-search { height: 30px; border-radius: 8px; background: color-mix(in srgb, var(--surface) 70%, transparent); margin-top: 8px; }
+.side-search kbd { font: 500 10.5px var(--sans); color: var(--faint); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; }
+.side-group { display: flex; align-items: center; gap: 4px; height: 26px; margin-top: 14px; margin-bottom: 2px; padding: 0 4px 0 9px; border-radius: 7px;
+  font-size: 12px; font-weight: 500; color: var(--faint); cursor: default; user-select: none; }
+.side-group:hover { color: var(--muted); }
+.side-group .chev { font-size: 10px; opacity: 0; transition: transform .15s, opacity .15s; }
+.side-group:hover .chev, .side-group.folded .chev { opacity: 1; }
+.side-group.folded .chev { transform: rotate(-90deg); }
+.side-group .trail { opacity: 0; display: flex; }
+.side-group:hover .trail { opacity: 1; }
+.side-bottom { border-top: 0; padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 1px; }
+.side-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
+.pro-card { margin: 0 0 6px; width: 100%; border: 0; border-radius: 10px; background: none; }
+.pro-card .moment { height: 38px; border-radius: 10px; }
+.pro-strip { height: 38px; display: flex; align-items: center; gap: 5px; padding: 0 12px; color: rgba(255,255,255,.6); font-size: 11px; position: relative; z-index: 1; }
+.pro-strip > span:first-child { font-family: var(--serif); font-size: 15px; color: #fff; }
+.side-custom-h { font-size: 11.5px; font-weight: 500; color: var(--faint); margin: 10px 0 3px 2px; }
+.side-custom-row { display: flex; align-items: center; gap: 9px; height: 28px; padding: 0 2px; font-size: 13px; }
+.side-custom-row .ico { width: 18px; color: var(--muted); display: flex; justify-content: center; }
+
+/* MARK: - Что нового? (по образцу notion.com/releases + слайд Keynote) */
+.wn-wrap { max-width: 1080px; margin: 0 auto; padding: 52px 44px 120px; }
+.wn-head { display: flex; align-items: center; gap: 24px; margin-bottom: 44px; }
+.wn-head h1 { font: 700 60px/1 var(--sans); letter-spacing: -2px; margin: 0 0 14px; }
+.wn-head p { font-size: 18px; margin: 0 0 12px; color: color-mix(in srgb, var(--ink) 80%, transparent); }
+.wn-replay { border: 0; background: none; padding: 0; color: #2F80ED; font-size: 14.5px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.wn-replay .svg-i { font-size: 11px; }
+.wn-sketch { position: relative; width: 150px; height: 150px; flex: none; color: var(--ink); }
+.wn-sketch > span { position: absolute; display: flex; }
+.wn-sketch .svg-i svg { stroke-width: 1.2; }
+
+.keynote { display: grid; grid-template-columns: repeat(6, 1fr); grid-auto-rows: minmax(120px, auto); grid-auto-flow: dense; gap: 12px;
+  padding: 14px; border-radius: 30px; background: var(--bg); border: 1px solid var(--line); margin-bottom: 72px; }
+.kn-tile { position: relative; border-radius: 22px; overflow: hidden; min-height: 120px; aspect-ratio: auto;
+  animation: kn-build .7s cubic-bezier(.2,.9,.25,1.05) both; animation-delay: var(--d); }
+.kn-hero { grid-column: 3 / span 2; grid-row: 1 / span 2; animation-name: kn-hero; }
+.kn-hero .moment { height: 100%; }
+.kn-hero-body { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 6px; padding: 24px; position: relative; z-index: 1; }
+.kn-version { font: 400 clamp(36px, 5.2vw, 64px)/1.05 var(--serif); letter-spacing: -1.5px; white-space: nowrap;
+  background: linear-gradient(135deg, #fff, #B9C8FF 55%, #F6B4E0); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.kn-sub { font-size: 14px; color: rgba(255,255,255,.7); }
+.kn-light { background: var(--surface); }
+.kn-gradient { background: linear-gradient(135deg, var(--t), #6D28D9); color: #fff; }
+.kn-dark { color: #fff; }
+.kn-fill { position: absolute; inset: 0; }
+.kn-body { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 8px; padding: 14px; }
+.kn-icon { display: flex; font-size: 28px; color: var(--t); }
+.kn-gradient .kn-icon, .kn-dark .kn-icon { color: #fff; }
+.kn-large .kn-icon { font-size: 64px; }
+.kn-title { font-size: 14.5px; font-weight: 600; }
+.kn-large .kn-title { font-size: 24px; letter-spacing: -.5px; }
+.kn-detail { font-size: 12px; opacity: .65; margin-top: -4px; }
+.kn-large .kn-detail { font-size: 14px; }
+.kn-stat { font: 700 46px/1 ui-rounded, var(--sans); color: var(--t); }
+@keyframes kn-build { from { opacity: 0; transform: translateY(14px) scale(.9); filter: blur(10px); } }
+@keyframes kn-hero { from { opacity: 0; transform: scale(1.06); filter: blur(10px); } }
+@media (prefers-reduced-motion: reduce) { .kn-tile { animation: none; } }
+
+.wn-release { position: relative; display: grid; grid-template-columns: 300px minmax(0, 1fr); padding: 40px 0 96px; border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent); }
+.wn-meta { position: sticky; top: 24px; align-self: start; display: flex; align-items: center; gap: 8px; padding-top: 8px; }
+.wn-meta time { font-size: 14.5px; color: color-mix(in srgb, var(--ink) 60%, transparent); }
+.wn-pill { font-size: 11px; font-weight: 500; padding: 2px 7px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--ink) 90%, transparent); }
+.wn-body h2 { font: 700 38px/1.2 var(--sans); letter-spacing: -1.3px; margin: 0 0 26px; }
+.wn-body h3 { font: 700 25px/1.25 var(--sans); letter-spacing: -.6px; margin: 30px 0 18px; }
+.wn-body p { font-size: 16.5px; line-height: 1.65; margin: 0 0 14px; color: color-mix(in srgb, var(--ink) 90%, transparent); }
+.wn-list span { display: block; }
+.wn-link { border: 0; background: none; padding: 0; font-size: 16.5px; text-decoration: underline; text-underline-offset: 3px; color: var(--ink); cursor: pointer; }
+.wn-cover { position: relative; aspect-ratio: 16 / 9; overflow: hidden; margin-bottom: 26px; }
+.wn-stroke { position: absolute; border-radius: 999px; }
+.wn-capsule { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; gap: 18px; padding: 16px 26px; border-radius: 999px;
+  background: rgba(255,255,255,.18); backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4); border: 1.5px solid rgba(255,255,255,.55); }
+.wn-capsule > span { width: 64px; height: 64px; border-radius: 16px; display: flex; align-items: center; justify-content: center; font-size: 30px; color: #1A1A1A;
+  background: linear-gradient(#fff, #E9E9EE); box-shadow: 0 3px 6px rgba(0,0,0,.25); }
+.wn-media { aspect-ratio: 16 / 9; display: flex; padding: 40px 70px; margin-bottom: 18px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--t) 22%, transparent), color-mix(in srgb, var(--t) 8%, transparent)); }
+.wn-window { flex: 1; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 8px 18px rgba(0,0,0,.08);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: var(--muted); font-size: 15px; font-weight: 500; }
+.wn-window .kn-icon { font-size: 58px; }
+
+@media (max-width: 860px) {
+  .wn-wrap { padding: 28px 16px 80px; }
+  .wn-head h1 { font-size: 42px; }
+  .wn-sketch { display: none; }
+  .keynote { grid-template-columns: repeat(2, 1fr); border-radius: 22px; padding: 10px; }
+  .kn-hero { grid-column: 1 / span 2; grid-row: auto; min-height: 220px; }
+  .wn-release { grid-template-columns: 1fr; }
+  .wn-meta { position: static; margin-bottom: 14px; }
+  .wn-body h2 { font-size: 30px; }
+  .wn-capsule { gap: 10px; padding: 10px 14px; }
+  .wn-capsule > span { width: 44px; height: 44px; font-size: 20px; border-radius: 12px; }
+  .wn-media { padding: 22px 30px; }
+}
