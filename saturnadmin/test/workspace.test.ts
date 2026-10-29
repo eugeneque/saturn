@@ -132,3 +132,46 @@ test('разбор RSS и Atom', () => {
     const atom = parseFeed(`<feed><entry><title>Atom</title><link rel="alternate" href="https://x.test/a"/><updated>2026-10-28T07:00:00Z</updated></entry></feed>`, 'x');
     assert.equal(atom[0].link, 'https://x.test/a');
 });
+
+test('синхронизация с macOS: изменения, удаления, конфликт и пароли только приложениям', async () => {
+    const t0 = (await call('/v1/w/changes?since=' + Date.now())).now;
+    await call('/v1/auth/request', { email: 'boss@saturn.test' });
+    const code = outbox.at(-1)!.subject.slice(0, 6);
+    const mac = (await call('/v1/auth/verify', { email: 'boss@saturn.test', code, platform: 'macos' }, '')).token;
+
+    // Mac присылает пространство, страницу и ящик с паролем.
+    await call('/v1/w/sync', { ops: [
+        { kind: 'space', id: 'ms', data: { name: 'С мака', icon: '' }, sort: 5 },
+        { kind: 'page', id: 'mp', data: { spaceId: 'ms', folderId: null, title: 'Заметка', content: doc([]), updated: Date.now() } },
+        { kind: 'mailAccount', id: 'ma', data: { email: 'me@ya.ru', provider: 'yandex', imapHost: 'imap.yandex.ru', imapPort: 993, username: 'me@ya.ru' } },
+    ] }, mac);
+    await call('/v1/w/secrets', { key: 'mailAccount/ma', value: 'pass' }, mac);
+    const boot = await call('/v1/w/bootstrap');
+    assert.ok(boot.space.some((s: any) => s.id === 'ms'));
+    assert.equal(boot.pages.find((p: any) => p.id === 'mp').title, 'Заметка');
+    assert.ok(boot.mailAccount[0].secretAt);
+
+    // Пароль видит приложение, но не браузер.
+    assert.equal((await call('/v1/w/secrets/reveal', { key: 'mailAccount/ma' }, mac)).value, 'pass');
+    await assert.rejects(call('/v1/w/secrets/reveal', { key: 'mailAccount/ma' }), { status: 403 });
+
+    // Веб правит страницу позже — старая правка с Mac её не затирает.
+    await call('/v1/w/pages/mp', { title: 'Из веба' });
+    const r = await call('/v1/w/sync', { ops: [{ kind: 'page', id: 'mp', data: { title: 'Старое с мака', updated: t0 - 1000 } }] }, mac);
+    assert.deepEqual(r.skipped, ['mp']);
+
+    // Записи дополняются: поля сервера (lastUid) остаются.
+    await call('/v1/w/records', { kind: 'mailAccount', id: 'ma', data: { ...boot.mailAccount[0], lastUid: 42 } });
+    await call('/v1/w/sync', { ops: [{ kind: 'mailAccount', id: 'ma', data: { name: 'Личная' } }] }, mac);
+    const acc = (await call('/v1/w/bootstrap')).mailAccount[0];
+    assert.equal(acc.name, 'Личная');
+    assert.equal(acc.lastUid, 42);
+
+    // Удаление пространства в вебе доходит до Mac вместе со страницами.
+    await call('/v1/w/records/delete', { kind: 'space', id: 'ms' });
+    const ch = await call('/v1/w/changes?since=' + t0, undefined, mac);
+    assert.ok(ch.records.some((x: any) => x.kind === 'mailAccount' && x.id === 'ma'));
+    assert.ok(ch.deleted.some((d: any) => d.kind === 'space' && d.id === 'ms'));
+    assert.ok(ch.deleted.some((d: any) => d.kind === 'page' && d.id === 'mp'));
+    assert.ok(!ch.pages.some((p: any) => p.id === 'mp'));
+});

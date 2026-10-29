@@ -102,6 +102,9 @@ export function PageView({ id }) {
     return () => { removeEventListener('message', onMessage); S.flushPages(); };
   }, [id]);
 
+  // Страницу поправили на Mac — показываем новую версию.
+  useEffect(() => S.onRemoteEdits((ids) => { if (ids.has(id) && ready.current) load(); }), [id]);
+
   function dateAdd(body) {
     const own = body.context || '', around = body.around || '';
     const context = around ? `Абзац с датой:\n${own}\n\nСоседние абзацы (только для понимания):\n${around}` : own;

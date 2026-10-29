@@ -101,7 +101,7 @@ CREATE INDEX IF NOT EXISTS audit_user ON audit(user_id);
 `);
 
 /** Колонки, появившиеся после первого запуска: в старой базе их добавляем, в новой — тоже здесь. */
-function addColumn(table: string, column: string, def: string) {
+export function addColumn(table: string, column: string, def: string) {
     const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
     if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
 }

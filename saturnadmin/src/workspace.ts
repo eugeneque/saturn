@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { member } from './api.ts';
 import { blocks, fromMarkdown, plain, toJson } from './blocks.ts';
-import { all, db, one, run, tx } from './db.ts';
+import { bearer, findSession } from './auth.ts';
+import { addColumn, all, db, one, run, tx } from './db.ts';
 import { HttpError, json, Router, str, type Ctx } from './http.ts';
 import { open, seal } from './vault.ts';
 
@@ -45,7 +46,21 @@ CREATE TABLE IF NOT EXISTS w_secrets (
     value   TEXT NOT NULL,
     PRIMARY KEY (user_id, key)
 );
+
+-- Что удалено — чтобы приложения (macOS) убрали это у себя при синхронизации. kind: page или вид записи.
+CREATE TABLE IF NOT EXISTS w_deleted (
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind       TEXT NOT NULL,
+    id         TEXT NOT NULL,
+    deleted_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, kind, id)
+);
+CREATE INDEX IF NOT EXISTS w_deleted_at ON w_deleted(user_id, deleted_at);
+CREATE INDEX IF NOT EXISTS w_records_updated ON w_records(user_id, updated_at);
 `);
+// updated_at страницы — время правки текста; changed_at — любое изменение (и перенос), по нему отдаются изменения.
+addColumn('w_pages', 'changed_at', 'INTEGER NOT NULL DEFAULT 0');
+db.exec('CREATE INDEX IF NOT EXISTS w_pages_changed ON w_pages(user_id, changed_at)');
 
 export const ws = new Router();
 
@@ -78,6 +93,7 @@ export function record(userId: string, kind: string, id: string) {
 
 export function putRecord(userId: string, kind: string, id: string, data: Record<string, unknown>, sort?: number) {
     const { id: _id, sort: _sort, updated: _u, ...rest } = data;
+    run('DELETE FROM w_deleted WHERE user_id = ? AND kind = ? AND id = ?', userId, kind, id);
     run(
         `INSERT INTO w_records (user_id, kind, id, data, sort, updated_at) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT (user_id, kind, id) DO UPDATE SET data = excluded.data, sort = COALESCE(?, sort), updated_at = excluded.updated_at`,
@@ -85,8 +101,14 @@ export function putRecord(userId: string, kind: string, id: string, data: Record
     );
 }
 
-export const deleteRecord = (userId: string, kind: string, id: string) =>
+export function deleteRecord(userId: string, kind: string, id: string) {
     run('DELETE FROM w_records WHERE user_id = ? AND kind = ? AND id = ?', userId, kind, id);
+    tombstone(userId, kind, id);
+}
+
+const tombstone = (userId: string, kind: string, id: string) =>
+    run(`INSERT INTO w_deleted (user_id, kind, id, deleted_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT (user_id, kind, id) DO UPDATE SET deleted_at = excluded.deleted_at`, userId, kind, id, Date.now());
 
 export const setting = (userId: string, key: string): string | undefined => record(userId, 'setting', key)?.value;
 
@@ -108,8 +130,11 @@ export function pageList(userId: string) {
     return all<PageRow>('SELECT id, space_id, folder_id, title, icon, cover, sort, created_at, updated_at FROM w_pages WHERE user_id = ? ORDER BY sort, created_at', userId).map(pageMeta);
 }
 
-/** Создаёт или меняет страницу; переданные поля заменяются, остальные остаются как были. */
-export function savePage(userId: string, id: string, f: Record<string, unknown>) {
+/**
+ * Создаёт или меняет страницу; переданные поля заменяются, остальные остаются как были.
+ * `updated` — время правки с устройства (синхронизация macOS), иначе — сейчас.
+ */
+export function savePage(userId: string, id: string, f: Record<string, unknown>, updated?: number) {
     const now = Date.now();
     const old = pageRow(userId, id);
     const pick = <T>(key: string, fallback: T): T => (key in f ? (f[key] as T) : fallback);
@@ -126,14 +151,15 @@ export function savePage(userId: string, id: string, f: Record<string, unknown>)
     if (!row.space_id) throw new HttpError(400, 'Нужно пространство');
     // Только содержимое и заголовок считаются правкой страницы; перенос в папку дату не трогает.
     const edited = 'content' in f || 'title' in f || 'icon' in f || 'cover' in f || !old;
+    run('DELETE FROM w_deleted WHERE user_id = ? AND kind = ? AND id = ?', userId, 'page', id);
     run(
-        `INSERT INTO w_pages (user_id, id, space_id, folder_id, title, icon, cover, content, plain, sort, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO w_pages (user_id, id, space_id, folder_id, title, icon, cover, content, plain, sort, created_at, updated_at, changed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (user_id, id) DO UPDATE SET space_id = excluded.space_id, folder_id = excluded.folder_id, title = excluded.title,
             icon = excluded.icon, cover = excluded.cover, content = excluded.content, plain = excluded.plain, sort = excluded.sort,
-            updated_at = excluded.updated_at`,
+            updated_at = excluded.updated_at, changed_at = excluded.changed_at`,
         userId, id, row.space_id, row.folder_id, row.title, row.icon, row.cover, content, 'content' in f || !old ? plain(content) : plainOf(userId, id),
-        row.sort, Number(f.created) || old?.created_at || now, edited ? now : old!.updated_at,
+        row.sort, Number(f.created) || old?.created_at || now, updated ?? (edited ? now : old!.updated_at), now,
     );
     return pageMeta(pageRow(userId, id)!);
 }
@@ -156,11 +182,36 @@ function folderTree(userId: string, folderId: string) {
     return ids;
 }
 
+export function deletePage(userId: string, id: string) {
+    run('DELETE FROM w_pages WHERE user_id = ? AND id = ?', userId, id);
+    tombstone(userId, 'page', id);
+}
+
+const deletePagesWhere = (userId: string, column: 'folder_id' | 'space_id', value: string) => {
+    for (const { id } of all<{ id: string }>(`SELECT id FROM w_pages WHERE user_id = ? AND ${column} = ?`, userId, value)) deletePage(userId, id);
+};
+
 function deleteFolders(userId: string, ids: string[]) {
     for (const id of ids) {
-        run('DELETE FROM w_pages WHERE user_id = ? AND folder_id = ?', userId, id);
+        deletePagesWhere(userId, 'folder_id', id);
         deleteRecord(userId, 'folder', id);
     }
+}
+
+/** Удаление записи. Пространство и папка уносят с собой всё содержимое, как в macOS (ON DELETE CASCADE). Вызывать в tx. */
+function removeRecord(userId: string, kind: string, id: string) {
+    if (kind === 'space') {
+        deleteFolders(userId, records(userId, 'folder').filter((f) => f.spaceId === id).map((f) => f.id));
+        deletePagesWhere(userId, 'space_id', id);
+    } else if (kind === 'folder') {
+        deleteFolders(userId, folderTree(userId, id));
+    } else if (kind === 'mailAccount' || kind === 'calAccount' || kind === 'model') {
+        run('DELETE FROM w_secrets WHERE user_id = ? AND key = ?', userId, `${kind}/${id}`);
+        if (kind === 'mailAccount') run('DELETE FROM w_mail WHERE user_id = ? AND account_id = ?', userId, id);
+    } else if (kind === 'mailFolder') {
+        run('UPDATE w_mail SET folder_id = NULL WHERE user_id = ? AND folder_id = ?', userId, id);
+    }
+    deleteRecord(userId, kind, id);
 }
 
 // MARK: - Поиск
@@ -249,24 +300,10 @@ ws.on('POST', '/v1/w/records', (c) => {
     json(c.res, 200, record(user.id, kind, id));
 });
 
-/** Удаление. Пространство и папка уносят с собой всё содержимое, как в macOS (ON DELETE CASCADE). */
 ws.on('POST', '/v1/w/records/delete', (c) => {
     const user = member(c);
     const kind = kindOf(c.body.kind), id = idOf(c.body.id);
-    tx(() => {
-        if (kind === 'space') {
-            deleteFolders(user.id, records(user.id, 'folder').filter((f) => f.spaceId === id).map((f) => f.id));
-            run('DELETE FROM w_pages WHERE user_id = ? AND space_id = ?', user.id, id);
-        } else if (kind === 'folder') {
-            deleteFolders(user.id, folderTree(user.id, id));
-        } else if (kind === 'mailAccount' || kind === 'calAccount' || kind === 'model') {
-            run('DELETE FROM w_secrets WHERE user_id = ? AND key = ?', user.id, `${kind}/${id}`);
-            if (kind === 'mailAccount') run('DELETE FROM w_mail WHERE user_id = ? AND account_id = ?', user.id, id);
-        } else if (kind === 'mailFolder') {
-            run('UPDATE w_mail SET folder_id = NULL WHERE user_id = ? AND folder_id = ?', user.id, id);
-        }
-        deleteRecord(user.id, kind, id);
-    });
+    tx(() => removeRecord(user.id, kind, id));
     json(c.res, 200, { ok: true });
 });
 
@@ -297,7 +334,7 @@ ws.on('POST', '/v1/w/pages/:id', (c) => {
 
 ws.on('POST', '/v1/w/pages/:id/delete', (c) => {
     const user = member(c);
-    run('DELETE FROM w_pages WHERE user_id = ? AND id = ?', user.id, c.params.id);
+    deletePage(user.id, c.params.id);
     json(c.res, 200, { ok: true });
 });
 
@@ -328,18 +365,87 @@ ws.on('GET', '/v1/w/stats', (c) => {
     json(c.res, 200, { pages: rows.length, words, edits: rows.map((r) => r.updated_at), created: rows.map((r) => r.created_at) });
 });
 
-/** Секреты: пишутся, но не читаются — пользуется ими только сервер (почта, календари, модели). */
+const secretKey = (v: unknown) => {
+    const key = str(v, 200);
+    if (!/^(mailAccount|calAccount|model)\/[\w-]+$/.test(key)) throw new HttpError(400, 'Неизвестный секрет');
+    return key;
+};
+
+/**
+ * Секреты: браузер их только пишет — пользуется ими сервер (почта, календари, модели).
+ * Запись отмечает `secretAt` у ящика или модели, чтобы приложения забрали новый пароль при синхронизации.
+ */
 ws.on('POST', '/v1/w/secrets', (c) => {
     const user = member(c);
-    const key = str(c.body.key, 200);
-    if (!/^(mailAccount|calAccount|model)\/[\w-]+$/.test(key)) throw new HttpError(400, 'Неизвестный секрет');
+    const key = secretKey(c.body.key);
     if (typeof c.body.value === 'string' && c.body.value) {
         run('INSERT INTO w_secrets (user_id, key, value) VALUES (?, ?, ?) ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value',
             user.id, key, seal(c.body.value));
     } else {
         run('DELETE FROM w_secrets WHERE user_id = ? AND key = ?', user.id, key);
     }
-    json(c.res, 200, { ok: true });
+    const [kind, id] = key.split('/');
+    const owner = record(user.id, kind, id);
+    const secretAt = Date.now();
+    if (owner) putRecord(user.id, kind, id, { ...owner, secretAt });
+    json(c.res, 200, { ok: true, secretAt });
+});
+
+/** Пароль ящика или ключ модели — только приложениям Saturn (macOS…): им нужен сам пароль, чтобы ходить в почту. */
+const NATIVE = new Set(['macos', 'ios', 'android', 'windows']);
+ws.on('POST', '/v1/w/secrets/reveal', (c) => {
+    const user = member(c);
+    const session = findSession(bearer(c.req.headers.authorization), 'app');
+    if (!session || !NATIVE.has(session.platform)) throw new HttpError(403, 'Пароли выдаются только приложениям Saturn');
+    json(c.res, 200, { value: secret(user.id, secretKey(c.body.key)) });
+});
+
+// MARK: - Синхронизация с приложениями
+
+/** Что macOS держит у себя и сверяет с сервером: страницы и эти записи. */
+const SYNCED = ['space', 'folder', 'mailAccount', 'calAccount', 'model'];
+
+/** Всё, что изменилось или удалено с `since` (мс; включительно — повтор безвреден). `now` — следующий `since`. */
+ws.on('GET', '/v1/w/changes', (c) => {
+    const user = member(c);
+    const since = Number(c.url.searchParams.get('since')) || 0;
+    const now = Date.now();
+    const pages = all<PageRow>('SELECT * FROM w_pages WHERE user_id = ? AND changed_at >= ?', user.id, since)
+        .map((p) => ({ ...pageMeta(p), content: p.content }));
+    const recs = all<RecordRow>(`SELECT kind, id, data, sort, updated_at FROM w_records
+        WHERE user_id = ? AND updated_at >= ? AND kind IN (${SYNCED.map(() => '?').join(', ')})`, user.id, since, ...SYNCED)
+        .map((r) => ({ kind: r.kind, ...parse(r) }));
+    const deleted = all<{ kind: string; id: string }>('SELECT kind, id FROM w_deleted WHERE user_id = ? AND deleted_at >= ?', user.id, since);
+    json(c.res, 200, { now, pages, records: recs, deleted });
+});
+
+/**
+ * Изменения с устройства: `{kind, id, data?, sort?, deleted?}`, kind — page или вид записи.
+ * Страница с сервера новее (`updated` правки) — не перезаписывается, её id приходит в `skipped`.
+ * Записи дополняются, а не заменяются: у ящика на сервере свои поля (lastUid, secretAt…).
+ */
+ws.on('POST', '/v1/w/sync', (c) => {
+    const user = member(c);
+    const ops = Array.isArray(c.body.ops) ? (c.body.ops as Record<string, unknown>[]).slice(0, 1000) : [];
+    const skipped: string[] = [];
+    tx(() => {
+        for (const op of ops) {
+            const id = idOf(op.id);
+            const data = op.data && typeof op.data === 'object' ? (op.data as Record<string, unknown>) : {};
+            if (op.kind === 'page') {
+                if (op.deleted) { deletePage(user.id, id); continue; }
+                const updated = Number(data.updated) || Date.now();
+                const old = pageRow(user.id, id);
+                if (old && old.updated_at > updated) { skipped.push(id); continue; }
+                savePage(user.id, id, data, updated);
+                continue;
+            }
+            const kind = kindOf(op.kind);
+            if (op.deleted) { removeRecord(user.id, kind, id); continue; }
+            putRecord(user.id, kind, id, { ...record(user.id, kind, id), ...data }, typeof op.sort === 'number' ? op.sort : undefined);
+        }
+    });
+    json(c.res, 200, { ok: true, skipped });
 });
 
 export function secret(userId: string, key: string) {

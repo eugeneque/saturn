@@ -5,7 +5,7 @@ import { access, account, refresh, signOut, useAccount } from './account.js';
 import { Gate } from './gate.js';
 import { Onboarding } from './onboarding.js';
 import { Shell } from './shell.js';
-import { db, flushPages, reload, seed, setting } from './store.js';
+import { db, flushPages, pullChanges, reload, seed, setting } from './store.js';
 import { accentFor, html, Moment, render, SaturnMascot, toast } from './ui.js';
 import { loadTabs } from './workspace.js';
 
@@ -51,10 +51,16 @@ function App() {
   // Раз в день — свежий статус беты и подписки, как в macOS.
   useEffect(() => { const t = setInterval(refresh, 6 * 3600_000); return () => clearInterval(t); }, []);
   useEffect(() => {
-    const save = () => { if (document.visibilityState === 'hidden') flushPages(); };
+    // Ушли со вкладки — сохраняем; вернулись — забираем то, что изменили на других устройствах.
+    const save = () => { if (document.visibilityState === 'hidden') flushPages(); else if (phase === 'ready') pullChanges(); };
     document.addEventListener('visibilitychange', save);
     return () => document.removeEventListener('visibilitychange', save);
-  }, []);
+  }, [phase]);
+  useEffect(() => {
+    if (phase !== 'ready') return;
+    const t = setInterval(() => { if (document.visibilityState === 'visible') pullChanges(); }, 20_000);
+    return () => clearInterval(t);
+  }, [phase]);
 
   if (state !== 'granted') return html`<${Gate} />`;
   if (phase === 'onboarding') return html`<${Onboarding} onDone=${() => { applyTheme(); setPhase('ready'); }} />`;

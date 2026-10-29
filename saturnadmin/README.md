@@ -76,6 +76,11 @@ ssh deploy@139.100.236.186 'cd /opt/saturn/app/deploy && docker compose logs -f 
 Пароли и ключи — в `w_secrets`, зашифрованы ключом `DATA_DIR/vault-key` (**бэкапить вместе с базой**).
 Файлы — `DATA_DIR/files`, кэш писем — `DATA_DIR/mail`. Для разработки `WEB_DIR=../saturnweb` — сервер сам отдаёт `/app/`.
 
+Те же данные синхронизирует macOS (`Data/Sync.swift`): `GET /v1/w/changes?since=<мс>` — страницы, пространства, папки,
+ящики, календари и модели, изменённые с `since`, и удалённое (`w_deleted`); `POST /v1/w/sync` — правки с устройства
+(страница с более поздней правкой на сервере не перезаписывается). Пароли ящиков и ключи моделей
+`POST /v1/w/secrets/reveal` отдаёт только сеансам приложений (macOS, iOS, Android, Windows), браузеру — нет.
+
 ## API для приложений
 
 Все платформы (macOS, iOS, Android, Windows) ходят в одно API. Авторизация — `Authorization: Bearer <token>`.

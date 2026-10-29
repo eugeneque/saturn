@@ -28,13 +28,21 @@ function fail(e) {
   toast(e.message || 'Не удалось сохранить', true);
   reload();
 }
-const send = (path, body) => api(path, body).catch(fail);
+/** Запросов на сохранение в пути: пока они есть, данные с сервера не перечитываем — затрём свежие правки. */
+let inflight = 0;
+const send = (path, body) => {
+  inflight++;
+  return api(path, body).catch(fail).finally(() => { inflight--; });
+};
 
 export async function reload() {
   const b = await api('/v1/w/bootstrap');
   db.spaces = b.space.sort(bySort);
   db.folders = b.folder.sort((a, b2) => bySort(a, b2) || a.name.localeCompare(b2.name));
   db.pages = b.pages.sort(bySort);
+  // Время правки каждой страницы на сервере: что стало новее — изменили на другом устройстве.
+  const remote = new Set(b.pages.filter((p) => serverUpdated.has(p.id) && p.updated > serverUpdated.get(p.id)).map((p) => p.id));
+  serverUpdated = new Map(b.pages.map((p) => [p.id, p.updated]));
   db.widgets = b.widget.sort(bySort);
   db.settings = Object.fromEntries(b.setting.map((s) => [s.id, s.value]));
   db.events = b.event;
@@ -45,7 +53,19 @@ export async function reload() {
   db.meetings = b.meeting;
   db.secrets = new Set(b.secrets);
   changed();
+  if (remote.size) remoteListeners.forEach((fn) => fn(remote));
   return b;
+}
+
+let serverUpdated = new Map();
+const remoteListeners = new Set();
+/** Страницы, изменённые на другом устройстве (macOS) — открытый редактор их перечитывает. */
+export const onRemoteEdits = (fn) => { remoteListeners.add(fn); return () => remoteListeners.delete(fn); };
+
+/** Подтянуть изменения с других устройств, если здесь ничего не сохраняется прямо сейчас. */
+export async function pullChanges() {
+  if (pending.size || inflight || creating.size) return;
+  await reload().catch(() => {});
 }
 
 // MARK: - Записи
@@ -117,7 +137,8 @@ export function createPage(spaceId, folderId = null, t = '', content = '') {
   const now = Date.now();
   const p = { id: uid(), spaceId, folderId, title: t, icon: '', cover: '', sort: now / 1000, created: now, updated: now };
   db.pages.push(p); changed();
-  const done = send(`/v1/w/pages/${p.id}`, { spaceId, folderId, title: t, content, sort: p.sort, created: now });
+  const done = send(`/v1/w/pages/${p.id}`, { spaceId, folderId, title: t, content, sort: p.sort, created: now })
+    .then((r) => { if (r?.updated) serverUpdated.set(p.id, r.updated); });
   creating.set(p.id, done);
   done.finally(() => creating.delete(p.id));
   return p.id;
@@ -146,7 +167,12 @@ export async function flushPages() {
   clearTimeout(flushTimer);
   const list = [...pending];
   pending.clear();
-  await Promise.all(list.map(async ([id, patch]) => { await created(id); return send(`/v1/w/pages/${id}`, patch); }));
+  await Promise.all(list.map(async ([id, patch]) => {
+    await created(id);
+    const r = await send(`/v1/w/pages/${id}`, patch);
+    // Своя правка — не повод перечитывать страницу.
+    if (r?.updated) serverUpdated.set(id, r.updated);
+  }));
 }
 window.addEventListener('beforeunload', () => {
   // Последние правки — keepalive-запросом, он переживёт закрытие вкладки.
@@ -163,6 +189,7 @@ export function deletePage(id) {
 export async function appendToPage(id, markdown, heading) {
   await flushPages();
   const p = await api(`/v1/w/pages/${id}/append`, { markdown, heading });
+  serverUpdated.set(id, p.updated);
   Object.assign(page(id) || {}, p); changed();
 }
 
