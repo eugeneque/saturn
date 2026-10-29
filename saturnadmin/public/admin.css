@@ -143,3 +143,24 @@ button.link.danger { color: var(--bad); }
     .grid { grid-template-columns: 1fr; }
     .search, .search input { width: 100%; }
 }
+
+/* База данных */
+a.button {
+    display: inline-block; font: inherit; color: var(--text); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px;
+}
+a.button:hover { text-decoration: none; border-color: var(--muted); }
+a.button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.mono { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+table.db td { white-space: nowrap; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+table.db td:first-child { font: inherit; }
+table.db th a { color: var(--muted); }
+table.db th a.sorted { color: var(--accent); }
+.db-field { display: flex; flex-direction: column; gap: 4px; }
+.db-field input, .db-field textarea { width: 100%; }
+.db-label { font-size: 13px; }
+.db-label .muted { font-size: 12px; }
+.db-field .row { min-height: 0; font-size: 12px; }
+.db-delete { margin-top: 16px; }
+.pager { justify-content: center; margin-top: 16px; gap: 16px; }
+h1 code { font-size: 22px; }

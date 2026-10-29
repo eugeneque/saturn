@@ -2,6 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { admin, sendHtml } from './admin/routes.ts';
+import './admin/database.ts';
 import { html, page } from './admin/html.ts';
 import { api } from './api.ts';
 import { config } from './config.ts';
@@ -89,9 +90,9 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 
         const found = routerFor(path).match(req.method ?? 'GET', path);
         if (!found) throw new HttpError(404, 'Не найдено');
-        // Файлы читают тело сами; данные веб-версии (страницы целиком) — до 8 МБ, остальное — 64 КБ.
+        // Файлы читают тело сами; данные веб-версии (страницы целиком) и правки базы из админки — до 8 МБ, остальное — 64 КБ.
         const raw = path === '/v1/w/files' || path === '/v1/w/ai/transcribe';
-        const max = path.startsWith('/v1/w/') || path === '/v1/mcp' ? 8 * 1024 * 1024 : undefined;
+        const max = path.startsWith('/v1/w/') || path === '/v1/mcp' || path.startsWith('/admin/db/') ? 8 * 1024 * 1024 : undefined;
         const ctx: Ctx = { req, res, url, params: found.params, body: raw ? {} : await readBody(req, max), ip: clientIp(req) };
         await found.handler(ctx);
     } catch (err) {

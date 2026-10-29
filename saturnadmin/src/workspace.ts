@@ -106,7 +106,7 @@ export function deleteRecord(userId: string, kind: string, id: string) {
     tombstone(userId, kind, id);
 }
 
-const tombstone = (userId: string, kind: string, id: string) =>
+export const tombstone = (userId: string, kind: string, id: string) =>
     run(`INSERT INTO w_deleted (user_id, kind, id, deleted_at) VALUES (?, ?, ?, ?)
          ON CONFLICT (user_id, kind, id) DO UPDATE SET deleted_at = excluded.deleted_at`, userId, kind, id, Date.now());
 

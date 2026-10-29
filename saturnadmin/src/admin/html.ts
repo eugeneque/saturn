@@ -85,7 +85,7 @@ export function page(title: string, body: Safe, a?: AdminView, active = '', flas
 ${a
         ? html`<header class="top">
   <a class="brand" href="/admin"><span class="dot"></span>Saturn Admin</a>
-  <nav>${nav('/admin/requests', 'requests', 'Заявки', a.waiting)}${nav('/admin/users', 'users', 'Пользователи')}${nav('/admin/audit', 'audit', 'Журнал')}</nav>
+  <nav>${nav('/admin/requests', 'requests', 'Заявки', a.waiting)}${nav('/admin/users', 'users', 'Пользователи')}${nav('/admin/audit', 'audit', 'Журнал')}${nav('/admin/db', 'db', 'База данных')}</nav>
   <form method="post" action="/admin/logout" class="who">${csrfField(a)}<span class="muted">${a.email}</span><button class="link">Выйти</button></form>
 </header>`
         : ''}

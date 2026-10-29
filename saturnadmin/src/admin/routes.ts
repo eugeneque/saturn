@@ -31,11 +31,15 @@ const FLASH: Record<string, string> = {
     blocked: 'Пользователь заблокирован',
     unblocked: 'Пользователь разблокирован',
     created: 'Пользователь добавлен',
+    'db-saved': 'Строка сохранена',
+    'db-same': 'Ничего не изменилось',
+    'db-added': 'Строка добавлена',
+    'db-deleted': 'Строка удалена',
 };
-const flash = (c: Ctx) => FLASH[c.url.searchParams.get('done') ?? ''] ?? '';
+export const flash = (c: Ctx) => FLASH[c.url.searchParams.get('done') ?? ''] ?? '';
 
 /** Сессия админа из cookie; почта должна по-прежнему быть в ADMIN_EMAILS. На POST сверяется CSRF-токен. */
-function requireAdmin(c: Ctx): AdminView {
+export function requireAdmin(c: Ctx): AdminView {
     const token = cookies(c.req)[COOKIE];
     const s = findSession(token, 'admin');
     if (!s || !isAdminEmail(s.subject)) throw new HttpError(401, 'Войдите');
@@ -409,6 +413,9 @@ const ACTIONS: Record<string, string> = {
     'user.sessions.revoke': 'Завершены сеансы',
     'user.block': 'Заблокирован',
     'user.unblock': 'Разблокирован',
+    'db.insert': 'Добавлена строка в базу',
+    'db.update': 'Изменена строка в базе',
+    'db.delete': 'Удалена строка из базы',
 };
 
 function auditTable(rows: ReturnType<typeof auditLog>, withUser: boolean) {
