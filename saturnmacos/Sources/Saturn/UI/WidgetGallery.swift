@@ -10,7 +10,7 @@ struct WidgetGallery: View {
     @State private var size: WidgetSize = .compact
 
     private var filtered: [WidgetKind] {
-        WidgetKind.allCases.filter { kind in
+        WidgetKind.defaults.filter { kind in
             (category == nil || kind.category == category) &&
             (query.isEmpty || kind.title.localizedCaseInsensitiveContains(query) || kind.subtitle.localizedCaseInsensitiveContains(query))
         }
@@ -21,7 +21,7 @@ struct WidgetGallery: View {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("Библиотека виджетов").font(.system(size: 26, weight: .bold, design: .rounded))
-                    Text("\(WidgetKind.allCases.count) виджетов, у каждого три размера и два стиля").font(Theme.text(13)).foregroundStyle(Theme.muted)
+                    Text("\(WidgetKind.defaults.count) виджета, у каждого три размера и два стиля").font(Theme.text(13)).foregroundStyle(Theme.muted)
                 }
                 Spacer()
                 Button { dismiss() } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 24)) }

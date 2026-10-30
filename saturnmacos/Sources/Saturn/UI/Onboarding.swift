@@ -66,7 +66,7 @@ struct OnboardingView: View {
     private var story: some View {
         VStack(alignment: .leading, spacing: 0) {
             Spacer()
-            SaturnAvatar(size: 56).padding(.bottom, 26)
+            SaturnBrandMark(size: 56, color: .white).padding(.bottom, 26)
             MonoLabel("Шаг \(step.rawValue + 1) из \(Step.allCases.count)", color: .white.opacity(0.5)).padding(.bottom, 14)
             Group {
                 switch step {

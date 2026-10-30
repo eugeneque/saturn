@@ -307,6 +307,32 @@ struct SidebarRow: View {
     }
 }
 
+/// Знак с лендинга: окружность, наклонное кольцо и спутник.
+struct SaturnBrandMark: View {
+    var size: CGFloat = 32
+    var color: Color = Theme.ink
+
+    var body: some View {
+        Canvas { ctx, bounds in
+            let side = min(bounds.width, bounds.height)
+            let scale = side / 40
+            let x = (bounds.width - side) / 2, y = (bounds.height - side) / 2
+            var mark = ctx
+            mark.translateBy(x: x, y: y)
+            mark.scaleBy(x: scale, y: scale)
+            mark.stroke(Path(ellipseIn: CGRect(x: 11, y: 11, width: 18, height: 18)), with: .color(color), lineWidth: 2.2)
+            let ring = Path(ellipseIn: CGRect(x: 3, y: 14.5, width: 34, height: 11))
+            let transform = CGAffineTransform(translationX: 20, y: 20)
+                .rotated(by: -27 * .pi / 180)
+                .translatedBy(x: -20, y: -20)
+            mark.stroke(ring.applying(transform), with: .color(color), lineWidth: 2.2)
+            mark.fill(Path(ellipseIn: CGRect(x: 29, y: 4, width: 4, height: 4)), with: .color(color))
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
 /// Аватар — Saturn в градиентном кольце своих двух цветов.
 struct SaturnAvatar: View {
     var size: CGFloat = 32

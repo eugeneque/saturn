@@ -229,7 +229,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
     <div class="side-inner">
     <div class="side-top">
       <div class="side-brand">
-        <span class="side-logo"></span><span class="grow">Saturn</span>
+        <span class="side-logo" aria-hidden="true"></span><span class="grow">saturn</span>
         <button class="icon-btn side-collapse" title="Скрыть сайдбар (⌘\\)" onClick=${onCollapse}><${Icon} name="panel-left" /></button>
       </div>
       <label class="field side-search"><${Icon} name="search" style=${{ color: 'var(--muted)', fontSize: '13px' }} />

@@ -33,7 +33,7 @@ struct ProView: View {
             VStack(alignment: .leading, spacing: 30) {
                 Moment(corners: ("Ask questions.", "Saturn Pro", "Get answers.")) {
                     VStack(spacing: 14) {
-                        SaturnAvatar(size: 64)
+                        SaturnBrandMark(size: 64, color: .white)
                         (Text("Saturn ") + Text("Pro").italic())
                             .font(Theme.display(56)).tracking(-1.5).foregroundStyle(.white)
                         Text("Для тех, кто держит в голове слишком много.")

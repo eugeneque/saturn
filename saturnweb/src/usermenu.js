@@ -63,8 +63,8 @@ function Invitations({ close }) {
   };
   return html`<div class="modal-head"><div class="row"><span class="um-ico-lg"><${Icon} name="user-plus" /></span><div class="grow"><div style="font-weight:600;font-size:15px">Приглашения</div><div class="muted" style="font-size:12.5px">Совместная работа над пространствами</div></div></div></div>
     <div class="modal-body"><div class="side-custom-h" style="margin-top:0">Пригласить в пространство</div>
-      <select class="winput" value=${spaceId} onChange=${e => setSpaceId(e.target.value)}>${db.spaces.map(s => html`<option value=${s.id}>${s.icon} ${s.name}</option>`)}</select>
-      <div class="row" style="margin-top:12px"><input class="winput grow" type="email" placeholder="Почта пользователя" value=${email} onInput=${e => setEmail(e.target.value)} /><button class="btn primary" disabled=${!spaceId || !email.trim() || busy} onClick=${invite}>Пригласить</button></div>
+      <label class="label" for="invite-space">Пространство</label><select id="invite-space" class="winput" value=${spaceId} onChange=${e => setSpaceId(e.target.value)}>${db.spaces.map(s => html`<option value=${s.id}>${s.icon} ${s.name}</option>`)}</select>
+      <div class="row" style="margin-top:12px"><input aria-label="Почта пользователя" class="winput grow" type="email" placeholder="Почта пользователя" value=${email} onInput=${e => setEmail(e.target.value)} /><button class="btn primary" disabled=${!spaceId || !email.trim() || busy} onClick=${invite}>Пригласить</button></div>
       <div class="muted" style="margin-top:8px">Приглашение появится во входящих пользователя Saturn.</div>
     </div><div class="modal-foot"><button class="btn" onClick=${close}>Закрыть</button></div>`;
 }

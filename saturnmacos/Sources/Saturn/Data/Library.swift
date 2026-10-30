@@ -417,7 +417,7 @@ final class Library: ObservableObject {
             ]]],
         ]))
         createSpace(name: "Работа", icon: "💼")
-        for kind in WidgetKind.defaults { addWidget(kind, style: kind == .greeting || kind == .calendar ? .color : .monochrome) }
+        for kind in WidgetKind.defaults { addWidget(kind, size: .standard, style: .color) }
         if let id = pages.first(where: { $0.title.hasPrefix("Добро") })?.id {
             db.run("UPDATE pages SET icon = '👋' WHERE id = ?", [id])
         }

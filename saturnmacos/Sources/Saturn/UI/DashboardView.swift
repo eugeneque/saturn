@@ -1,63 +1,83 @@
 import SwiftUI
 
-/// Дашборд: собственная сетка виджетов из четырёх колонок.
+/// Главная: текстовый гид и четыре настраиваемых инструмента справа.
 struct DashboardView: View {
     @EnvironmentObject var library: Library
+    @EnvironmentObject var workspace: Workspace
     @State private var editing = false
     @State private var showingGallery = false
 
+    private let kinds: [WidgetKind] = [.weather, .mail, .calendar, .news]
     var body: some View {
         GeometryReader { geo in
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    header
-                    AIBanner()
-
-                    if library.widgets.isEmpty {
-                        VStack(spacing: 12) {
-                            Image(systemName: "square.grid.2x2").font(.system(size: 30, weight: .medium)).foregroundStyle(Theme.accent(.agent))
-                            SerifTitle("Пустой", italic: "холст", size: 24)
-                            Text("Соберите свой дашборд из \(WidgetKind.allCases.count) виджетов.").font(Theme.text(13)).foregroundStyle(Theme.muted)
-                            Button("Открыть библиотеку") { showingGallery = true }.buttonStyle(PrimaryButtonStyle())
+                VStack(alignment: .leading, spacing: 30) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 10) {
+                            MonoLabel(Date().formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                            SerifTitle("Главная", size: 38)
                         }
-                        .frame(maxWidth: .infinity).padding(.vertical, 60).card()
-                    } else {
-                        WidgetGrid(width: min(geo.size.width, 1180) - 80, editing: editing) { showingGallery = true }
+                        Spacer()
+                        Button(editing ? "Готово" : "Настроить") { withAnimation { editing.toggle() } }.buttonStyle(QuietButtonStyle())
                     }
-                }
-                .padding(.horizontal, 40).padding(.top, 34).padding(.bottom, 40)
-                .frame(maxWidth: 1180, alignment: .leading)
-                .frame(maxWidth: .infinity)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .top, spacing: 40) {
+                            guide.frame(width: max(320, (geo.size.width - 120) * 0.43))
+                            instruments(width: max(340, (geo.size.width - 120) * 0.57))
+                        }
+                        VStack(alignment: .leading, spacing: 30) { guide; instruments(width: max(280, geo.size.width - 80)) }
+                    }
+                }.padding(40).frame(maxWidth: 1400).frame(maxWidth: .infinity)
             }
         }
         .sheet(isPresented: $showingGallery) { WidgetGallery() }
+        .onAppear {
+            guard library.setting("home.curated.v1") == nil else { return }
+            for kind in kinds where !library.widgets.contains(where: { $0.kind == kind }) { library.addWidget(kind, size: .standard) }
+            library.setSetting("home.curated.v1", "1")
+        }
     }
-
-    private var header: some View {
-        HStack(alignment: .bottom, spacing: 10) {
+    private var guide: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            MonoLabel("ВАШЕ ПРОСТРАНСТВО")
+            SerifTitle("Освободите место", italic: "для важного.", size: 42)
+            Text("Соберите мысли, планы и знания в одном месте. Начните с небольшой записи — остальное сложится по ходу дня.")
+                .font(Theme.text(17)).foregroundStyle(Theme.muted).lineSpacing(6)
+            guideStep("01", "Запишите мысль", "Создайте страницу для идеи, заметки или нового проекта.")
+            guideStep("02", "Спланируйте день", "Посмотрите встречи и оставьте время для себя.")
+            guideStep("03", "Оставайтесь на связи", "Откройте почту и ответьте на важные сообщения.")
+        }
+    }
+    private func guideStep(_ number: String, _ title: String, _ detail: String) -> some View {
+        Button {
+            if number == "02" { workspace.open(.calendar) }
+            else if number == "03" { workspace.open(.mail) }
+            else {
+                let space = library.spaces.first?.id ?? library.createSpace(name: "Личное")
+                workspace.open(.page(library.createPage(space: space, folder: nil)))
+            }
+        } label: {
+        HStack(alignment: .top, spacing: 18) {
+            MonoLabel(number)
             VStack(alignment: .leading, spacing: 8) {
-                MonoLabel(Date().formatted(.dateTime.weekday(.wide).day().month(.wide)))
-                SerifTitle("Дашборд", size: 34)
+                Text(title).font(Theme.text(20))
+                Text(detail).font(Theme.text(15)).foregroundStyle(Theme.muted)
             }
-            Spacer()
+        }.padding(.vertical, 18).frame(maxWidth: .infinity, alignment: .leading)
+        }.buttonStyle(.plain)
+    }
+    private func instruments(width: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Сегодня под рукой").font(Theme.text(20))
             if editing {
-                Menu {
-                    ForEach(DashboardWidgetStyle.allCases) { style in
-                        Button { withAnimation(.easeOut(duration: 0.25)) { library.setAllWidgetsStyle(style) } } label: {
-                            Label(style.title, systemImage: style.symbol)
-                        }
+                HStack {
+                    ForEach(kinds.filter { kind in !library.widgets.contains { $0.kind == kind } }) { kind in
+                        Button("+ " + kind.title) { withAnimation { library.addWidget(kind, size: .standard) } }.buttonStyle(QuietButtonStyle())
                     }
-                } label: { Label("Стиль для всех", systemImage: "paintpalette") }
-                .menuStyle(.borderlessButton).fixedSize()
-                .padding(.horizontal, 11).frame(height: 28)
-                .background(RoundedRectangle(cornerRadius: Theme.controlRadius - 2, style: .continuous).fill(Theme.surface))
-                .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius - 2, style: .continuous).strokeBorder(Theme.line))
+                }
+                Text("Перетаскивайте карточки. Цвет, размер и удаление — в контекстном меню.").font(Theme.text(13)).foregroundStyle(Theme.muted)
             }
-            Button { showingGallery = true } label: { Label("Добавить виджет", systemImage: "plus") }
-                .buttonStyle(QuietButtonStyle())
-                .accessibilityIdentifier("open-widget-gallery")
-            Button(editing ? "Готово" : "Настроить") { withAnimation(.easeOut(duration: 0.2)) { editing.toggle() } }
-                .buttonStyle(PrimaryButtonStyle())
+            WidgetGrid(width: width, editing: editing) { showingGallery = true }.frame(width: width)
         }
     }
 }
@@ -97,7 +117,7 @@ struct WidgetGrid: View {
     let editing: Bool
     let openGallery: () -> Void
 
-    static let rowHeight: CGFloat = 172
+    static let rowHeight: CGFloat = 260
     static let spacing: CGFloat = 14
 
     /// Растягивание за ручку: виджет стоит на месте, за курсором тянется сетка; размер меняется на отпускании.
@@ -116,13 +136,14 @@ struct WidgetGrid: View {
     @State private var translation: CGSize = .zero
     @State private var resizing: Resize?
 
-    private var columns: Int { width >= 700 ? 4 : 2 }
+    private var columns: Int { 4 }
     private var cell: CGFloat { (width - Self.spacing * CGFloat(columns - 1)) / CGFloat(columns) }
 
     private var items: [Widget] {
-        guard let order else { return library.widgets }
+        let allowed = library.widgets.filter { [.weather, .mail, .calendar, .news].contains($0.kind) }
+        guard let order else { return allowed }
         let byID = Dictionary(uniqueKeysWithValues: library.widgets.map { ($0.id, $0) })
-        return order.compactMap { byID[$0] }
+        return order.compactMap { byID[$0] }.filter { [.weather, .mail, .calendar, .news].contains($0.kind) }
     }
 
     private func size(_ w: Widget) -> WidgetSize { w.size }
@@ -245,7 +266,10 @@ struct WidgetGrid: View {
     private func move(_ w: Widget, by delta: Int) {
         var ids = library.widgets.map(\.id)
         guard let i = ids.firstIndex(of: w.id) else { return }
-        let j = min(max(i + delta, 0), ids.count - 1)
+        let visible = items.map(\.id)
+        guard let at = visible.firstIndex(of: w.id) else { return }
+        let next = min(max(at + delta, 0), visible.count - 1)
+        guard let j = ids.firstIndex(of: visible[next]) else { return }
         ids.swapAt(i, j)
         withAnimation(spring) { library.reorderWidgets(ids) }
     }
@@ -400,6 +424,11 @@ struct WidgetGrid: View {
         Picker("Размер", selection: Binding(get: { w.size }, set: { s in withAnimation(spring) { library.setWidgetSize(w.id, s) } })) {
             ForEach(WidgetSize.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) }
         }
+        Menu("Цвет") {
+            ForEach(["theme", "60A5FA", "B6CB55", "A78BFA", "F2AE72"], id: \.self) { value in
+                Button(["theme": "Цвет темы", "60A5FA": "Небесный", "B6CB55": "Лайм", "A78BFA": "Лавандовый", "F2AE72": "Тёплый"][value] ?? value) { library.setSetting("home.tint." + w.id, value) }
+            }
+        }
         Picker("Стиль", selection: Binding(get: { w.style }, set: { library.setWidgetStyle(w.id, $0) })) {
             ForEach(DashboardWidgetStyle.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) }
         }
@@ -407,7 +436,7 @@ struct WidgetGrid: View {
         Button("Переместить раньше") { move(w, by: -1) }
         Button("Переместить позже") { move(w, by: 1) }
         Divider()
-        Button("Убрать с дашборда", role: .destructive) { withAnimation(spring) { library.removeWidget(w.id) } }
+        Button("Убрать с главной", role: .destructive) { withAnimation(spring) { library.removeWidget(w.id) } }
     }
 }
 
@@ -434,6 +463,7 @@ struct GridMesh: View {
 
 /// Поверхность и палитра виджета; что внутри — решает сам виджет по `widgetSize`.
 struct WidgetCard: View {
+    @EnvironmentObject var library: Library
     @EnvironmentObject var music: MusicHub
     let widget: Widget
     let size: WidgetSize
@@ -442,12 +472,19 @@ struct WidgetCard: View {
         let kind = widget.kind
         // У музыки акцент — цвет обложки.
         let tint = kind == .music && music.track != nil ? music.tint : nil
-        let palette = WidgetPalette(style: widget.style, accent: tint ?? Color(hex: kind.accentHex), symbol: kind.symbol)
+        let selected = library.setting("home.tint." + widget.id) ?? "theme"
+        let accent = UInt32(selected, radix: 16).map { Color(hex: $0) } ?? Theme.accent(.agent)
+        let palette = WidgetPalette(style: widget.style, accent: tint ?? accent, symbol: kind.symbol)
         WidgetContent(kind: kind)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .environment(\.widgetPalette, palette)
             .environment(\.widgetSize, size)
-            .dashboardWidgetSurface(widget.style, padding: kind == .saturn ? 0 : 16)
+            .padding(20)
+            .background(Theme.surface)
+            .background { RoundedRectangle(cornerRadius: 28).fill(accent.opacity(0.14)) }
+            .overlay { RoundedRectangle(cornerRadius: 28).fill(RadialGradient(colors: [accent.opacity(widget.style == .color ? 0.2 : 0.04), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 280)).allowsHitTesting(false) }
+            .clipShape(RoundedRectangle(cornerRadius: 28))
+            .overlay { RoundedRectangle(cornerRadius: 28).strokeBorder(Theme.line) }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("\(kind.title), \(size.title.lowercased())")
     }

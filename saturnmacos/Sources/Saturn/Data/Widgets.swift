@@ -49,7 +49,7 @@ enum WidgetKind: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    static let defaults: [WidgetKind] = [.greeting, .weather, .rates, .worldClock, .recent, .quickNote, .news, .tasks, .stats, .mail]
+    static let defaults: [WidgetKind] = [.weather, .mail, .calendar, .news]
 
     var title: String {
         switch self {

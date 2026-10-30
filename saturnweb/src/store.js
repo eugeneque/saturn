@@ -253,7 +253,7 @@ export async function setSecret(key, value) {
 
 // MARK: - Первый вход
 
-export const DEFAULT_WIDGETS = ['greeting', 'weather', 'rates', 'worldClock', 'recent', 'quickNote', 'news', 'tasks', 'stats', 'mail'];
+export const DEFAULT_WIDGETS = ['weather', 'mail', 'calendar', 'news'];
 
 /** Пустой аккаунт: пространства из онбординга (или «Личное» и «Работа»), приветствие и виджеты — как seed() в macOS. */
 export async function seed(spaces) {

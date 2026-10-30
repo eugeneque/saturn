@@ -81,7 +81,9 @@ struct Sidebar: View {
 
     /// Справа от светофора — кнопка «скрыть сайдбар», видна по наведению на сайдбар.
     private var brand: some View {
-        HStack {
+        HStack(spacing: 6) {
+            SaturnBrandMark(size: 22)
+            Text("saturn").font(.system(size: 17, weight: .medium)).tracking(-1.1).foregroundStyle(Theme.ink)
             Spacer()
             Button { withAnimation(.spring(response: 0.38, dampingFraction: 0.88)) { sidebarHidden = true } } label: {
                 Image(systemName: "sidebar.left")
@@ -192,7 +194,7 @@ struct Sidebar: View {
                     Button("Новая папка") { newFolder(space: space.id, parent: nil) }
                     Divider()
                     Button("Переименовать") { startRename(space.id, space.name) }
-                    Button("Удалить", role: .destructive) { pendingDelete = .space(space) }
+                    if library.setting("sync.shared.\(space.id)") != "1" { Button("Удалить", role: .destructive) { pendingDelete = .space(space) } }
                 }
                 .dropDestination(for: String.self) { items, _ in drop(items, space: space.id, folder: nil) }
 

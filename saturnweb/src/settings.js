@@ -46,8 +46,7 @@ function Settings({ initial, close, onTheme }) {
     </div>`,
     profile: () => html`<${Profile} />`,
     saturn: () => html`<div class="set-group">
-      <${Row} title="Основной цвет" detail="Тело Saturn и акцент приложения"><${Swatches} k="saturn.planet" def="sky" /><//>
-      <${Row} title="Цвет кольца" detail="Перелив и кольцо"><${Swatches} k="saturn.ring" def="violet" skip=${['agent']} /><//>
+      <${Row} title="Основной цвет" detail="Акцент приложения и карточек Главной"><${Swatches} k="saturn.planet" def="sky" /><//>
       <${FlagRow} k="meetings.offer" title="Записи встреч" detail="Кнопка «Записать встречу» в сайдбаре: микрофон и звук вкладки со звонком" />
     </div>`,
     ai: () => html`<div class="muted" style="margin-bottom:14px">${S.db.models.length ? `Работает подключённая модель: ${modelTitle(S.db.models.find((m) => m.id === S.setting('ai.default')) || S.db.models[0])}.` : 'Автоматика с моделью включится, когда вы подключите модель в «Приложениях».'}</div>

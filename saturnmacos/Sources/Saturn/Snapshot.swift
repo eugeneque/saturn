@@ -125,13 +125,12 @@ enum Snapshot {
         playing: true, app: "Google Chrome", bundleID: "com.google.Chrome", kind: .browser, artworkID: nil)
 
     static func icon(to url: URL) {
-        let view = Canvas { ctx, size in
-            // Сетка macOS: квадрат 824 в холсте 1024, мягкая тень снизу.
-            let tile = CGRect(x: 100, y: 100, width: 824, height: 824)
-            var shadow = ctx
-            shadow.addFilter(.shadow(color: .black.opacity(0.35), radius: 18, y: 12))
-            shadow.fill(Path(roundedRect: tile, cornerRadius: 824 * 0.24, style: .continuous), with: .color(.black))
-            Saturn.drawIcon(ctx, in: tile, pose: pose(.idle, look: CGPoint(x: 0.45, y: 0.1)))
+        let view = ZStack {
+            RoundedRectangle(cornerRadius: 824 * 0.24, style: .continuous)
+                .fill(Color.white)
+                .frame(width: 824, height: 824)
+                .shadow(color: .black.opacity(0.18), radius: 18, y: 12)
+            SaturnBrandMark(size: 590, color: Color(hex: 0x202020))
         }
         .frame(width: 1024, height: 1024)
         let r = ImageRenderer(content: view)

@@ -20,10 +20,10 @@ struct WidgetPalette {
     init(style: DashboardWidgetStyle, accent: Color, symbol: String = "circle") {
         self.style = style
         self.symbol = symbol
-        primary = .white
-        secondary = .white.opacity(0.6)
-        tertiary = .white.opacity(0.34)
-        field = .white.opacity(0.075)
+        primary = Theme.ink
+        secondary = Theme.muted
+        tertiary = Theme.faint
+        field = Theme.hover
         switch style {
         case .color:
             self.accent = accent
@@ -31,9 +31,9 @@ struct WidgetPalette {
             number = accent
             signal = accent
         case .monochrome:
-            self.accent = .white
+            self.accent = Theme.ink
             accentForeground = Color(hex: 0x141416)
-            number = .white
+            number = Theme.ink
             signal = WidgetPalette.red
         }
     }

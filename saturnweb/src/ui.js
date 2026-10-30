@@ -239,53 +239,7 @@ export const Moment = ({ children, class: cls = '', style, corners }) => html`
  * Упрощённая версия Notch/SaturnView.swift: без чёлки, только для экранов приложения.
  */
 export function SaturnMascot({ size = 78, planet = 'sky', ring = 'violet', mood = 'idle' }) {
-  const ref = useRef();
-  useEffect(() => {
-    const c = ref.current, ctx = c.getContext('2d');
-    const d = devicePixelRatio || 1;
-    c.width = size * d; c.height = size * d; ctx.scale(d, d);
-    let raf, look = { x: 0, y: 0 }, target = { x: 0, y: 0 }, nextBlink = performance.now() + 2000, blink = 0;
-    const a = paintHex(planet), b = paintHex(ring);
-    const move = (e) => {
-      const r = c.getBoundingClientRect();
-      const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
-      const len = Math.hypot(dx, dy) || 1, k = Math.min(1, len / 300);
-      target = { x: dx / len * k, y: dy / len * k };
-    };
-    addEventListener('mousemove', move);
-    const draw = (t) => {
-      const s = size, cx = s / 2, cy = s / 2, R = s * 0.3;
-      look.x += (target.x - look.x) * 0.12; look.y += (target.y - look.y) * 0.12;
-      if (t > nextBlink) { blink = t; nextBlink = t + 2500 + Math.random() * 3000; }
-      const bl = blink && t - blink < 140 ? 1 - Math.abs((t - blink) / 70 - 1) : 0;
-      const wob = Math.sin(t / 700) * 0.03;
-      ctx.clearRect(0, 0, s, s);
-      // Кольцо сзади
-      ctx.save(); ctx.translate(cx, cy); ctx.rotate(-0.32);
-      ctx.strokeStyle = b; ctx.lineWidth = s * 0.035; ctx.globalAlpha = 0.9;
-      ctx.beginPath(); ctx.ellipse(0, 0, R * 1.75, R * 0.5, 0, Math.PI, Math.PI * 2); ctx.stroke(); ctx.restore();
-      // Тело
-      const g = ctx.createRadialGradient(cx - R * 0.4, cy - R * 0.5, R * 0.1, cx, cy, R * 1.2);
-      g.addColorStop(0, '#fff'); g.addColorStop(0.18, a); g.addColorStop(1, b);
-      ctx.fillStyle = g; ctx.globalAlpha = 1;
-      ctx.beginPath(); ctx.ellipse(cx, cy, R * (1 + wob), R * (1 - wob), 0, 0, Math.PI * 2); ctx.fill();
-      // Кольцо спереди
-      ctx.save(); ctx.translate(cx, cy); ctx.rotate(-0.32);
-      ctx.strokeStyle = b; ctx.lineWidth = s * 0.035;
-      ctx.beginPath(); ctx.ellipse(0, 0, R * 1.75, R * 0.5, 0, 0, Math.PI); ctx.stroke(); ctx.restore();
-      // Лицо
-      const fx = cx + look.x * R * 0.35, fy = cy + look.y * R * 0.3 - R * 0.05;
-      ctx.fillStyle = '#0B0C10';
-      const eh = Math.max(0.12, 1 - bl) * R * 0.13;
-      for (const dx of [-R * 0.28, R * 0.28]) { ctx.beginPath(); ctx.ellipse(fx + dx, fy, R * 0.1, mood === 'sleep' ? R * 0.025 : eh, 0, 0, Math.PI * 2); ctx.fill(); }
-      ctx.strokeStyle = '#0B0C10'; ctx.lineWidth = s * 0.018; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.arc(fx, fy + R * 0.18, R * 0.13, 0.2 * Math.PI, 0.8 * Math.PI); ctx.stroke();
-      raf = requestAnimationFrame(draw);
-    };
-    raf = requestAnimationFrame(draw);
-    return () => { cancelAnimationFrame(raf); removeEventListener('mousemove', move); };
-  }, [size, planet, ring, mood]);
-  return html`<canvas ref=${ref} style=${{ width: size + 'px', height: size + 'px', display: 'block' }}></canvas>`;
+  return html`<img src="./assets/brand/saturn-mark.svg" width=${size} height=${size} alt="Saturn" />`;
 }
 
 // MARK: - Аватар профиля

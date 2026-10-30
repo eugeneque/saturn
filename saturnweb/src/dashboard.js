@@ -1,126 +1,31 @@
-// Дашборд: сетка виджетов из четырёх колонок — как UI/DashboardView.swift и UI/WidgetGallery.swift.
-// «Настроить»: перетаскивание меняет порядок, ручка справа растягивает до 1, 2 или 4 колонок, крестик убирает.
-import { useState } from '../vendor/preact-htm.js';
+import { useEffect, useState } from '../vendor/preact-htm.js';
+import { html, Icon, Mono, Serif } from './ui.js';
 import * as S from './store.js';
-import { html, Icon, menu, modal, Mono, SearchField, Serif } from './ui.js';
-import { CATEGORIES, clampSpan, isMono, KINDS, kindInfo, SIZES } from './widgets/kinds.js';
-import { RENDER } from './widgets/widgets.js';
-
-/** Внутренности виджета ловят ошибки сами — один сломанный не роняет весь дашборд. */
-function Body({ w }) {
-  const R = RENDER[w.kind];
-  try { return R ? html`<${R} size=${clampSpan(w.span)} />` : null; } catch { return html`<div class="dim small">Виджет не загрузился</div>`; }
-}
-
-export function WidgetCard({ w, editing, onDrag, dragging, onDropOn }) {
-  const info = kindInfo(w.kind);
-  const span = clampSpan(w.span);
-  const cols = SIZES[span].cols;
-  const resize = (e) => {
-    e.preventDefault(); e.stopPropagation();
-    const card = e.currentTarget.parentElement, grid = card.parentElement;
-    const colW = (grid.clientWidth - 14 * 3) / 4;
-    const x0 = e.clientX, w0 = card.offsetWidth;
-    const move = (ev) => { card.style.width = Math.max(colW * 0.6, w0 + ev.clientX - x0) + 'px'; card.style.zIndex = 5; };
-    const up = (ev) => {
-      removeEventListener('pointermove', move); removeEventListener('pointerup', up);
-      const c = (w0 + ev.clientX - x0) / (colW + 14);
-      const best = [1, 2, 3].reduce((a, b) => (Math.abs(SIZES[b].cols - c) < Math.abs(SIZES[a].cols - c) ? b : a), span);
-      card.style.width = ''; card.style.zIndex = '';
-      if (best !== span) S.updateWidget(w.id, { span: best });
-    };
-    addEventListener('pointermove', move); addEventListener('pointerup', up);
-  };
-  const context = (e) => {
-    e.preventDefault();
-    menu(e, [
-      { header: info.title },
-      { label: 'Размер', items: [1, 2, 3].map((s) => ({ label: (s === span ? '✓ ' : '') + SIZES[s].title, action: () => S.updateWidget(w.id, { span: s }) })) },
-      { label: 'Стиль', items: [['color', 'Цветной'], ['monochrome', 'Монохромный']].map(([k, t]) => ({ label: ((isMono(w) ? 'monochrome' : 'color') === k ? '✓ ' : '') + t, action: () => S.updateWidget(w.id, { config: k }) })) },
-      { label: 'Переместить раньше', action: () => shift(w, -1) },
-      { label: 'Переместить позже', action: () => shift(w, 1) }, '-',
-      { label: 'Убрать с главной', danger: true, action: () => S.removeWidget(w.id) },
-    ]);
-  };
-  return html`<div class=${'widget' + (isMono(w) ? ' mono-style' : '') + (dragging ? ' dragging' : '') + (cols === 4 ? ' span-4' : '')}
-    style=${{ gridColumn: `span ${cols}`, '--a': isMono(w) ? '#F2F1EC' : info.accent }}
-    draggable=${editing} onDragStart=${(e) => { e.dataTransfer.setData('text/saturn-widget', w.id); onDrag?.(w.id); }} onDragEnd=${() => onDrag?.(null)}
-    onDragOver=${(e) => { if (editing) { e.preventDefault(); onDropOn?.(w.id); } }} onContextMenu=${context}>
-    <${Body} w=${w} />
-    ${editing ? html`<div class="w-edit">
-      <button title="Цветной / монохромный" onClick=${() => S.updateWidget(w.id, { config: isMono(w) ? 'color' : 'monochrome' })}><${Icon} name="palette" /></button>
-      <button title="Убрать" onClick=${() => S.removeWidget(w.id)}><${Icon} name="x" /></button></div>
-      <div class="w-resize" title="Потяните, чтобы сменить размер" onPointerDown=${resize}></div>
-      <div style="position:absolute;inset:0;z-index:2"></div>` : null}
-  </div>`;
-}
-
-function shift(w, by) {
-  const ids = S.db.widgets.map((x) => x.id);
-  const i = ids.indexOf(w.id), j = i + by;
-  if (j < 0 || j >= ids.length) return;
-  [ids[i], ids[j]] = [ids[j], ids[i]];
-  S.reorderWidgets(ids);
-}
-
-export function openGallery() {
-  modal((close) => html`<${Gallery} close=${close} />`, { size: 'xwide' });
-}
-
-function Gallery({ close }) {
-  const [cat, setCat] = useState('all');
-  const [q, setQ] = useState('');
-  const [size, setSize] = useState(2);
-  const [style, setStyle] = useState('color');
-  const list = Object.keys(KINDS).filter((k) => (cat === 'all' || kindInfo(k).category === cat) &&
-    (!q || (kindInfo(k).title + ' ' + kindInfo(k).subtitle).toLowerCase().includes(q.toLowerCase())));
-  return html`<div class="modal-head row"><div class="grow"><div style="font:700 26px var(--sans)">Библиотека виджетов</div>
-      <div class="muted">${Object.keys(KINDS).length} виджетов, у каждого три размера и два стиля</div></div>
-      <button class="icon-btn" onClick=${close} title="Закрыть"><${Icon} name="x" /></button></div>
-    <div class="modal-body col" style="gap:14px">
-      <div class="row" style="flex-wrap:wrap"><div style="width:240px"><${SearchField} value=${q} onInput=${setQ} placeholder="Найти виджет" /></div>
-        <div class="seg">${[['all', 'Все'], ...Object.entries(CATEGORIES)].map(([k, t]) => html`<button class=${cat === k ? 'on' : ''} onClick=${() => setCat(k)}>${t}</button>`)}</div>
-        <span class="spacer"></span>
-        <div class="seg">${[1, 2, 3].map((s) => html`<button class=${size === s ? 'on' : ''} onClick=${() => setSize(s)}>${SIZES[s].title}</button>`)}</div>
-        <div class="seg">${[['color', 'Цветной'], ['monochrome', 'Монохромный']].map(([k, t]) => html`<button class=${style === k ? 'on' : ''} onClick=${() => setStyle(k)}>${t}</button>`)}</div></div>
-      <div style=${{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${size === 1 ? 210 : size === 2 ? 420 : 860}px, 1fr))`, gap: '16px' }}>
-        ${list.map((k) => { const info = kindInfo(k); return html`<div class="col" style="gap:8px">
-          <div class="wgrid" style="grid-template-columns:repeat(${SIZES[size].cols},1fr);pointer-events:none"><${WidgetCard} w=${{ id: 'preview-' + k, kind: k, span: size, config: style }} /></div>
-          <div class="row"><div class="grow"><b>${info.title}</b><div class="muted small">${info.subtitle}</div></div>
-            <button class="btn primary small" onClick=${() => { S.addWidget(k, size, style); close(); }}><${Icon} name="plus" /> Добавить</button></div></div>`; })}
-        ${!list.length ? html`<div class="empty-state"><b>Ничего не найдено</b><div>Попробуйте другое название или категорию.</div></div>` : null}
-      </div>
-    </div>`;
-}
-
+import { WidgetCard } from './legacy-dashboard.js';
+import { open } from './workspace.js';
+const KINDS = ['weather', 'mail', 'calendar', 'news'];
+const TITLES = {weather:'Погода', mail:'Почта', calendar:'Календарь', news:'Новости'};
 export function DashboardView() {
-  const db = S.useData();
-  const [editing, setEditing] = useState(false);
-  const [drag, setDrag] = useState(null);
-  const [order, setOrder] = useState(null);
-  const widgets = order ? order.map((id) => db.widgets.find((w) => w.id === id)).filter(Boolean) : db.widgets;
-
-  // Соседи расступаются на лету: порядок меняется при наведении, записывается на отпускании.
-  const over = (target) => {
-    if (!drag || drag === target) return;
-    const ids = (order || db.widgets.map((w) => w.id)).filter((id) => id !== drag);
-    ids.splice(ids.indexOf(target), 0, drag);
-    if (ids.join() !== (order || []).join()) setOrder(ids);
+  const db = S.useData(), [editing, setEditing] = useState(false), [drag, setDrag] = useState(null);
+  useEffect(() => {
+    if (S.setting('home.curated.v1')) return;
+    KINDS.forEach(k => { if (!S.db.widgets.some(w => w.kind === k)) S.addWidget(k, 2, 'color'); });
+    S.setSetting('home.curated.v1', '1');
+  }, []);
+  const widgets = db.widgets.filter(w => KINDS.includes(w.kind));
+  const move = target => {
+    if (!drag || target === drag) return;
+    const ids = db.widgets.map(w => w.id), from = ids.indexOf(drag), to = ids.indexOf(target);
+    if (from < 0 || to < 0) return;
+    ids.splice(from, 1); ids.splice(to, 0, drag); S.reorderWidgets(ids); setDrag(null);
   };
-  const end = () => { if (order) S.reorderWidgets(order); setOrder(null); setDrag(null); };
-
-  return html`<div class="scroll"><div class=${'dash' + (editing ? ' editing' : '')}>
-    <div class="section-head">
-      <div class="grow"><${Mono}>${new Date().toLocaleDateString('ru', { weekday: 'long', day: 'numeric', month: 'long' })}<//><${Serif} lead="Главная" size=${34} style=${{ marginTop: '8px' }} /></div>
-      ${editing ? html`<button class="btn" onClick=${(e) => menu(e.currentTarget, [{ label: 'Цветной', action: () => S.setAllWidgetsStyle('color') }, { label: 'Монохромный', action: () => S.setAllWidgetsStyle('monochrome') }])}><${Icon} name="palette" /> Стиль для всех</button>` : null}
-      <button class="btn" onClick=${() => setEditing(!editing)}>${editing ? 'Готово' : html`<${Icon} name="sliders-horizontal" /> Настроить`}</button>
-      <button class="btn primary" onClick=${openGallery}><${Icon} name="plus" /> Добавить виджет</button>
-    </div>
-    ${widgets.length ? html`<div class="wgrid" onDragEnd=${end} onDrop=${(e) => { e.preventDefault(); end(); }}>
-      ${widgets.map((w) => html`<${WidgetCard} key=${w.id} w=${w} editing=${editing} dragging=${drag === w.id} onDrag=${(id) => (id ? setDrag(id) : end())} onDropOn=${over} />`)}
-      ${editing ? html`<button class="wslot" onClick=${openGallery} title="Добавить виджет"><${Icon} name="plus" /></button>` : null}
-    </div>` : html`<div class="card" style="text-align:center;padding:50px">
-      <${Serif} lead="Пустой" italic="холст" size=${24} /><div class="muted" style="margin:6px 0 16px">Соберите свой дашборд из ${Object.keys(KINDS).length} виджетов.</div>
-      <button class="btn primary" onClick=${openGallery}>Открыть библиотеку</button></div>`}
-  </div></div>`;
+  return html`<div class="scroll"><main class="home home-concept">
+    <header class="home-header"><div><${Mono}>${new Date().toLocaleDateString('ru', {weekday:'long',day:'numeric',month:'long'})}<//><${Serif} lead="Главная" size=${38} /></div><button class="btn" onClick=${() => setEditing(!editing)}><${Icon} name="sliders-horizontal" />${editing ? 'Готово' : 'Настроить'}</button></header>
+    <div class="home-split"><section class="home-guide"><span class="home-eyebrow">ВАШЕ ПРОСТРАНСТВО</span><h1>Освободите место<br/><em>для важного.</em></h1><p>Соберите мысли, планы и знания в одном месте. Начните с небольшой записи — остальное сложится по ходу дня.</p>
+      ${[['01','Запишите мысль','Создайте страницу для идеи, заметки или нового проекта.','file-text',() => { const id = db.spaces[0]?.id || S.createSpace('Личное','🪐'); open({type:'page',id:S.createPage(id)}); }],['02','Спланируйте день','Посмотрите встречи и оставьте время для себя.','calendar',() => open({type:'calendar'})],['03','Оставайтесь на связи','Откройте почту и ответьте на важные сообщения.','mail',() => open({type:'mail'})]].map(([n,t,d,i,action]) => html`<button class="home-guide-step" onClick=${action}><span>${n}</span><div><h2>${t}</h2><p>${d}</p></div><${Icon} name="arrow-up-right" /></button>`)}
+    </section><aside class="home-instruments"><div class="home-section-title"><h2>Сегодня под рукой</h2><span class="muted">${widgets.length} / 4</span></div>
+      ${editing ? html`<div class="home-add">${KINDS.filter(k => !widgets.some(w => w.kind === k)).map(k => html`<button class="btn" onClick=${() => S.addWidget(k,2,'color')}>+ ${TITLES[k]}</button>`)}<p class="muted">Перетаскивайте карточки. Цвет, размер и удаление — в меню правой кнопки.</p></div>` : null}
+      <div class="wgrid home-widget-grid">${widgets.map(w => html`<div key=${w.id} class="home-widget-slot" style=${{gridColumn: w.span === 3 ? 'span 2' : 'span 1'}} draggable=${editing} onDragStart=${() => setDrag(w.id)} onDragEnd=${() => setDrag(null)} onDragOver=${e => { if(editing) e.preventDefault(); }} onDrop=${e => {e.preventDefault(); move(w.id);}}><${WidgetCard} w=${w} /></div>`)}</div>
+      ${!widgets.length ? html`<p class="home-empty">Здесь спокойно. Добавьте нужные блоки через «Настроить».</p>` : null}
+    </aside></div></main></div>`;
 }

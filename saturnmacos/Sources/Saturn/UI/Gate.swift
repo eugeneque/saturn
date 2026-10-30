@@ -35,7 +35,7 @@ struct GateView: View {
                 topBar
                 Spacer(minLength: 24)
                 VStack(spacing: 26) {
-                    SaturnAvatar(size: 78)
+                    SaturnBrandMark(size: 78, color: .white)
                     VStack(spacing: 12) {
                         SerifTitle(heading.0, italic: heading.1, size: 46)
                             .foregroundStyle(.white)
