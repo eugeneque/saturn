@@ -743,11 +743,16 @@ body { font-size: 15px; }
 .folder-card .ti { font-size: 14px; font-weight: 600; }
 .folder-card .row { justify-content: center; }
 .folder-card .grow { flex: initial; }
-.dock { width: fit-content; max-width: 100%; }
-.dock-btn { padding: 0 9px; }
-.dock-btn.on { flex-grow: 0; }
-.tabbar { height: 44px; padding: 0 8px; }
-.tab { height: 30px; min-width: 0; max-width: 190px; gap: 6px; font-size: 12px; border-radius: 8px; animation-duration: .18s; }
-.tab > .svg-i { width: 14px; height: 14px; }
-.tabbar .icon-btn { min-width: 28px; min-height: 28px; width: 28px; height: 28px; padding: 6px; }
+.dock { width: 100%; max-width: 100%; }
+.dock-btn { padding: 0 9px; justify-content: center; min-width: 0; flex: 1 1 0; }
+.dock-btn.on { flex: 1 1 0; }
+.dock-label, .dock-btn.on .dock-label { display: none; }
+.dock-ico { font-size: 17px; }
+.dock-btn { height: 36px; }
+.dock-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tabbar { height: 56px; padding: 0 12px; gap: 8px; }
+.tab { height: 40px; min-width: 120px; max-width: 260px; padding: 0 10px 0 12px; gap: 9px; font-size: 14px; border-radius: 10px; animation-duration: .22s; }
+.tab > .svg-i { width: 18px; height: 18px; }
+.tab .x { width: 22px; height: 22px; font-size: 11px; }
+.tabbar .icon-btn { min-width: 36px; min-height: 36px; width: 36px; height: 36px; padding: 8px; }
 @media (prefers-reduced-motion: reduce) { .tabbar *, .dock * { animation: none !important; transition: none !important; } }
