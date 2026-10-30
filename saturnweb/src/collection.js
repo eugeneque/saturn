@@ -11,7 +11,7 @@ function FolderCard({ f }) {
   const count = S.pageCount(f.id);
   const icons = S.pagesIn(f.spaceId, f.id).map((p) => p.icon).filter(Boolean).slice(0, 4);
   return html`<button class="page-card folder-card" style="padding:0;overflow:hidden;min-height:150px" onClick=${() => open({ type: 'folder', id: f.id })}>
-    <svg viewBox="0 0 200 92" style="width:100%;display:block" preserveAspectRatio="none">
+    <svg viewBox="0 0 200 92" style="width:100%;display:block" preserveAspectRatio="xMidYMid meet">
       <defs><linearGradient id=${`folder-front-${f.id}`} x2="0" y2="1">
         <stop stop-color="var(--muted)" stop-opacity=".85"/>
         <stop offset="1" stop-color="var(--muted)" stop-opacity=".7"/>
@@ -53,7 +53,7 @@ export function CollectionView({ space, folder }) {
       <button class="btn primary" onClick=${() => open({ type: 'page', id: S.createPage(space, folder ?? null) })}><${Icon} name="plus" /> Новая страница</button>
     <//>
     ${folders.length ? html`<div class="serif" style="font-size:22px;margin-bottom:12px">Папки</div>
-      <div class="grid-cards" style="margin-bottom:30px">${folders.map((x) => html`<${FolderCard} key=${x.id} f=${x} />`)}</div>` : null}
+      <div class="grid-cards folder-grid" style="margin-bottom:30px">${folders.map((x) => html`<${FolderCard} key=${x.id} f=${x} />`)}</div>` : null}
     <div class="serif" style="font-size:22px;margin-bottom:12px">Страницы</div>
     ${pages.length ? html`<div class="set-group">
       <div class="set-row" style="padding:8px 14px"><${Mono} style=${{ flex: 1 }}>Название<//><${Mono} style=${{ width: '200px' }}>Где<//><${Mono} style=${{ width: '150px' }}>Изменена<//></div>

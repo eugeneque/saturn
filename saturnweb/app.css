@@ -1,3 +1,4 @@
+@font-face { font-family: Onest; src: url("assets/fonts/Onest.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
 /* Saturn в браузере. Токены — те же, что UI/Theme.swift в macOS: «скелет Notion, душа Perplexity». */
 :root {
   --bg: #F7F6F3;
@@ -13,7 +14,7 @@
   --accent: #1F8A8A;
   --danger: #D9453B;
   --serif: "New York", ui-serif, "Iowan Old Style", Georgia, serif;
-  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --sans: "Onest", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
   --card-r: 14px;
   --ctl-r: 10px;
@@ -734,3 +735,19 @@ body { font-size: 15px; }
 .folder-sheet { transform:translateY(0) rotate(var(--sheet-angle)); transition:transform .3s cubic-bezier(.2,.8,.2,1); }
 .folder-card:is(:hover, :focus-visible) .folder-sheet { transform:translateY(-8px) rotate(var(--sheet-angle)); }
 @media (prefers-reduced-motion:reduce) { .folder-sheet { transition:none; } }
+
+/* Compact collection and shell controls. */
+.folder-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 220px)); justify-content: start; gap: 20px; }
+.folder-card { border: 0; background: transparent; box-shadow: none; text-align: center; }
+.folder-card > svg { aspect-ratio: 200 / 126; }
+.folder-card .ti { font-size: 14px; font-weight: 600; }
+.folder-card .row { justify-content: center; }
+.folder-card .grow { flex: initial; }
+.dock { width: fit-content; max-width: 100%; }
+.dock-btn { padding: 0 9px; }
+.dock-btn.on { flex-grow: 0; }
+.tabbar { height: 44px; padding: 0 8px; }
+.tab { height: 30px; min-width: 0; max-width: 190px; gap: 6px; font-size: 12px; border-radius: 8px; animation-duration: .18s; }
+.tab > .svg-i { width: 14px; height: 14px; }
+.tabbar .icon-btn { min-width: 28px; min-height: 28px; width: 28px; height: 28px; padding: 6px; }
+@media (prefers-reduced-motion: reduce) { .tabbar *, .dock * { animation: none !important; transition: none !important; } }

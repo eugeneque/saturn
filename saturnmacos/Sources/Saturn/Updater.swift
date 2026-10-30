@@ -26,6 +26,7 @@ final class Updater: NSObject, ObservableObject, SPUUpdaterDelegate, SPUStandard
         guard Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil else { return }
         controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: self)
         // Тихо качать и ставить при выходе — без вопросов «Установить сейчас?».
+        controller?.updater.automaticallyChecksForUpdates = true
         controller?.updater.automaticallyDownloadsUpdates = true
     }
 
