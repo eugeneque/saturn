@@ -10,12 +10,17 @@ const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 &
 function FolderCard({ f }) {
   const count = S.pageCount(f.id);
   const icons = S.pagesIn(f.spaceId, f.id).map((p) => p.icon).filter(Boolean).slice(0, 4);
-  return html`<button class="page-card" style="padding:0;overflow:hidden;min-height:150px" onClick=${() => open({ type: 'folder', id: f.id })}>
+  return html`<button class="page-card folder-card" style="padding:0;overflow:hidden;min-height:150px" onClick=${() => open({ type: 'folder', id: f.id })}>
     <svg viewBox="0 0 200 92" style="width:100%;display:block" preserveAspectRatio="none">
-      <path d="M10 8 h50 l10 10 h120 a6 6 0 0 1 6 6 v68 h-192 v-78 a6 6 0 0 1 6-6z" fill="color-mix(in srgb, var(--accent) 22%, var(--bg))"/>
-      <rect x="22" y="22" width="150" height="60" rx="4" fill="var(--surface)" transform="rotate(-3 97 52)"/>
-      <rect x="28" y="26" width="150" height="60" rx="4" fill="var(--surface)" stroke="var(--line)"/>
-      <rect x="4" y="38" width="192" height="54" rx="7" fill="color-mix(in srgb, var(--accent) 40%, var(--bg))"/>
+      <defs><linearGradient id=${`folder-front-${f.id}`} x2="0" y2="1">
+        <stop stop-color="var(--muted)" stop-opacity=".85"/>
+        <stop offset="1" stop-color="var(--muted)" stop-opacity=".7"/>
+      </linearGradient></defs>
+      <path d="M10 8 h50 l10 10 h120 a6 6 0 0 1 6 6 v68 h-192 v-78 a6 6 0 0 1 6-6z" fill="color-mix(in srgb, var(--muted) 25%, var(--bg))"/>
+      ${Array.from({ length: Math.min(count, 3) }, (_, i) => html`<g class="folder-sheet" style=${`--sheet-angle:${(i - 1) * 5}deg;transform-origin:${50 + i * 22}px 58px`}>
+        <rect x=${24 + i * 22} y="22" width="53" height="60" rx="4" fill="var(--surface)" stroke="var(--line)"/>
+      </g>`)}
+      <rect x="4" y="38" width="192" height="54" rx="7" fill=${`url(#folder-front-${f.id})`}/>
     </svg>
     <div style="padding:10px 14px 12px">
       <div class="row"><span class="ti grow ellipsis">${f.name}</span><span>${icons.join('')}</span></div>

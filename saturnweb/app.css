@@ -729,3 +729,8 @@ body { font-size: 15px; }
 .home-widget-slot:has(.w-edit) { cursor:grab; }
 .home-widget-slot>.widget:has(.big) { color:var(--ink); }
 .home-widget-slot .widget>div[style*="absolute"][style*="background"] { opacity:.18!important; }
+
+/* Filled folders lift their sheets on hover and keyboard focus, like desktop. */
+.folder-sheet { transform:translateY(0) rotate(var(--sheet-angle)); transition:transform .3s cubic-bezier(.2,.8,.2,1); }
+.folder-card:is(:hover, :focus-visible) .folder-sheet { transform:translateY(-8px) rotate(var(--sheet-angle)); }
+@media (prefers-reduced-motion:reduce) { .folder-sheet { transition:none; } }
