@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct NotchShape: Shape {
     var flare: CGFloat
@@ -53,6 +54,7 @@ private extension AnyTransition {
 
 struct NotchView: View {
     @EnvironmentObject var state: NotchState
+    @EnvironmentObject var clipboard: ClipboardShelf
     @EnvironmentObject var hub: ActivityHub
     @EnvironmentObject var music: MusicHub
     @EnvironmentObject var meetings: MeetingRecorder
@@ -115,6 +117,14 @@ struct NotchView: View {
             .frame(width: size.width, height: size.height, alignment: .top)
             .background(shape.fill(Color.black))
             .clipShape(shape)
+            .onDrop(of: [UTType.fileURL.identifier], isTargeted: Binding(get: { state.draggingFile }, set: { targeted in
+                if targeted {
+                    state.draggingFile = true
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { state.expanded = true }
+                }
+            })) { providers in
+                clipboard.accept(providers)
+            }
             .background(
                 shape.fill(Color.black)
                     .shadow(color: accent.opacity(state.expanded && (mood.isBusy || media) ? 0.3 : 0),
@@ -125,6 +135,9 @@ struct NotchView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .coordinateSpace(name: "notch")
+        .onChange(of: clipboard.clips.isEmpty, initial: true) { _, empty in
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { state.clipboardVisible = !empty }
+        }
         .onChange(of: shelf, initial: true) { _, on in
             withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { state.tall = on }
         }
@@ -180,6 +193,13 @@ struct NotchView: View {
                     .padding(.horizontal, 12)
                     .transition(.blurFade(delay: 0.08))
             }
+            if let clip = clipboard.clips.first {
+                TrackBanner(title: clip.text.replacingOccurrences(of: "\n", with: " "), artist: "Скопировано", tint: .cyan)
+                    .id(clip.id)
+                    .frame(height: NotchState.bannerHeight - 4)
+                    .padding(.horizontal, 12)
+                    .accessibilityLabel("Скопировано: \(clip.text)")
+            }
         }
         .padding(.horizontal, NotchState.flare)
         .frame(height: state.visibleSize.height, alignment: .top)
@@ -216,6 +236,9 @@ struct NotchView: View {
                     .font(.system(size: 10.5, design: .rounded))
                     .foregroundStyle(.white.opacity(0.35))
             }
+            ClipboardShelfView(clipboard: clipboard, dragging: state.draggingFile)
+                .frame(height: 94)
+                .padding(.top, 6)
         }
         .padding(.horizontal, 18 + NotchState.flare)
         .padding(.bottom, 12)

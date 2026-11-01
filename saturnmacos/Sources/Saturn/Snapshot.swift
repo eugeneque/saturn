@@ -22,6 +22,7 @@ enum Snapshot {
                 state.tall = mood == .working
                 let view = NotchView(openMain: {})
                     .environmentObject(state)
+                    .environmentObject(ClipboardShelf())
                     .environmentObject(snapshotHub)
                     .environmentObject(MusicHub(preview: track))
                     .environmentObject(MeetingRecorder(preview: .idle))
@@ -41,6 +42,7 @@ enum Snapshot {
             state.banner = true
             let view = NotchView(openMain: {})
                 .environmentObject(state)
+                    .environmentObject(ClipboardShelf())
                 .environmentObject(ActivityHub(previewMood: .idle, recent: hub.recent))
                 .environmentObject(MusicHub(preview: previewTrack))
                 .environmentObject(MeetingRecorder(preview: .idle))
@@ -62,6 +64,7 @@ enum Snapshot {
                 state.expanded = expanded
                 let view = NotchView(openMain: {})
                     .environmentObject(state)
+                    .environmentObject(ClipboardShelf())
                     .environmentObject(ActivityHub(previewMood: .idle, recent: hub.recent))
                     .environmentObject(MusicHub(preview: nil))
                     .environmentObject(MeetingRecorder(preview: phase))

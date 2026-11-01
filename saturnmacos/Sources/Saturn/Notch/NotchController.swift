@@ -8,7 +8,7 @@ final class NotchState: ObservableObject {
     static let expandedSize = CGSize(width: 660, height: 156)
     /// Добавка по высоте, когда под задачей агента живёт полноценный плеер.
     static let playerShelf: CGFloat = 54
-    static let panelSize = CGSize(width: 760, height: 300)
+    static let panelSize = CGSize(width: 760, height: 420)
     /// Высота строки с новым треком под свёрнутой чёлкой.
     static let bannerHeight: CGFloat = 22
     /// Строка встречи под свёрнутой чёлкой: «записать?», расшифровка, «готово».
@@ -16,6 +16,8 @@ final class NotchState: ObservableObject {
     static let promptWidth: CGFloat = 360
 
     @Published var expanded = false
+    @Published var draggingFile = false
+    @Published var clipboardVisible = false
     /// Агент работает, а музыка играет — плеер уезжает вниз, шторка вытягивается.
     @Published var tall = false
     /// Курсор над чёлкой, но она ещё не раскрылась — чуть «подаётся» навстречу.
@@ -38,13 +40,14 @@ final class NotchState: ObservableObject {
         if !appeared { return CGSize(width: notch.width + Self.flare * 2, height: notch.height) }
         if expanded {
             return CGSize(width: max(Self.expandedSize.width, collapsedSize.width),
-                          height: Self.expandedSize.height + (tall ? Self.playerShelf : 0))
+                          height: Self.expandedSize.height + (tall ? Self.playerShelf : 0) + 104)
         }
         var c = collapsedSize
         if prompt {
             c.height += Self.promptHeight
             c.width = max(c.width, Self.promptWidth)
         } else if banner { c.height += Self.bannerHeight }
+        if clipboardVisible { c.height += Self.bannerHeight; c.width = max(c.width, 360) }
         return hovering ? CGSize(width: c.width + 12, height: c.height + 3) : c
     }
 
@@ -64,9 +67,11 @@ final class NotchPanel: NSPanel {
 final class NotchController {
     let panel: NotchPanel
     let state = NotchState()
+    let clipboard = ClipboardShelf()
     private var mouseTimer: Timer?
     private var hoverSince: Date?
     private var leftAt: Date?
+    private var dragChangeCount = NSPasteboard(name: .drag).changeCount
 
     init<Content: View>(content: (NotchState) -> Content) {
         panel = NotchPanel(contentRect: NSRect(origin: .zero, size: NotchState.panelSize),
@@ -81,12 +86,13 @@ final class NotchController {
         panel.isReleasedWhenClosed = false
         panel.ignoresMouseEvents = true
 
-        let host = NSHostingView(rootView: content(state).environmentObject(state))
+        let host = NSHostingView(rootView: content(state).environmentObject(state).environmentObject(clipboard))
         host.sizingOptions = []
         host.frame = NSRect(origin: .zero, size: NotchState.panelSize)
         host.autoresizingMask = [.width, .height]
         panel.contentView = host
 
+        clipboard.start()
         layout()
         panel.orderFrontRegardless()
         appear(true)
@@ -162,6 +168,15 @@ final class NotchController {
         let inside = state.visibleRect.insetBy(dx: -2, dy: -3).contains(local)
         if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
 
+        let dragBoard = NSPasteboard(name: .drag)
+        let mouseDown = NSEvent.pressedMouseButtons & 1 != 0
+        let newDrag = dragBoard.changeCount != dragChangeCount
+        dragChangeCount = dragBoard.changeCount
+        let dragging = mouseDown && (state.draggingFile || (newDrag && dragBoard.types?.contains(.fileURL) == true))
+        if state.draggingFile != dragging { state.draggingFile = dragging }
+        if inside && dragging && !state.expanded {
+            withAnimation(Self.open) { state.expanded = true; state.hovering = false }
+        }
         let now = Date()
         if inside {
             leftAt = nil
