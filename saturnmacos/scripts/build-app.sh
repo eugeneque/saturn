@@ -32,8 +32,6 @@ fi
 cp -R Resources/editor "$APP/Contents/Resources/editor"
 # Логотипы коннекторов (открытые наборы: gilbarbara/logos, Simple Icons, Iconify).
 cp -R Resources/connectors "$APP/Contents/Resources/connectors"
-# Approved soft-volume companion artwork, shared by both notch sizes.
-cp -R Resources/Companions "$APP/Contents/Resources/Companions"
 
 # Иконка: 1024 PNG от приложения → набор размеров → .icns.
 ICONSET="$(mktemp -d)/Saturn.iconset"
