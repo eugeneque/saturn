@@ -272,6 +272,7 @@ struct OnboardingView: View {
             picked = []
             withAnimation(.easeInOut(duration: 0.2)) { step = .done }
         case .done:
+            FirstSteps.start(profiles.library)
             profiles.update { $0.onboarded = true }
         }
     }

@@ -5,7 +5,15 @@ import SwiftUI
 enum ProPlan {
     /// Страница оплаты. Пока магазина нет — nil, и кнопка честно говорит, что оплата ещё не открыта.
     static let checkoutBase: URL? = nil
-    static let price = "—"
+    /// Цена Pro в рублях за месяц. Пока магазина нет — nil: вместо цены «Скоро», переключатель «Год» скрыт.
+    static let monthlyPrice: Int? = nil
+    static let yearlyDiscount = 15
+
+    static func price(yearly: Bool) -> String? {
+        guard let monthlyPrice else { return nil }
+        let value = yearly ? Double(monthlyPrice) * (1 - Double(yearlyDiscount) / 100) : Double(monthlyPrice)
+        return "\(Int(value.rounded())) ₽"
+    }
 
     /// В ссылку уходит только id профиля, без имени и почты.
     static func checkoutURL(profile: String) -> URL? {
@@ -27,79 +35,138 @@ enum ProPlan {
 struct ProView: View {
     @EnvironmentObject var profiles: ProfileStore
     @State private var notReady = false
+    @State private var yearly = false
+
+    private var isPro: Bool { profiles.current.plan == .pro }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 30) {
-                Moment(corners: ("Ask questions.", "Saturn Pro", "Get answers.")) {
-                    VStack(spacing: 14) {
-                        SaturnBrandMark(size: 64, color: .white)
-                        (Text("Saturn ") + Text("Pro").italic())
-                            .font(Theme.display(56)).tracking(-1.5).foregroundStyle(.white)
-                        Text("Для тех, кто держит в голове слишком много.")
-                            .font(Theme.text(15)).foregroundStyle(.white.opacity(0.65))
-                    }
-                    .padding(40)
-                }
-                .frame(height: 340)
-
-                AccountPanel()
-
+            VStack(spacing: 28) {
+                header
+                if ProPlan.monthlyPrice != nil { billingToggle }
                 HStack(alignment: .top, spacing: 16) {
-                    plan(title: "Бесплатный", price: "0 ₽", note: "Навсегда", current: profiles.current.plan != .pro, pro: false)
-                    plan(title: "Pro", price: ProPlan.price, note: "в месяц", current: profiles.current.plan == .pro, pro: true)
+                    freeCard
+                    proCard
                 }
-
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Что входит").font(Theme.display(22)).tracking(-0.4)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 280), spacing: 12)], spacing: 12) {
-                        ForEach(ProPlan.features, id: \.1) { f in
-                            HStack(spacing: 12) {
-                                Image(systemName: f.0).frame(width: 32, height: 32).background(Circle().fill(Theme.bg))
-                                Text(f.1).font(Theme.text(13.5))
-                                Spacer()
-                                Chip(text: f.2 ? "Pro" : "Все", color: f.2 ? .accentColor : Theme.muted)
-                            }
-                            .card(padding: 12)
-                        }
-                    }
-                }
+                .frame(maxWidth: 760)
+                AccountPanel().frame(maxWidth: 760)
             }
-            .padding(.horizontal, 40).padding(.top, 34).padding(.bottom, 40)
-            .frame(maxWidth: 980, alignment: .leading)
+            .padding(.horizontal, 40).padding(.top, 44).padding(.bottom, 48)
             .frame(maxWidth: .infinity)
         }
+        .background(Theme.bg)
         .alert("Оплата ещё не открыта", isPresented: $notReady) {
             Button("Понятно", role: .cancel) {}
         } message: { Text("Магазин Saturn Pro появится в одном из следующих обновлений. А пока Pro можно получить, записавшись на тестирование.") }
     }
 
-    private func plan(title: String, price: String, note: String, current: Bool, pro: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+    // MARK: Шапка
+
+    private var header: some View {
+        VStack(spacing: 14) {
+            HStack(spacing: 6) {
+                Capsule().fill(Theme.muted).frame(width: 9, height: 5)
+                Text("Тарифы").font(Theme.text(12.5)).foregroundStyle(Theme.muted)
+            }
+            VStack(spacing: 0) {
+                Text("Простые тарифы.").foregroundStyle(Theme.ink)
+                Text("Без сюрпризов.").foregroundStyle(Theme.muted)
+            }
+            .font(Theme.display(44)).tracking(-1.2)
+            .multilineTextAlignment(.center)
+        }
+    }
+
+    private var billingToggle: some View {
+        HStack(spacing: 12) {
+            Text("Месяц").font(Theme.text(13.5)).foregroundStyle(yearly ? Theme.muted : Theme.ink)
+            Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { yearly.toggle() } } label: {
+                ZStack(alignment: yearly ? .trailing : .leading) {
+                    Capsule().fill(Theme.hover).overlay(Capsule().strokeBorder(Theme.line))
+                    Capsule().fill(Theme.muted.opacity(0.75)).frame(width: 20, height: 20).padding(.horizontal, 3)
+                }
+                .frame(width: 46, height: 26)
+            }
+            .buttonStyle(.plain)
+            Text("Год −\(ProPlan.yearlyDiscount)%").font(Theme.text(13.5)).foregroundStyle(yearly ? Theme.ink : Theme.muted)
+        }
+    }
+
+    // MARK: Карточки
+
+    private var freeCard: some View {
+        planCard(title: "Бесплатный", price: "0 ₽", note: "/мес",
+                 blurb: "Для тех, кто собирает дела, заметки и почту в одном месте.",
+                 features: ["Пространства, страницы и редактор", "Почта и календарь", "Свои модели и ключи", "Saturn MCP для чтения"],
+                 current: !isPro, pro: false)
+    }
+
+    private var proCard: some View {
+        planCard(title: "Pro", price: ProPlan.price(yearly: yearly) ?? "Скоро", note: ProPlan.monthlyPrice == nil ? "" : "/мес",
+                 blurb: "Для тех, кто держит в голове слишком много.",
+                 features: ["Всё из бесплатного", "Модели Saturn без своего ключа", "Больше почтовых ящиков", "Синхронизация между Mac",
+                            "Saturn MCP с записью для агентов", "Эксклюзивные образы Saturn"],
+                 current: isPro, pro: true)
+    }
+
+    private func planCard(title: String, price: String, note: String, blurb: String, features: [String], current: Bool, pro: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
             HStack {
-                MonoLabel(title)
+                Text(title).font(Theme.text(16))
                 Spacer()
-                if current { Chip(text: "Текущий", color: .accentColor) }
+                if current { badge("Текущий") } else if pro { badge("Популярный") }
             }
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(price).font(Theme.display(40)).tracking(-1)
-                Text(note).font(Theme.text(13)).foregroundStyle(Theme.muted)
+                Text(price).font(Theme.display(44)).tracking(-1.2)
+                if !note.isEmpty { Text(note).font(Theme.text(13)).foregroundStyle(Theme.muted) }
             }
+            Text(blurb).font(Theme.text(14)).foregroundStyle(Theme.muted).lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true).frame(minHeight: 40, alignment: .topLeading)
+            VStack(alignment: .leading, spacing: 11) {
+                ForEach(features, id: \.self) { f in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Image(systemName: "checkmark").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.muted)
+                        Text(f).font(Theme.text(13.5)).foregroundStyle(Theme.ink.opacity(0.8))
+                    }
+                }
+            }
+            Spacer(minLength: 4)
             if pro {
                 Button {
                     if let url = ProPlan.checkoutURL(profile: profiles.current.id) { NSWorkspace.shared.open(url) } else { notReady = true }
                 } label: {
-                    Label("Оформить в браузере", systemImage: "arrow.up.right").frame(maxWidth: .infinity)
+                    Text(isPro ? "Pro активен" : "Оформить в браузере").frame(maxWidth: .infinity).frame(height: 28)
                 }
                 .buttonStyle(PrimaryButtonStyle())
+                .disabled(isPro)
             } else {
-                Text("Пространства, страницы, редактор, почта, свои модели и Saturn MCP.")
-                    .font(Theme.text(12.5)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                Text(isPro ? "Доступен всегда" : "Ваш план").font(Theme.text(12.5, weight: .medium)).foregroundStyle(Theme.muted)
+                    .frame(maxWidth: .infinity).frame(height: 36)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.bg.opacity(0.6)))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.line))
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .card(padding: 20)
-        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
-            .strokeBorder(pro ? Theme.ink.opacity(0.6) : .clear, lineWidth: 1.5))
+        .padding(24)
+        .frame(maxWidth: .infinity, minHeight: 440, alignment: .topLeading)
+        .background {
+            ZStack {
+                RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.surface)
+                if pro {
+                    Painterly(palette: .meadow)
+                        .mask(LinearGradient(colors: [.clear, .clear, .black.opacity(0.9)], startPoint: .leading, endPoint: .trailing))
+                        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .opacity(0.9)
+                }
+            }
+        }
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.line))
+        .shadow(color: .black.opacity(pro ? 0.08 : 0.03), radius: pro ? 22 : 8, y: pro ? 10 : 2)
+    }
+
+    private func badge(_ text: String) -> some View {
+        Text(text).font(Theme.text(11.5)).foregroundStyle(Theme.muted)
+            .padding(.horizontal, 8).frame(height: 22)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.bg.opacity(0.7)))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Theme.line))
     }
 }

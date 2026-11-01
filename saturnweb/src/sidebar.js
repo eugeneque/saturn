@@ -8,6 +8,7 @@ import { isPro } from './account.js';
 import { latest, SEEN_KEY } from './changelog.js';
 import { calendars, useCalendars } from './calendar/center.js';
 import { connectCalendar } from './calendar/sheets.js';
+import { FirstSteps } from './firststeps.js';
 import { mail, useMail } from './mail.js';
 import { isMeetingPage, MeetingControl } from './meetings.js';
 import { DATABASE } from './seed.js';
@@ -296,6 +297,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
       `}
     </div>
     <div class="side-bottom">
+      <${FirstSteps} go=${go} />
       ${!pro && shows('pro') ? html`<button class="pro-card" onClick=${() => go({ type: 'pro' })}
         onContextMenu=${(e) => { e.preventDefault(); menu(e, [{ label: 'Скрыть «Карточка Saturn Pro»', action: () => setVisible(['pro'], false) }]); }}>
         <${Moment}><div class="pro-strip"><span>Saturn <em>Pro</em></span><span class="grow"></span><span class="pro-note">ИИ и синхронизация</span><${Icon} name="arrow-up-right" /></div><//>

@@ -407,6 +407,7 @@ struct Sidebar: View {
             if profiles.current.plan != .pro && prefs.shows(.pro) {
                 proCard.padding(.bottom, 6).contextMenu { hideMenu([.pro]) }
             }
+            FirstStepsCard { connectingCalendar = true }
             if prefs.shows(.whatsNew) {
                 SidebarRow(symbol: SidebarItem.whatsNew.symbol, title: SidebarItem.whatsNew.title,
                            dot: seenRelease == Changelog.latest.version ? nil : Theme.accent(planet),

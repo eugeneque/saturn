@@ -2,6 +2,7 @@
 import { useState } from '../vendor/preact-htm.js';
 import { upload } from './api.js';
 import { account, saveProfile, useAccount } from './account.js';
+import { startFirstSteps } from './firststeps.js';
 import { addSpaces, db, seed, setSetting } from './store.js';
 import { Avatar, html, Icon, Mono, Moment, PAINTS, paintHex, pickFile, SaturnMascot, Serif, toast } from './ui.js';
 
@@ -50,6 +51,7 @@ export function Onboarding({ onDone }) {
       setPicked([]);
       setStep(2);
     } else {
+      startFirstSteps();
       setSetting('web.onboarded', '1');
       onDone();
     }
