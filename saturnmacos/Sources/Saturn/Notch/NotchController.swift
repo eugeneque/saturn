@@ -101,9 +101,18 @@ final class NotchController {
                                                object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.layout() }
         }
-        mouseTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.trackMouse() }
+        mouseTimer = Self.trackingTimer { [weak self] in self?.trackMouse() }
+    }
+
+    /// Drag sessions run in eventTracking mode. A default-mode timer stops there,
+    /// leaving the transparent panel ignoring mouse events for the entire drop.
+    static func trackingTimer(_ action: @escaping @MainActor () -> Void) -> Timer {
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { _ in
+            MainActor.assumeIsolated { action() }
         }
+        RunLoop.main.add(timer, forMode: .common)
+        RunLoop.main.add(timer, forMode: .eventTracking)
+        return timer
     }
 
     var isVisible: Bool { panel.isVisible }
