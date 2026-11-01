@@ -26,7 +26,10 @@
       "env": {
         "ADMIN_EMAILS": "dev@saturn.test",
         "DATA_DIR": "data-dev",
-        "WEB_DIR": "../saturnweb"
+        "WEB_DIR": "../saturnweb",
+        "WHISPER_CLI": "../saturnmacos/vendor/whisper.cpp/build/bin/whisper-cli",
+        "WHISPER_MODEL": "/Users/eu/Library/Application Support/Saturn/Models/ggml-large-v3-turbo-q5_0.bin",
+        "WHISPER_VAD": "/Users/eu/Library/Application Support/Saturn/Models/ggml-silero-v6.2.0.bin"
       }
     },
     {

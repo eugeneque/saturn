@@ -2,7 +2,7 @@
 import { useEffect, useState } from '../../vendor/preact-htm.js';
 import { complete, hasModel } from '../ai.js';
 import * as S from '../store.js';
-import { html, Icon, modal, Mono, Serif, Spinner } from '../ui.js';
+import { ConnectorLogo, html, Icon, modal, Mono, Serif, Spinner } from '../ui.js';
 import { calendars, PROVIDERS } from './center.js';
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -111,6 +111,30 @@ function EventSheet({ draft, canInsert, onDone, close }) {
       <button class="btn primary" disabled=${busy || !title.trim()} onClick=${save}>${saved ? 'Закрыть' : busy ? 'Сохраняю…' : 'Добавить'}</button></div>`;
 }
 
+/** «Подключите календарь к Saturn» — выбор сервиса, как окно календаря в Notion. Затем — форма выбранного сервиса. */
+export function connectCalendar() {
+  modal((close) => html`<${ConnectCalendar} close=${close} />`, { size: 'connect' });
+}
+
+const CHOICES = [['google', 'googlecalendar', 'Google'], ['icloud', 'icloud', 'iCloud'], ['outlook', 'outlook', 'Outlook'], ['yandex', 'yandex', 'Яндекс']];
+
+function ConnectCalendar({ close }) {
+  const pick = (provider) => { close(); addCalendarSheet(provider); };
+  return html`<div class="cal-connect">
+    <button class="icon-btn cal-connect-x" onClick=${close} title="Закрыть"><${Icon} name="x" /></button>
+    <div class="cal-connect-art" aria-hidden="true">
+      <span class="cal-connect-tile"><span class="side-logo"></span></span>
+      <${Icon} name="arrow-left-right" />
+      <span class="cal-connect-tile cal-connect-day"><span>${new Date().getDate()}</span></span>
+    </div>
+    <h2>Подключите календарь к Saturn</h2>
+    <p>Встречи появятся в сайдбаре и на Главной, записи разговоров подпишутся названием события, а даты из заметок можно будет сверять с расписанием.</p>
+    <div class="cal-connect-list">${CHOICES.map(([id, logo, title]) => html`
+      <button class="cal-connect-btn" onClick=${() => pick(id)}><${ConnectorLogo} name=${logo} size=${20} /><span>Продолжить с ${title}</span></button>`)}</div>
+    <button class="link-btn cal-connect-more" onClick=${() => pick('custom')}>Другой сервер CalDAV</button>
+  </div>`;
+}
+
 export function addCalendarSheet(provider = 'yandex') {
   modal((close) => html`<${CalendarSheet} provider=${provider} close=${close} />`);
 }
@@ -119,14 +143,15 @@ function CalendarSheet({ provider, close }) {
   const p = PROVIDERS[provider];
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [server, setServer] = useState(p.server);
+  const [server, setServer] = useState(p.server || '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function connect(e) {
     e.preventDefault();
     setBusy(true); setError('');
-    // Пароли приложений Яндекс показывает группами — пробелы в них не значимы.
-    try { await calendars.add(email.trim(), provider, server.trim(), password.replace(/\s/g, '')); close(); } catch (err) { setError(err.message); }
+    // Пароли приложений Яндекс и Apple показывают группами — пробелы и дефисы-разделители в них не значимы.
+    const secret = p.ics ? password.trim() : password.replace(/\s/g, '');
+    try { await calendars.add(email.trim(), provider, server.trim(), secret); close(); } catch (err) { setError(err.message); }
     setBusy(false);
   }
   return html`<form onSubmit=${connect}>
@@ -134,12 +159,14 @@ function CalendarSheet({ provider, close }) {
     <div class="modal-body col" style="gap:14px">
       <div><label class="label">Почта</label><input class="input" type="email" placeholder=${p.placeholder} value=${email} onInput=${(e) => setEmail(e.target.value)} autofocus /></div>
       ${provider === 'custom' ? html`<div><label class="label">Сервер CalDAV</label><input class="input" placeholder="https://caldav.example.com/" value=${server} onInput=${(e) => setServer(e.target.value)} /></div>` : null}
-      <div><label class="label">Пароль приложения</label><input class="input" type="password" placeholder="••••••••" value=${password} onInput=${(e) => setPassword(e.target.value)} />
-        <div class="hint">${p.hint} ${p.helpURL ? html`<a href=${p.helpURL} target="_blank">Открыть</a>` : null}</div></div>
-      <div class="hint">Пароль хранится на сервере Saturn в зашифрованном виде и не возвращается в браузер.</div>
+      ${p.ics ? html`<div><label class="label">Секретный адрес в формате iCal</label><input class="input" type="password" placeholder="https://…/basic.ics" value=${password} onInput=${(e) => setPassword(e.target.value)} />
+        <div class="hint">${p.hint} ${p.helpURL ? html`<a href=${p.helpURL} target="_blank">Открыть</a>` : null}</div></div>`
+      : html`<div><label class="label">Пароль приложения</label><input class="input" type="password" placeholder="••••••••" value=${password} onInput=${(e) => setPassword(e.target.value)} />
+        <div class="hint">${p.hint} ${p.helpURL ? html`<a href=${p.helpURL} target="_blank">Открыть</a>` : null}</div></div>`}
+      <div class="hint">${p.ics ? 'Ссылка' : 'Пароль'} хранится на сервере Saturn в зашифрованном виде и не возвращается в браузер.</div>
       ${error ? html`<div class="error-text">${error}</div>` : null}
     </div>
     <div class="modal-foot"><button type="button" class="btn" onClick=${close}>Отмена</button>
-      <button class="btn primary" disabled=${busy || !email.includes('@') || !password || !server}>${busy ? 'Проверяю…' : 'Подключить'}</button></div>
+      <button class="btn primary" disabled=${busy || !email.includes('@') || !password || (!p.ics && !server)}>${busy ? 'Проверяю…' : 'Подключить'}</button></div>
   </form>`;
 }

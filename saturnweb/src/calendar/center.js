@@ -1,7 +1,7 @@
 // Календари профиля — перенос Calendar/CalendarCenter.swift: свой календарь Saturn (события из заметок и встреч,
 // хранятся на сервере) и календари по CalDAV, чьи события кэшируются в этом браузере на ~15 месяцев.
 import { useEffect, useState } from '../../vendor/preact-htm.js';
-import { store, uid } from '../api.js';
+import { api, store, uid } from '../api.js';
 import * as S from '../store.js';
 import { CalDAV } from './caldav.js';
 import { eventICS, occurrences } from './ical.js';
@@ -9,6 +9,12 @@ import { eventICS, occurrences } from './ical.js';
 export const PROVIDERS = {
   yandex: { title: 'Яндекс Календарь', server: 'https://caldav.yandex.ru/', placeholder: 'you@yandex.ru', helpURL: 'https://id.yandex.ru/security/app-passwords',
     hint: 'Нужен пароль приложения: Яндекс ID → Безопасность → Пароли приложений → Календарь (CalDAV). Пароль от Почты сюда не подойдёт.' },
+  icloud: { title: 'iCloud', server: 'https://caldav.icloud.com/', placeholder: 'you@icloud.com', helpURL: 'https://account.apple.com/account/manage',
+    hint: 'Нужен пароль для приложения: Apple ID → Вход и безопасность → Пароли для приложений. Обычный пароль Apple ID не подойдёт.' },
+  google: { title: 'Google Календарь', ics: true, placeholder: 'you@gmail.com', helpURL: 'https://calendar.google.com/calendar/r/settings',
+    hint: 'Google Календарь → Настройки → ваш календарь → «Интеграция календаря» → «Секретный адрес в формате iCal». Только чтение: события из Saturn в Google не отправляются.' },
+  outlook: { title: 'Outlook', ics: true, placeholder: 'you@outlook.com', helpURL: 'https://outlook.live.com/calendar/0/options/calendar/SharedCalendars',
+    hint: 'Outlook → Параметры → Календарь → «Общие календари» → «Опубликовать календарь» → ссылка ICS. Только чтение: события из Saturn в Outlook не отправляются.' },
   custom: { title: 'Другой CalDAV', server: '', placeholder: 'you@example.com', helpURL: null,
     hint: 'Укажите адрес CalDAV-сервера — Saturn сам найдёт календари аккаунта.' },
 };
@@ -17,6 +23,9 @@ const DAY = 86_400_000;
 const PAST = 92, FUTURE = 92 + 365;
 export const LOCAL = 'local';
 export const localUID = (id) => `saturn-${id}`;
+/** Календари по ссылке iCal (Google, Outlook): читаются целиком, записывать в них нельзя. */
+export const isICS = (a) => !!PROVIDERS[a?.provider]?.ics;
+const calName = (text, fallback) => (/^X-WR-CALNAME:(.+)$/m.exec(text)?.[1] || '').trim().replace(/\\([,;\\])/g, '$1') || fallback;
 const startOfDay = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
 
 export const calendars = {
@@ -37,7 +46,7 @@ export const calendars = {
 
   /** Календари интеграций, в которые можно записывать. */
   get targets() {
-    return S.db.calAccounts.flatMap((a) => (a.calendars || []).map((c) => ({ id: `${a.id}|${c.url}`, accountId: a.id, url: c.url, name: c.name, color: c.color, email: a.email, title: `${c.name} · ${a.email}` })));
+    return S.db.calAccounts.filter((a) => !isICS(a)).flatMap((a) => (a.calendars || []).map((c) => ({ id: `${a.id}|${c.url}`, accountId: a.id, url: c.url, name: c.name, color: c.color, email: a.email, title: `${c.name} · ${a.email}` })));
   },
   target(id) { return this.targets.find((t) => t.id === id) || this.targets[0] || null; },
 
@@ -66,12 +75,19 @@ export const calendars = {
     this.syncing.add(id); emit();
     const from = new Date(startOfDay(Date.now()) - PAST * DAY), to = new Date(from.getTime() + FUTURE * DAY);
     try {
-      const client = new CalDAV({ account: id });
-      const remotes = await client.calendars(a.server);
       const found = [];
-      for (const r of remotes) {
-        const texts = await client.events(r.url, from, to);
-        for (const t of texts) for (const o of occurrences(t, from, to)) found.push({ ...o, calendar: r.name, color: r.color });
+      let remotes;
+      if (isICS(a)) {
+        const { body } = await api('/v1/w/ics', { account: id });
+        remotes = [{ url: a.server, name: calName(body, PROVIDERS[a.provider].title), color: '' }];
+        for (const o of occurrences(body, from, to)) found.push({ ...o, calendar: remotes[0].name, color: '' });
+      } else {
+        const client = new CalDAV({ account: id });
+        remotes = await client.calendars(a.server);
+        for (const r of remotes) {
+          const texts = await client.events(r.url, from, to);
+          for (const t of texts) for (const o of occurrences(t, from, to)) found.push({ ...o, calendar: r.name, color: r.color });
+        }
       }
       store.set(this.cacheKey(id), found);
       this.cache[id] = found;
@@ -86,6 +102,7 @@ export const calendars = {
 
   /** Проверяет вход (находит хотя бы один календарь) и сохраняет аккаунт; пароль — на сервере. */
   async add(email, provider, server, password) {
+    if (PROVIDERS[provider]?.ics) return this.addICS(email, provider, password);
     const base = server.includes('://') ? server : 'https://' + server;
     try { new URL(base); } catch { throw new Error('Неверный адрес сервера'); }
     const remotes = await new CalDAV({ username: email, password }).calendars(base);
@@ -93,6 +110,18 @@ export const calendars = {
     await S.put('calAccount', { id, email, provider, server: base, username: email, calendars: remotes, lastSync: 0, error: '', created: Date.now() });
     await S.setSecret(`calAccount/${id}`, password);
     // Встречи видно на виджете «Календарь» — ставим его на дашборд, если его там нет.
+    if (!S.db.widgets.some((w) => w.kind === 'calendar')) S.addWidget('calendar', 3, 'color');
+    this.sync(id);
+  },
+
+  /** Календарь по секретной ссылке iCal: ссылка проверяется сервером и хранится там же, как пароль. */
+  async addICS(email, provider, link) {
+    const url = link.trim().replace(/^webcal:/i, 'https:');
+    const { body } = await api('/v1/w/ics', { url });
+    const id = uid();
+    const server = new URL(url).origin + '/';
+    await S.put('calAccount', { id, email, provider, server, username: email, calendars: [{ url: server, name: calName(body, PROVIDERS[provider].title), color: '' }], lastSync: 0, error: '', created: Date.now() });
+    await S.setSecret(`calAccount/${id}`, url);
     if (!S.db.widgets.some((w) => w.kind === 'calendar')) S.addWidget('calendar', 3, 'color');
     this.sync(id);
   },

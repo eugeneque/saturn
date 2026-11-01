@@ -327,6 +327,12 @@ function itemOwner(userId: string, kind: 'page' | 'folder', id: string): string 
 function shared(userId: string) {
     return all<{owner_id: string; space_id: string}>(`SELECT m.owner_id, m.space_id FROM w_space_members m JOIN w_records r ON r.user_id=m.owner_id AND r.kind='space' AND r.id=m.space_id WHERE m.user_id=?`, userId);
 }
+/** Командные пространства (Teamspaces в сайдбаре): свои, куда кого-то пригласили, и чужие, куда пригласили нас. Остальные — личные. */
+function teamSpaces(userId: string) {
+    const own = all<{ space_id: string }>(`SELECT space_id FROM w_space_members WHERE owner_id=?
+        UNION SELECT space_id FROM w_space_email_invites WHERE owner_id=? AND status IN ('pending', 'accepted')`, userId, userId).map(r => r.space_id);
+    return [...new Set([...own, ...shared(userId).map(m => m.space_id)])];
+}
 function pendingInvites(email: string) {
     return all<{id: string; space_id: string; sender_name: string; sender_email: string; data: string; created_at: number}>(`SELECT i.id, i.space_id, u.name AS sender_name, u.email AS sender_email, r.data, i.created_at
         FROM w_space_email_invites i JOIN users u ON u.id=i.sender_id
@@ -379,7 +385,7 @@ ws.on('POST', '/v1/w/pages/:id/presence', c => {
 
 ws.on('GET', '/v1/w/bootstrap', (c) => {
     const user = member(c);
-    const out: Record<string, unknown> = { invitations: pendingInvites(user.email), pages: pageList(user.id), secrets: all<{ key: string }>('SELECT key FROM w_secrets WHERE user_id = ?', user.id).map((r) => r.key) };
+    const out: Record<string, unknown> = { invitations: pendingInvites(user.email), team: teamSpaces(user.id), pages: pageList(user.id), secrets: all<{ key: string }>('SELECT key FROM w_secrets WHERE user_id = ?', user.id).map((r) => r.key) };
     for (const k of KINDS) if (k !== 'mcpLog') out[k] = records(user.id, k);
     for (const m of shared(user.id)) {
         (out.space as any[]).push({ ...record(m.owner_id, 'space', m.space_id), shared: true });
@@ -580,7 +586,7 @@ ws.on('GET', '/v1/w/changes', (c) => {
         recs.push(...records(m.owner_id, 'folder').filter(f => f.spaceId === m.space_id).map(f => ({ kind: 'folder', ...f })));
         pages.push(...all<PageRow>('SELECT * FROM w_pages WHERE user_id=? AND space_id=?', m.owner_id, m.space_id).map(p => ({ ...pageMeta(p), content: p.content })));
     }
-    json(c.res, 200, { now, pages, records: recs, deleted });
+    json(c.res, 200, { now, pages, records: recs, deleted, team: teamSpaces(user.id) });
 });
 
 /**

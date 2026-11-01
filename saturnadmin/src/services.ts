@@ -1,8 +1,8 @@
 import { member } from './api.ts';
 import { news, NEWS_SOURCES, proxy, unfurl } from './feeds.ts';
-import { HttpError, json, readRaw, str } from './http.ts';
+import { HttpError, json, str } from './http.ts';
 import { safeFetch } from './net.ts';
-import { record, records, secret, ws } from './workspace.ts';
+import { record, secret, ws } from './workspace.ts';
 
 /**
  * Сетевые помощники веб-версии: модели ИИ, превью ссылок, новости, курсы, CalDAV.
@@ -87,27 +87,6 @@ ws.on('POST', '/v1/w/ai/complete', async (c) => {
     json(c.res, 200, { text });
 });
 
-/**
- * Расшифровка записи встречи: Whisper в OpenAI по ключу подключённой модели OpenAI.
- * В macOS расшифровывает whisper.cpp на устройстве; в браузере есть ещё живое распознавание речи Chrome.
- */
-ws.on('POST', '/v1/w/ai/transcribe', async (c) => {
-    const user = member(c);
-    const models = records(user.id, 'model') as Model[];
-    const openai = models.find((m) => m.provider === 'openai');
-    if (!openai) throw new HttpError(400, 'Для расшифровки на сервере подключите OpenAI в «Приложениях»');
-    const audio = await readRaw(c.req, 25 * 1024 * 1024);
-    const form = new FormData();
-    form.append('file', new Blob([new Uint8Array(audio)], { type: c.req.headers['content-type'] ?? 'audio/webm' }), 'meeting.webm');
-    form.append('model', 'whisper-1');
-    form.append('response_format', 'verbose_json');
-    form.append('language', c.url.searchParams.get('lang') ?? 'ru');
-    const r = await send('https://api.openai.com/v1/audio/transcriptions', {
-        method: 'POST', headers: { authorization: `Bearer ${secret(user.id, `model/${openai.id}`)}` }, body: form,
-    }, 600_000);
-    json(c.res, 200, { text: r.text ?? '', segments: (r.segments ?? []).map((s: any) => ({ start: s.start, end: s.end, text: s.text })) });
-});
-
 // MARK: - Ссылки, новости, курсы
 
 ws.on('GET', '/v1/w/unfurl', async (c) => {
@@ -162,4 +141,27 @@ ws.on('POST', '/v1/w/caldav', async (c) => {
     if (c.body.body) headers['content-type'] = str(c.body.contentType, 100) || 'application/xml; charset=utf-8';
     const r = await safeFetch(url.toString(), { method, headers, body: typeof c.body.body === 'string' ? c.body.body : undefined, timeout: 30_000, max: 20 * 1024 * 1024 });
     json(c.res, 200, { status: r.status, url: r.url, body: r.body.toString('utf8'), location: r.headers.get('location') });
+});
+
+/**
+ * Календари по секретной ссылке iCal (Google, Outlook) — только чтение. Ссылка — это и есть ключ доступа,
+ * поэтому хранится как пароль (`calAccount/<id>`); без `account` (подключение) приходит в запросе.
+ */
+ws.on('POST', '/v1/w/ics', async (c) => {
+    const user = member(c);
+    const accountId = str(c.body.account, 100);
+    let link = str(c.body.url, 2000);
+    if (accountId) {
+        if (!record(user.id, 'calAccount', accountId)) throw new HttpError(404, 'Календарь не подключён');
+        link = secret(user.id, `calAccount/${accountId}`);
+    }
+    let url: URL;
+    try { url = new URL(link.trim().replace(/^webcal:/i, 'https:')); } catch { throw new HttpError(400, 'Неверная ссылка на календарь'); }
+    if (url.protocol !== 'https:') throw new HttpError(400, 'Нужна ссылка https:// или webcal://');
+    const r = await safeFetch(url.toString(), { method: 'GET', headers: {}, timeout: 30_000, max: 20 * 1024 * 1024 });
+    const body = r.body.toString('utf8');
+    if (r.status === 401 || r.status === 403 || r.status === 404) throw new HttpError(400, 'Ссылка не открылась — возможно, её сбросили. Скопируйте новую.');
+    if (r.status < 200 || r.status >= 300) throw new HttpError(502, `Календарь ответил ошибкой ${r.status}`);
+    if (!body.includes('BEGIN:VCALENDAR')) throw new HttpError(400, 'По ссылке не календарь — нужна ссылка в формате iCal (.ics)');
+    json(c.res, 200, { body });
 });

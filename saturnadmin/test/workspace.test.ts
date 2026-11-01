@@ -211,6 +211,10 @@ test('приглашение открывает только выбранное 
     const boot = await call('/v1/w/bootstrap', undefined, guest);
     assert.ok(boot.space.some((s: any) => s.id === 'shared-test' && s.shared));
     assert.ok(!boot.space.some((s: any) => s.id === 'private-test'));
+    assert.deepEqual(boot.team, ['shared-test']);
+    const ownerBoot = await call('/v1/w/bootstrap');
+    assert.ok(ownerBoot.team.includes('shared-test') && !ownerBoot.team.includes('private-test'));
+    assert.ok((await call('/v1/w/changes?since=0')).team.includes('shared-test'));
     const ownerSession = 'owner-presence-session-123';
     const guestSession = 'guest-presence-session-123';
     await call('/v1/w/pages/shared-page/presence', {session: ownerSession, block: 'block-1'});

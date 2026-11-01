@@ -58,7 +58,7 @@ function Invitations({ close }) {
   const [busy, setBusy] = useState(false);
   const invite = async () => {
     setBusy(true);
-    try { await api('/v1/w/invites', { spaceId, email }); setEmail(''); toast('Приглашение отправлено'); }
+    try { await api('/v1/w/invites', { spaceId, email }); setEmail(''); toast('Приглашение отправлено'); S.reload().catch(() => {}); }
     catch (e) { toast(e.message, true); } finally { setBusy(false); }
   };
   return html`<div class="modal-head"><div class="row"><span class="um-ico-lg"><${Icon} name="user-plus" /></span><div class="grow"><div style="font-weight:600;font-size:15px">Приглашения</div><div class="muted" style="font-size:12.5px">Совместная работа над пространствами</div></div></div></div>

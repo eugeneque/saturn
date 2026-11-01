@@ -1,10 +1,13 @@
-// Сайдбар: поиск, панель главных разделов (активный разъезжается с подписью), инструменты, дерево пространств,
+// Сайдбар: поиск, панель главных разделов (активный разъезжается с подписью), ближайшие события, пространства —
+// как в Notion: «Командные» (кого-то пригласили) и «Личные» (доступ только у вас), инструменты,
 // внизу — «Что нового?» и настройки — как UI/Sidebar.swift. Пользователь — в правом верхнем углу (usermenu.js).
 // Любой раздел и группу можно спрятать (правый клик или «Настроить сайдбар»); выбор хранится в настройках
 // аккаунта, поэтому одинаков на любом компьютере. Плашки обновления нет: веб всегда последней версии.
 import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
 import { isPro } from './account.js';
 import { latest, SEEN_KEY } from './changelog.js';
+import { calendars, useCalendars } from './calendar/center.js';
+import { connectCalendar } from './calendar/sheets.js';
 import { mail, useMail } from './mail.js';
 import { isMeetingPage, MeetingControl } from './meetings.js';
 import { DATABASE } from './seed.js';
@@ -16,17 +19,19 @@ const isOn = (r, type, id) => r.type === type && (id == null || r.id === id);
 
 // MARK: - Что можно спрятать (как SidebarItem / SidebarGroup в SidebarParts.swift)
 
-const GROUPS = { main: 'Панель разделов', tools: 'Инструменты', spaces: 'Пространства', bottom: 'Внизу' };
+const GROUPS = { main: 'Панель разделов', events: 'Ближайшие события', team: 'Командные', private: 'Личные', tools: 'Инструменты', bottom: 'Внизу' };
 /** «Настройки» не прячутся: через них всё возвращают. */
 const ITEMS = [
   { id: 'dashboard', group: 'main', icon: 'house', title: 'Главная' },
   { id: 'mail', group: 'main', icon: 'mail', title: 'Почта' },
   { id: 'calendar', group: 'main', icon: 'calendar', title: 'Календарь' },
   { id: 'news', group: 'main', icon: 'newspaper', title: 'Новости' },
+  { id: 'events', group: 'events', icon: 'calendar', title: 'Ближайшие события' },
+  { id: 'team', group: 'team', icon: 'users', title: 'Командные пространства' },
+  { id: 'spaces', group: 'private', icon: 'lock-keyhole', title: 'Личные пространства' },
   { id: 'meetings', group: 'tools', icon: 'audio-lines', title: 'Встречи' },
   { id: 'apps', group: 'tools', icon: 'puzzle', title: 'Приложения' },
   { id: 'mcp', group: 'tools', icon: 'waypoints', title: 'Saturn MCP' },
-  { id: 'spaces', group: 'spaces', icon: 'layers', title: 'Пространства' },
   { id: 'whatsNew', group: 'bottom', icon: 'gift', title: 'Что нового?' },
   { id: 'pro', group: 'bottom', icon: 'sparkles', title: 'Карточка Saturn Pro' },
 ];
@@ -107,6 +112,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
   const [renaming, setRenaming] = useState(null);
   const [dropTarget, setDropTarget] = useState(null);
   useMail();
+  useCalendars();
 
   useEffect(() => {
     const q = query.trim();
@@ -198,7 +204,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
           icon=${emoji(p.icon, 'file-text')} name=${html`<span class=${'name' + (p.title ? '' : ' empty')}>${S.title(p)}</span>`}
           onContext=${(e) => menu(e, [{ label: 'Открыть', action: () => go({ type: 'page', id: p.id }) }, { label: 'Удалить', danger: true, action: () => remove('page', p) }])}
           extra=${dragProps(p)} />`)}
-      ${!folders.length && !pages.length ? html`<div class="tree-empty" style=${{ paddingLeft: depth * 16 + 24 + 'px' }}>Нет страниц</div>` : null}`;
+      ${!folders.length && !pages.length ? html`<div class="tree-empty" style=${{ paddingLeft: depth * 16 + 24 + 'px' }}>Внутри пока пусто</div>` : null}`;
   }
 
   const MAIN = ITEMS.filter((i) => i.group === 'main' && shows(i.id));
@@ -207,7 +213,33 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
     const pages = db.pages.filter((p) => p.spaceId === sp.id);
     return !pages.length || !pages.every((p) => isMeetingPage(p.id)) || db.folders.some((f) => f.spaceId === sp.id);
   });
+  const team = new Set(db.team);
+  const teamSpaces = spaces.filter((sp) => team.has(sp.id) || sp.shared);
+  const privateSpaces = spaces.filter((sp) => !team.has(sp.id) && !sp.shared);
   const tools = ITEMS.filter((i) => i.group === 'tools' && shows(i.id));
+  const soon = calendars.upcoming(3);
+  const time = (e) => {
+    const d = new Date(e.start), today = new Date().toDateString() === d.toDateString();
+    const day = today ? 'Сегодня' : d.toLocaleDateString('ru', { weekday: 'short', day: 'numeric', month: 'short' });
+    return e.allDay ? day : `${day}, ${d.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })}`;
+  };
+
+  // Пространство в дереве: значок на плашке, как у Teamspaces в Notion; внутри — папки, страницы и «Добавить».
+  const spaceTree = (s, isTeam) => { const exp = !collapsed.has(s.id); return html`
+    <${Row} key=${s.id} depth=${0} expandable expanded=${exp} selected=${isOn(route, 'space', s.id)} dropKey=${s.id}
+      onToggle=${() => toggle(s.id)} onOpen=${() => go({ type: 'space', id: s.id })}
+      icon=${isTeam ? html`<span class="space-tile">${s.icon || html`<${Icon} name="users" />`}</span>` : emoji(s.icon, 'layers')}
+      name=${renaming === s.id ? html`<${Rename} value=${s.name} commit=${(v) => S.updateSpace(s.id, { name: v })} />` : html`<span class="name">${s.name}</span>`}
+      trailing=${html`<button class="icon-btn" style="width:20px;height:20px;font-size:11px" onClick=${(e) => addMenu(e, s.id, null)} title="Добавить"><${Icon} name="plus" /></button>`}
+      onContext=${(e) => menu(e, [
+        { label: 'Новая страница', action: () => newPage(s.id, null) },
+        { label: 'Новая база данных', action: () => newDatabase(s.id, null) },
+        { label: 'Новая папка', action: () => newFolder(s.id, null) }, '-',
+        { label: 'Переименовать', action: () => setRenaming(s.id) },
+        ...(s.shared ? [] : [{ label: 'Удалить', danger: true, action: () => remove('space', s) }])])}
+      extra=${dropProps(s.id, s.id, null)} />
+    <${Fold} open=${exp}>${children(s.id, null, 1)}
+      ${isTeam ? html`<button class="tree-add" style=${{ paddingLeft: 16 + 24 + 'px' }} onClick=${(e) => addMenu(e, s.id, null)}><${Icon} name="plus" /><span>Добавить</span></button>` : null}<//>`; };
   const sectionFor = (i) => html`
     <button key=${i.id} class=${'side-row' + (isOn(route, i.id) ? ' on' : '')} onClick=${() => go({ type: i.id })}
       onContextMenu=${(e) => { e.preventDefault(); menu(e, [{ label: `Скрыть «${i.title}»`, action: () => setVisible([i.id], false) }, { label: 'Настроить сайдбар…', action: customizeSidebar }]); }}>
@@ -246,23 +278,21 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
           ${h.snippet ? html`<div class="muted" style="font-size:11.5px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${highlighted(h.snippet)}</div>` : null}
         </button>`)}
       </div>` : html`
+        ${shows('events') ? html`<${GroupHead} group="events" ids=${['events']} />
+          <${Fold} open=${!folded().has('events')}>${!S.db.calAccounts.length
+            ? html`<button class="side-row side-muted" onClick=${connectCalendar}><span class="ico"><${Icon} name="plus" /></span><span class="grow ellipsis">Подключить календарь</span></button>`
+            : soon.length ? soon.map((e) => html`<button key=${e.id} class="side-event" onClick=${() => go({ type: 'calendar' })} title=${e.title}>
+                <span class="side-event-bar" style=${{ background: e.color || 'var(--accent)' }}></span>
+                <span class="grow"><span class="ellipsis side-event-title">${e.title || 'Без названия'}</span><span class="side-event-time">${time(e)}</span></span></button>`)
+            : html`<div class="tree-empty" style="padding-left:9px">Ближайших событий нет</div>`}<//>` : null}
+        ${shows('team') && teamSpaces.length ? html`<${GroupHead} group="team" ids=${['team']} />
+          <${Fold} open=${!folded().has('team')}>${teamSpaces.map((s) => spaceTree(s, true))}<//>` : null}
+        ${shows('spaces') ? html`<${GroupHead} group="private" ids=${['spaces']}>
+          <button class="icon-btn" style="width:20px;height:20px" title="Новое пространство" onClick=${() => setRenaming(S.createSpace('Новое пространство'))}><${Icon} name="plus" /></button><//>
+          <${Fold} open=${!folded().has('private')}>${privateSpaces.map((s) => spaceTree(s, false))}
+            ${!privateSpaces.length ? html`<button class="tree-add" style="padding-left:9px" onClick=${() => setRenaming(S.createSpace('Новое пространство'))}><${Icon} name="plus" /><span>Новое пространство</span></button>` : null}<//>` : null}
         ${tools.length ? html`<${GroupHead} group="tools" ids=${tools.map((i) => i.id)} />
           <${Fold} open=${!folded().has('tools')}>${tools.map(sectionFor)}<//>` : null}
-        ${shows('spaces') ? html`<${GroupHead} group="spaces" ids=${['spaces']}>
-          <button class="icon-btn" style="width:20px;height:20px" title="Новое пространство" onClick=${() => setRenaming(S.createSpace('Новое пространство'))}><${Icon} name="plus" /></button><//>` : null}
-        ${shows('spaces') ? html`<${Fold} open=${!folded().has('spaces')}>${spaces.map((s) => { const exp = !collapsed.has(s.id); return html`
-          <${Row} key=${s.id} depth=${0} expandable expanded=${exp} selected=${isOn(route, 'space', s.id)} dropKey=${s.id}
-            onToggle=${() => toggle(s.id)} onOpen=${() => go({ type: 'space', id: s.id })} icon=${emoji(s.icon, 'layers')}
-            name=${renaming === s.id ? html`<${Rename} value=${s.name} commit=${(v) => S.updateSpace(s.id, { name: v })} />` : html`<span class="name">${s.name}</span>`}
-            trailing=${html`<button class="icon-btn" style="width:20px;height:20px;font-size:11px" onClick=${(e) => addMenu(e, s.id, null)} title="Добавить"><${Icon} name="plus" /></button>`}
-            onContext=${(e) => menu(e, [
-              { label: 'Новая страница', action: () => newPage(s.id, null) },
-              { label: 'Новая база данных', action: () => newDatabase(s.id, null) },
-              { label: 'Новая папка', action: () => newFolder(s.id, null) }, '-',
-              { label: 'Переименовать', action: () => setRenaming(s.id) },
-              { label: 'Удалить', danger: true, action: () => remove('space', s) }])}
-            extra=${dropProps(s.id, s.id, null)} />
-          <${Fold} open=${exp}>${children(s.id, null, 1)}<//>`; })}<//>` : null}
       `}
     </div>
     <div class="side-bottom">

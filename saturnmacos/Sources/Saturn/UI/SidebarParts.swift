@@ -3,15 +3,18 @@ import SwiftUI
 // MARK: - Что можно спрятать
 
 enum SidebarGroup: String, CaseIterable, Identifiable {
-    case main, tools, spaces, bottom
+    /// `spaces` — «Личные» (имя группы осталось от общего списка пространств: так сохраняется, что человек её свернул).
+    case main, events, team, spaces, tools, bottom
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .main: return "Панель разделов"
+        case .events: return "Ближайшие события"
+        case .team: return "Командные"
+        case .spaces: return "Личные"
         case .tools: return "Инструменты"
-        case .spaces: return "Пространства"
         case .bottom: return "Внизу"
         }
     }
@@ -19,7 +22,7 @@ enum SidebarGroup: String, CaseIterable, Identifiable {
 
 /// Пункт сайдбара, который пользователь может спрятать. «Настройки» не прячутся: через них всё возвращают.
 enum SidebarItem: String, CaseIterable, Identifiable {
-    case dashboard, mail, calendar, news, meetings, apps, mcp, spaces, whatsNew, pro
+    case dashboard, mail, calendar, news, events, team, spaces, meetings, apps, mcp, whatsNew, pro
 
     var id: String { rawValue }
 
@@ -32,7 +35,9 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .meetings: return "Встречи"
         case .apps: return "Приложения"
         case .mcp: return "Saturn MCP"
-        case .spaces: return "Пространства"
+        case .events: return "Ближайшие события"
+        case .team: return "Командные пространства"
+        case .spaces: return "Личные пространства"
         case .whatsNew: return "Что нового?"
         case .pro: return "Карточка Saturn Pro"
         }
@@ -47,7 +52,9 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .meetings: return "waveform"
         case .apps: return "puzzlepiece.extension"
         case .mcp: return "point.3.connected.trianglepath.dotted"
-        case .spaces: return "square.stack"
+        case .events: return "calendar.badge.clock"
+        case .team: return "person.2"
+        case .spaces: return "lock"
         case .whatsNew: return "gift"
         case .pro: return "sparkles"
         }
@@ -63,7 +70,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .apps: return .apps
         case .mcp: return .mcp
         case .whatsNew: return .whatsNew
-        case .spaces, .pro: return nil
+        case .events, .team, .spaces, .pro: return nil
         }
     }
 
@@ -71,6 +78,8 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         switch self {
         case .dashboard, .mail, .calendar, .news: return .main
         case .meetings, .apps, .mcp: return .tools
+        case .events: return .events
+        case .team: return .team
         case .spaces: return .spaces
         case .whatsNew, .pro: return .bottom
         }
@@ -265,5 +274,84 @@ struct SidebarCustomizer: View {
         }
         .padding(16)
         .frame(width: 290)
+    }
+}
+
+// MARK: - Строки как в Notion
+
+/// Ближайшее событие: цветная полоска календаря, название и когда.
+struct EventRow: View {
+    let event: CalendarEvent
+    let action: () -> Void
+    @AppStorage(Paint.planetKey) private var planet = Paint.sky
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .center, spacing: 10) {
+                RoundedRectangle(cornerRadius: 1.5).fill(event.tint ?? Theme.accent(planet)).frame(width: 3, height: 30)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(event.title.isEmpty ? "Без названия" : event.title).font(Theme.text(13.5, weight: .medium))
+                        .foregroundStyle(Theme.ink).lineLimit(1)
+                    Text(when).font(Theme.text(11.5)).foregroundStyle(Theme.muted).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 9).padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hovering ? Theme.hover : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(event.title)
+    }
+
+    private var when: String {
+        let cal = Calendar.current
+        let day = cal.isDateInToday(event.start) ? "Сегодня" : cal.isDateInTomorrow(event.start) ? "Завтра"
+            : event.start.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(Locale(identifier: "ru_RU")))
+        return event.allDay ? day : "\(day), \(event.start.formatted(.dateTime.hour().minute().locale(Locale(identifier: "ru_RU"))))"
+    }
+}
+
+/// Значок командного пространства — эмодзи на цветной плашке, как у Teamspaces в Notion.
+struct TeamTile: View {
+    let emoji: String
+    @AppStorage(Paint.planetKey) private var planet = Paint.sky
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 5, style: .continuous)
+            .fill(Theme.accent(planet).opacity(0.22))
+            .frame(width: 20, height: 20)
+            .overlay {
+                if emoji.isEmpty { Image(systemName: "person.2.fill").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(Theme.ink) }
+                else { Text(emoji).font(.system(size: 12)) }
+            }
+            .frame(width: 22)
+    }
+}
+
+/// Тихая строка «+ Добавить» в конце пространства.
+struct AddRow: View {
+    let title: String
+    let indent: CGFloat
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                Image(systemName: "plus").font(.system(size: 11.5, weight: .medium)).frame(width: 18)
+                Text(title).font(Theme.text(13.5))
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(hovering ? Theme.muted : Theme.faint)
+            .padding(.leading, indent + 9).padding(.trailing, 9)
+            .frame(height: 28)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(hovering ? Theme.hover : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
     }
 }

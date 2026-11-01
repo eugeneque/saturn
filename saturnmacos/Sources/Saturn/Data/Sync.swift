@@ -247,6 +247,11 @@ final class SyncCenter: ObservableObject {
         }
         defer { for id in locked { library.finishRemoteEditors[id]?(false) } }
         let deleted = r["deleted"] as? [[String: Any]] ?? []
+        // Командные пространства (кого-то пригласили) сервер присылает списком каждый раз: приглашение не меняет саму запись.
+        if let team = r["team"] as? [String] {
+            let value = team.sorted().joined(separator: ",")
+            if library.setting("sync.team") != value { library.setSetting("sync.team", value) }
+        }
         guard !records.isEmpty || !pages.isEmpty || !deleted.isEmpty else { return [] }
 
         let outbox = Set(db.query("SELECT kind || '/' || id FROM sync_outbox") { $0.text(0) })

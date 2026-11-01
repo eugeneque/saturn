@@ -1,6 +1,6 @@
 // Записи встреч в браузере — аналог Meetings/ в macOS. Две дорожки: микрофон («Я») и звук вкладки или окна
-// со встречей («Собеседники», через «Поделиться экраном» со звуком). Расшифровка — Whisper в OpenAI по ключу
-// подключённой модели; без него — живое распознавание речи браузера (Chrome) по микрофону.
+// со встречей («Собеседники», через «Поделиться экраном» со звуком). Расшифровка — на сервере тем же whisper.cpp
+// (large-v3-turbo + Silero VAD), что и в macOS: saturnadmin/src/transcribe.ts.
 // Саммари и «Спросить о встрече» пишет подключённая модель. Запись появляется в разделе «Встречи» (meetingsview.js);
 // её страница живёт в служебном пространстве «Встречи», которое сайдбар не показывает.
 import { useEffect, useState } from '../vendor/preact-htm.js';
@@ -31,8 +31,6 @@ export const recorder = {
   started: 0,
   note: '',
   tracks: [],
-  speech: null,
-  phrases: [],
 };
 const listeners = new Set();
 const emit = () => listeners.forEach((fn) => fn({}));
@@ -67,23 +65,8 @@ export async function startRecording({ withTab = true } = {}) {
       } else toast('Звук вкладки не выбран — пишу только микрофон');
     } catch { /* человек отказался делиться — пишем только микрофон */ }
   }
-  recorder.phrases = [];
   recorder.started = Date.now();
   recorder.phase = 'recording';
-  // Живое распознавание — запасной путь, если расшифровать на сервере не получится.
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (SR) {
-    const sr = new SR();
-    sr.lang = 'ru-RU'; sr.continuous = true; sr.interimResults = false;
-    sr.onresult = (e) => {
-      for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) {
-        const text = e.results[i][0].transcript.trim();
-        if (text) recorder.phrases.push({ start: (Date.now() - recorder.started) / 1000, speaker: 'me', text });
-      }
-    };
-    sr.onend = () => { if (recorder.phase === 'recording') try { sr.start(); } catch { /* уже идёт */ } };
-    try { sr.start(); recorder.speech = sr; } catch { /* без живой расшифровки */ }
-  }
   emit();
 }
 
@@ -93,10 +76,9 @@ export async function stopRecording() {
   recorder.note = 'Сохраняю запись…';
   emit();
   const ended = Date.now();
-  try { recorder.speech?.stop(); } catch { /* уже */ }
   await Promise.all(recorder.tracks.map((t) => new Promise((r) => { t.rec.onstop = r; t.rec.stop(); t.stream.getTracks().forEach((x) => x.stop()); })));
   try {
-    await process(recorder.tracks, recorder.started, ended, recorder.phrases);
+    await process(recorder.tracks, recorder.started, ended);
   } catch (e) {
     toast(e.message, true);
   }
@@ -106,25 +88,35 @@ export async function stopRecording() {
   emit();
 }
 
-async function process(tracks, started, ended, live) {
+/** Ставит расшифровку на сервере и ждёт её, показывая прогресс в сайдбаре. */
+async function transcribe(fileId, label) {
+  const { job } = await api('/v1/w/ai/transcribe', { file: fileId, lang: 'ru' });
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 1500));
+    const r = await api(`/v1/w/ai/transcribe/${job}`);
+    if (r.state === 'done') return r.segments;
+    if (r.state === 'error') throw new Error(r.error);
+    recorder.note = r.state === 'queued' ? `${label}: в очереди${r.ahead ? ` (${r.ahead})` : ''}…`
+      : r.state === 'preparing' ? `${label}: готовлю модель…` : `${label}: ${Math.round(r.progress * 100)}%`;
+    emit();
+  }
+}
+
+async function process(tracks, started, ended) {
   const audio = [];
-  let phrases = [];
+  const phrases = [];
   let note = null;
-  const canServer = S.db.models.some((m) => m.provider === 'openai');
   for (const t of tracks) {
     const blob = new Blob(t.chunks, { type: t.type });
     const name = t.speaker === 'me' ? 'me.webm' : 'others.webm';
-    try { const f = await upload(new File([blob], name, { type: t.type })); audio.push({ speaker: t.speaker, url: f.url, name }); } catch (e) { note = `Аудио не сохранилось: ${e.message}`; }
-    if (canServer && blob.size < 25 * 1024 * 1024) {
-      recorder.note = 'Расшифровываю…'; emit();
-      try {
-        const r = await api('/v1/w/ai/transcribe?lang=ru', blob);
-        phrases.push(...r.segments.map((s) => ({ start: s.start, speaker: t.speaker, text: s.text.trim() })).filter((p) => p.text));
-      } catch (e) { note = `Расшифровка на сервере не удалась: ${e.message}`; }
-    }
+    let file;
+    try { file = await upload(new File([blob], name, { type: t.type })); audio.push({ speaker: t.speaker, url: file.url, name }); } catch (e) { note = `Аудио не сохранилось: ${e.message}`; continue; }
+    if (!blob.size) continue;
+    try {
+      const segments = await transcribe(file.id, t.speaker === 'me' ? 'Расшифровываю микрофон' : 'Расшифровываю собеседников');
+      phrases.push(...segments.map((s) => ({ start: s.start, speaker: t.speaker, text: s.text.trim() })).filter((p) => p.text));
+    } catch (e) { note = `Расшифровка не удалась: ${e.message}`; }
   }
-  if (!phrases.length && live.length) { phrases = live; note = note || 'Расшифровано браузером по микрофону: реплики собеседников могли не попасть.'; }
-  else if (!phrases.length && !canServer) note = 'Для расшифровки подключите OpenAI в «Приложениях» (или откройте Saturn в Chrome — он распознаёт речь сам).';
   phrases.sort((a, b) => a.start - b.start);
 
   const now = new Date(started);

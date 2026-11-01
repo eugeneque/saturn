@@ -71,13 +71,14 @@ struct SettingsView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 2) {
+            // Между пунктами — воздух: длинные названия («Данные и приватность») не слипаются с соседями.
+            VStack(alignment: .leading, spacing: 4) {
                 SearchField(text: $search, prompt: "Поиск").padding(.bottom, 12)
                 let visible = SettingsSection.allCases.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) }
                 ForEach(["Предпочтения", "Подключения", "Аккаунт"], id: \.self) { group in
                     let items = visible.filter { $0.group == group }
                     if !items.isEmpty {
-                        MonoLabel(group).padding(.horizontal, 9).padding(.top, 12).padding(.bottom, 4)
+                        MonoLabel(group).padding(.horizontal, 9).padding(.top, 16).padding(.bottom, 6)
                         ForEach(items) { s in
                             SidebarRow(symbol: s.symbol, title: s.title, selected: workspace.settingsSection == s) { workspace.settingsSection = s }
                         }
@@ -145,7 +146,7 @@ struct SettingRow<Control: View>: View {
                 Spacer()
                 control
             }
-            .padding(.vertical, 14)
+            .padding(.vertical, 16)
             Rectangle().fill(Theme.line).frame(height: 1)
         }
     }
@@ -157,7 +158,7 @@ struct SettingsGroup<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(Theme.text(15, weight: .semibold)).padding(.top, 24).padding(.bottom, 4)
+            Text(title).font(Theme.text(15, weight: .semibold)).padding(.top, 32).padding(.bottom, 6)
             content
         }
     }

@@ -8,7 +8,7 @@ import { WELCOME, READING_LIST } from './seed.js';
 import { toast } from './ui.js';
 
 export const db = {
-  spaces: [], folders: [], pages: [], invitations: [], widgets: [], settings: {}, events: [], models: [],
+  spaces: [], folders: [], pages: [], invitations: [], team: [], widgets: [], settings: {}, events: [], models: [],
   mailAccounts: [], mailFolders: [], calAccounts: [], meetings: [], secrets: new Set(),
 };
 
@@ -39,6 +39,8 @@ const send = (path, body) => {
 export async function reload() {
   const b = await api('/v1/w/bootstrap');
   db.invitations = b.invitations || [];
+  /** Пространства, где кроме вас есть люди (или приглашения): в сайдбаре — «Командные». */
+  db.team = b.team || [];
   db.spaces = b.space.sort(bySort);
   db.folders = b.folder.sort((a, b2) => bySort(a, b2) || a.name.localeCompare(b2.name));
   db.pages = b.pages.sort(bySort);

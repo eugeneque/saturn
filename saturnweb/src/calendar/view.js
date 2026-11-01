@@ -5,7 +5,7 @@ import * as S from '../store.js';
 import { html, Icon, menu, Mono, Serif, Spinner, timeHM, toast } from '../ui.js';
 import { open } from '../workspace.js';
 import { calendars, useCalendars } from './center.js';
-import { addEventSheet } from './sheets.js';
+import { addEventSheet, connectCalendar } from './sheets.js';
 
 const DAY = 86_400_000;
 const sod = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
@@ -86,7 +86,7 @@ export function CalendarView() {
       ${calendars.targets.length ? html`
         <select class="select" style="width:auto;height:28px" value=${bulk} onChange=${(e) => setBulk(e.target.value)}>${calendars.targets.map((t) => html`<option value=${t.id}>${t.title}</option>`)}</select>
         <button class="btn" disabled=${sending} onClick=${sendAll}>${sending ? html`<${Spinner} />` : null} Отправить все</button>`
-        : html`<span class="muted small">Подключите Яндекс Календарь или CalDAV, чтобы отправлять события</span><button class="btn" onClick=${() => open({ type: 'apps' })}>Подключить</button>`}
+        : html`<span class="muted small">Подключите iCloud, Яндекс Календарь или CalDAV — туда можно отправлять события</span><button class="btn" onClick=${connectCalendar}>Подключить</button>`}
     </div>` : null}
     <div class="row" style="flex:1;min-height:0;align-items:stretch;gap:0">
       <div class="col" style="flex:1;gap:0;min-width:0">

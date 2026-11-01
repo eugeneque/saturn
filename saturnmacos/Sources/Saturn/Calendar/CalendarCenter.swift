@@ -1,27 +1,37 @@
 import SwiftUI
 
 enum CalendarProvider: String, CaseIterable, Identifiable {
-    case yandex, custom
+    case google, icloud, outlook, yandex, custom
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .google: return "Google Календарь"
+        case .icloud: return "iCloud"
+        case .outlook: return "Outlook"
         case .yandex: return "Яндекс Календарь"
         case .custom: return "Другой CalDAV"
         }
     }
 
+    /// Google и Outlook по паролю CalDAV не пускают — их календарь читается по секретной ссылке iCal, только чтение.
+    var isICS: Bool { self == .google || self == .outlook }
+
     /// С чего начинать поиск календарей; у своего сервера адрес вводят вручную.
     var server: String {
         switch self {
         case .yandex: return "https://caldav.yandex.ru/"
-        case .custom: return ""
+        case .icloud: return "https://caldav.icloud.com/"
+        case .google, .outlook, .custom: return ""
         }
     }
 
     var hint: String {
         switch self {
+        case .google: return "Google Календарь → Настройки → ваш календарь → «Интеграция календаря» → «Секретный адрес в формате iCal». Только чтение: события из Saturn в Google не отправляются."
+        case .outlook: return "Outlook → Параметры → Календарь → «Общие календари» → «Опубликовать календарь» → ссылка ICS. Только чтение: события из Saturn в Outlook не отправляются."
+        case .icloud: return "Нужен пароль для приложения: Apple ID → Вход и безопасность → Пароли для приложений. Обычный пароль Apple ID не подойдёт."
         case .yandex: return "Нужен пароль приложения: Яндекс ID → Безопасность → Пароли приложений → Календарь (CalDAV). Пароль от Почты сюда не подойдёт."
         case .custom: return "Укажите адрес CalDAV-сервера — Saturn сам найдёт календари аккаунта."
         }
@@ -29,6 +39,9 @@ enum CalendarProvider: String, CaseIterable, Identifiable {
 
     var helpURL: URL? {
         switch self {
+        case .google: return URL(string: "https://calendar.google.com/calendar/r/settings")
+        case .outlook: return URL(string: "https://outlook.live.com/calendar/0/options/calendar/SharedCalendars")
+        case .icloud: return URL(string: "https://account.apple.com/account/manage")
         case .yandex: return URL(string: "https://id.yandex.ru/security/app-passwords")
         case .custom: return nil
         }
@@ -36,6 +49,9 @@ enum CalendarProvider: String, CaseIterable, Identifiable {
 
     var placeholder: String {
         switch self {
+        case .google: return "you@gmail.com"
+        case .icloud: return "you@icloud.com"
+        case .outlook: return "you@outlook.com"
         case .yandex: return "you@yandex.ru"
         case .custom: return "you@example.com"
         }
@@ -44,7 +60,18 @@ enum CalendarProvider: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .yandex: return "y.circle.fill"
-        case .custom: return "calendar"
+        case .google, .icloud, .outlook, .custom: return "calendar"
+        }
+    }
+
+    /// Логотип из Resources/Connectors (как в «Приложениях»).
+    var logo: String? {
+        switch self {
+        case .google: return "googlecalendar"
+        case .icloud: return "icloud"
+        case .outlook: return "outlook"
+        case .yandex: return "yandex"
+        case .custom: return nil
         }
     }
 }
@@ -159,7 +186,7 @@ final class CalendarCenter: ObservableObject {
         }
         targets = db.query("""
             SELECT c.account_id, c.url, c.name, c.color, a.email FROM cal_calendars c
-            JOIN cal_accounts a ON a.id = c.account_id ORDER BY a.created, c.name
+            JOIN cal_accounts a ON a.id = c.account_id WHERE a.provider NOT IN ('google', 'outlook') ORDER BY a.created, c.name
             """) { CalendarTarget(accountId: $0.text(0), url: $0.text(1), name: $0.text(2), color: $0.text(3), email: $0.text(4)) }
         let names = Dictionary(targets.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
         let since = Calendar.current.date(byAdding: .day, value: -Self.pastDays, to: Calendar.current.startOfDay(for: Date()))!
@@ -269,6 +296,7 @@ final class CalendarCenter: ObservableObject {
 
     /// Проверяет вход (находит хотя бы один календарь) и сохраняет аккаунт; пароль — в Связке ключей.
     func add(email: String, provider: CalendarProvider, server: String, password: String) async throws {
+        if provider.isICS { return try await addICS(email: email, provider: provider, link: password) }
         let base = URL(string: server.contains("://") ? server : "https://" + server)
         guard let base else { throw CalDAVClient.CalDAVError.network("неверный адрес сервера") }
         _ = try await CalDAVClient(username: email, password: password).calendars(base: base)
@@ -279,6 +307,23 @@ final class CalendarCenter: ObservableObject {
                        [id, email, provider.rawValue, base.absoluteString, email, Date()])
         Keychain.set(password, for: secretKey(id))
         // Встречи видно на виджете «Календарь» — ставим его на дашборд, если его там нет.
+        if !library.widgets.contains(where: { $0.kind == .calendar }) { library.addWidget(.calendar, size: .wide) }
+        reload()
+        sync(id)
+    }
+
+    /// Календарь по секретной ссылке iCal: ссылка проверяется и хранится в Связке ключей, как пароль.
+    private func addICS(email: String, provider: CalendarProvider, link: String) async throws {
+        guard let url = ICSFeed.url(link) else { throw CalDAVClient.CalDAVError.network("нужна ссылка https:// или webcal://") }
+        let text = try await ICSFeed.fetch(url)
+        guard let library else { return }
+        let id = UUID().uuidString
+        let origin = URL(string: "https://\(url.host ?? "")/")?.absoluteString ?? url.absoluteString
+        library.db.run("INSERT INTO cal_accounts(id, email, provider, server, username, created) VALUES(?,?,?,?,?,?)",
+                       [id, email, provider.rawValue, origin, email, Date()])
+        library.db.run("INSERT OR IGNORE INTO cal_calendars(account_id, url, name, color) VALUES(?,?,?,?)",
+                       [id, origin, ICSFeed.name(text) ?? provider.title, ""])
+        Keychain.set(url.absoluteString, for: secretKey(id))
         if !library.widgets.contains(where: { $0.kind == .calendar }) { library.addWidget(.calendar, size: .wide) }
         reload()
         sync(id)
@@ -304,13 +349,23 @@ final class CalendarCenter: ObservableObject {
         Task {
             defer { syncing.remove(id) }
             do {
-                let client = CalDAVClient(username: account.username, password: password)
                 var found: [(CalDAVClient.RemoteCalendar, ICS.Occurrence)] = []
-                let remotes = try await client.calendars(base: base)
-                for remote in remotes {
-                    let texts = try await client.events(in: remote.url, from: from, to: to)
-                    let parsed = await Task.detached { texts.flatMap { ICS.occurrences($0, from: from, to: to) } }.value
-                    found += parsed.map { (remote, $0) }
+                let remotes: [CalDAVClient.RemoteCalendar]
+                if account.provider.isICS {
+                    // Для календаря по ссылке «пароль» — сама секретная ссылка.
+                    guard let url = ICSFeed.url(password) else { throw CalDAVClient.CalDAVError.network("неверная ссылка на календарь") }
+                    let text = try await ICSFeed.fetch(url)
+                    let remote = CalDAVClient.RemoteCalendar(url: base, name: ICSFeed.name(text) ?? account.provider.title, color: "")
+                    remotes = [remote]
+                    found = await Task.detached { ICS.occurrences(text, from: from, to: to) }.value.map { (remote, $0) }
+                } else {
+                    let client = CalDAVClient(username: account.username, password: password)
+                    remotes = try await client.calendars(base: base)
+                    for remote in remotes {
+                        let texts = try await client.events(in: remote.url, from: from, to: to)
+                        let parsed = await Task.detached { texts.flatMap { ICS.occurrences($0, from: from, to: to) } }.value
+                        found += parsed.map { (remote, $0) }
+                    }
                 }
                 db.transaction {
                     db.run("DELETE FROM cal_events WHERE account_id = ?", [id])
@@ -333,5 +388,42 @@ final class CalendarCenter: ObservableObject {
             }
             reload()
         }
+    }
+}
+
+/// Календарь по секретной ссылке iCal (Google, Outlook): весь календарь одним файлом .ics, только чтение.
+enum ICSFeed {
+    /// webcal:// — та же ссылка по https.
+    static func url(_ link: String) -> URL? {
+        var text = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.lowercased().hasPrefix("webcal://") { text = "https://" + text.dropFirst("webcal://".count) }
+        guard let url = URL(string: text), url.scheme == "https", url.host != nil else { return nil }
+        return url
+    }
+
+    static func fetch(_ url: URL) async throws -> String {
+        var request = URLRequest(url: url, timeoutInterval: 30)
+        request.setValue("Saturn/1.0", forHTTPHeaderField: "User-Agent")
+        let data: Data, response: URLResponse
+        do { (data, response) = try await URLSession.shared.data(for: request) }
+        catch { throw CalDAVClient.CalDAVError.network(error.localizedDescription) }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if [401, 403, 404].contains(status) {
+            throw CalDAVClient.CalDAVError.network("ссылка не открылась — возможно, её сбросили. Скопируйте новую")
+        }
+        guard (200..<300).contains(status) else { throw CalDAVClient.CalDAVError.http(status) }
+        let text = String(decoding: data, as: UTF8.self)
+        guard text.contains("BEGIN:VCALENDAR") else {
+            throw CalDAVClient.CalDAVError.network("по ссылке не календарь — нужна ссылка в формате iCal (.ics)")
+        }
+        return text
+    }
+
+    /// Название из X-WR-CALNAME, если календарь его сообщает.
+    static func name(_ text: String) -> String? {
+        guard let line = text.components(separatedBy: .newlines).first(where: { $0.hasPrefix("X-WR-CALNAME:") }) else { return nil }
+        let name = line.dropFirst("X-WR-CALNAME:".count).trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\\,", with: ",").replacingOccurrences(of: "\\;", with: ";")
+        return name.isEmpty ? nil : name
     }
 }

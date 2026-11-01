@@ -27,7 +27,7 @@ Caddy из `/opt/saturn/web` (копия этой папки при каждом
 | Календари (CalDAV) | `Calendar/` | запросы — через сервер (`/v1/w/caldav`), разбор iCalendar и повторы — `src/calendar/` |
 | Даты в тексте | `Automation/DateDetector.swift` | `src/dates.js` |
 | Модели | ключи в Связке ключей | Claude и OpenAI — через сервер, ключи там зашифрованы (`vault.ts`); Ollama — из браузера напрямую (`OLLAMA_ORIGINS`) |
-| Встречи | детектор звонков, whisper.cpp, Qwen | кнопка «Записать встречу»: микрофон + звук вкладки, расшифровка Whisper (OpenAI) или распознавание речи Chrome, саммари — подключённой моделью |
+| Встречи | детектор звонков, whisper.cpp, Qwen | кнопка «Записать встречу»: микрофон + звук вкладки, расшифровка на сервере тем же whisper.cpp (large-v3-turbo + Silero VAD, `saturnadmin/src/transcribe.ts`), саммари — подключённой моделью |
 | Saturn MCP | `Saturn --mcp` (stdio) | `/v1/mcp` по HTTP с личным токеном |
 | Новости, превью ссылок, курсы | напрямую | через сервер (`saturnadmin/src/feeds.ts`) |
 

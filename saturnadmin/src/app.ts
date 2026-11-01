@@ -12,6 +12,7 @@ import { clientIp, HttpError, json, readBody, redirect, Router, type Ctx } from 
 import './mailbox.ts';
 import { mcp } from './mcp.ts';
 import './services.ts';
+import './transcribe.ts';
 import { ws } from './workspace.ts';
 
 const ASSETS: Record<string, [string, string]> = {
@@ -93,7 +94,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         const found = routerFor(path).match(req.method ?? 'GET', path);
         if (!found) throw new HttpError(404, 'Не найдено');
         // Файлы читают тело сами; данные веб-версии (страницы целиком) и правки базы из админки — до 8 МБ, остальное — 64 КБ.
-        const raw = path === '/v1/w/files' || path === '/v1/w/ai/transcribe';
+        const raw = path === '/v1/w/files';
         const max = path.startsWith('/v1/w/') || path === '/v1/mcp' || path.startsWith('/admin/db/') ? 8 * 1024 * 1024 : undefined;
         const ctx: Ctx = { req, res, url, params: found.params, body: raw ? {} : await readBody(req, max), ip: clientIp(req) };
         await found.handler(ctx);

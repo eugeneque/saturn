@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Сайдбар: поиск, панель главных разделов (активный разъезжается с подписью), инструменты, дерево пространств,
+/// Сайдбар: поиск, панель главных разделов (активный разъезжается с подписью), ближайшие события, пространства —
+/// как в Notion: «Командные» (кого-то пригласили) и «Личные» (доступ только у вас), инструменты,
 /// внизу — обновление, «Что нового?» и настройки. Пользователь — в правом верхнем углу окна (UserMenu.swift).
 /// Любой раздел и группу можно спрятать (правый клик или «Настроить сайдбар») — выбор хранится в `SidebarPrefs`.
 struct Sidebar: View {
@@ -8,6 +9,7 @@ struct Sidebar: View {
     @EnvironmentObject var library: Library
     @EnvironmentObject var workspace: Workspace
     @EnvironmentObject var mail: MailCenter
+    @EnvironmentObject var calendars: CalendarCenter
     @EnvironmentObject var updater: Updater
     @AppStorage(SidebarPrefs.hiddenKey, store: AppPaths.defaults) private var hiddenRaw = ""
     @AppStorage(SidebarPrefs.foldedKey, store: AppPaths.defaults) private var foldedRaw = ""
@@ -20,6 +22,7 @@ struct Sidebar: View {
     @State private var renaming: String?
     @State private var draft = ""
     @State private var pendingDelete: Deletion?
+    @State private var connectingCalendar = false
     @State private var hoveringTop = false
     @Namespace private var dock
     /// Версия, плашку которой закрыли до следующего запуска.
@@ -56,8 +59,10 @@ struct Sidebar: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 1) {
                     if query.trimmingCharacters(in: .whitespaces).isEmpty {
-                        sections
+                        if prefs.shows(.events) { upcomingEvents }
+                        if prefs.shows(.team) && !teamSpaces.isEmpty { teamTree }
                         if prefs.shows(.spaces) { spacesTree }
+                        sections
                     } else {
                         searchResults
                     }
@@ -75,6 +80,7 @@ struct Sidebar: View {
             Text("Всё содержимое будет удалено без возможности восстановления.")
         }
         .onHover { h in withAnimation(.easeOut(duration: 0.2)) { hoveringTop = h } }
+        .sheet(isPresented: $connectingCalendar) { ConnectCalendarSheet() }
     }
 
     // MARK: - Шапка, поиск и панель разделов
@@ -170,6 +176,49 @@ struct Sidebar: View {
 
     // MARK: - Пространства
 
+    // MARK: - Ближайшие события
+
+    /// Как «Upcoming events» в Notion: без календаря — приглашение подключить, иначе три ближайшие встречи.
+    private var upcomingEvents: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            GroupHeader(title: SidebarGroup.events.title, folded: prefs.folded(.events), fold: { fold(.events) },
+                        hide: { hide([.events]) }, customize: customize)
+            if !prefs.folded(.events) {
+                Group {
+                    if calendars.accounts.isEmpty {
+                        SidebarRow(symbol: "plus", title: "Подключить календарь", selected: false) { connectingCalendar = true }
+                    } else {
+                        let soon = calendars.upcoming(limit: 3)
+                        if soon.isEmpty {
+                            Text("Ближайших событий нет").font(Theme.text(12)).foregroundStyle(Theme.faint)
+                                .padding(.leading, 9).frame(height: 24)
+                        }
+                        ForEach(soon) { e in EventRow(event: e) { workspace.open(.calendar) } }
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+    }
+
+    // MARK: - Пространства
+
+    /// Пространства, где кроме вас есть люди или приглашения (приходит с сервера при синхронизации), и чужие, куда пригласили вас.
+    private var teamIDs: Set<String> {
+        Set((library.setting("sync.team") ?? "").split(separator: ",").map(String.init))
+    }
+    private func isTeam(_ space: Space) -> Bool { teamIDs.contains(space.id) || library.setting("sync.shared.\(space.id)") == "1" }
+    private var teamSpaces: [Space] { visibleSpaces.filter(isTeam) }
+    private var privateSpaces: [Space] { visibleSpaces.filter { !isTeam($0) } }
+
+    private var teamTree: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            GroupHeader(title: SidebarGroup.team.title, folded: prefs.folded(.team), fold: { fold(.team) },
+                        hide: { hide([.team]) }, customize: customize)
+            if !prefs.folded(.team) { ForEach(teamSpaces) { spaceRow($0, team: true) }.transition(.opacity) }
+        }
+    }
+
     private var spacesTree: some View {
         VStack(alignment: .leading, spacing: 1) {
             GroupHeader(title: SidebarGroup.spaces.title, folded: prefs.folded(.spaces), fold: { fold(.spaces) },
@@ -178,31 +227,41 @@ struct Sidebar: View {
                     .buttonStyle(IconButtonStyle(size: 20))
                     .help("Новое пространство")
             }
+            if !prefs.folded(.spaces) {
+                ForEach(privateSpaces) { spaceRow($0, team: false) }.transition(.opacity)
+                if privateSpaces.isEmpty {
+                    AddRow(title: "Новое пространство", indent: 0) { startRename(library.createSpace(name: "Новое пространство")) }
+                }
+            }
+        }
+    }
 
-            if !prefs.folded(.spaces) { ForEach(visibleSpaces) { space in
-                TreeRow(depth: 0, expandable: true, expanded: !collapsed.contains(space.id),
-                        selected: workspace.activeRoute == .space(space.id),
-                        toggle: { toggle(space.id) }, open: { workspace.open(.space(space.id)) }) {
-                    icon(space.icon, fallback: "square.stack")
-                    title(space.id, space.name) { library.renameSpace(space.id, to: $0) }
-                } trailing: {
-                    addMenu(space: space.id, folder: nil)
-                }
-                .contextMenu {
-                    Button("Новая страница") { newPage(space: space.id, folder: nil) }
-                    Button("Новая база данных") { newDatabase(space: space.id, folder: nil) }
-                    Button("Новая папка") { newFolder(space: space.id, parent: nil) }
-                    Divider()
-                    Button("Переименовать") { startRename(space.id, space.name) }
-                    if library.setting("sync.shared.\(space.id)") != "1" { Button("Удалить", role: .destructive) { pendingDelete = .space(space) } }
-                }
-                .dropDestination(for: String.self) { items, _ in drop(items, space: space.id, folder: nil) }
+    @ViewBuilder
+    private func spaceRow(_ space: Space, team: Bool) -> some View {
+        TreeRow(depth: 0, expandable: true, expanded: !collapsed.contains(space.id),
+                selected: workspace.activeRoute == .space(space.id),
+                toggle: { toggle(space.id) }, open: { workspace.open(.space(space.id)) }) {
+            if team { TeamTile(emoji: space.icon) } else { icon(space.icon, fallback: "square.stack") }
+            title(space.id, space.name) { library.renameSpace(space.id, to: $0) }
+        } trailing: {
+            addMenu(space: space.id, folder: nil)
+        }
+        .contextMenu {
+            Button("Новая страница") { newPage(space: space.id, folder: nil) }
+            Button("Новая база данных") { newDatabase(space: space.id, folder: nil) }
+            Button("Новая папка") { newFolder(space: space.id, parent: nil) }
+            Divider()
+            Button("Переименовать") { startRename(space.id, space.name) }
+            if library.setting("sync.shared.\(space.id)") != "1" { Button("Удалить", role: .destructive) { pendingDelete = .space(space) } }
+        }
+        .dropDestination(for: String.self) { items, _ in drop(items, space: space.id, folder: nil) }
 
-                if !collapsed.contains(space.id) {
-                    children(space: space.id, folder: nil, depth: 1)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                }
-            }.transition(.opacity) }
+        if !collapsed.contains(space.id) {
+            VStack(alignment: .leading, spacing: 1) {
+                children(space: space.id, folder: nil, depth: 1)
+                if team { AddRow(title: "Добавить", indent: 40) { newPage(space: space.id, folder: nil) } }
+            }
+            .transition(.opacity.combined(with: .move(edge: .top)))
         }
     }
 
@@ -263,7 +322,7 @@ struct Sidebar: View {
                 }
             }
             if library.folders(in: space, parent: folder).isEmpty && pages(in: space, folder: folder).isEmpty {
-                Text("Нет страниц").font(Theme.text(12)).foregroundStyle(Theme.faint)
+                Text("Внутри пока пусто").font(Theme.text(12)).foregroundStyle(Theme.faint)
                     .padding(.leading, CGFloat(depth) * 16 + 24).frame(height: 24)
             }
         })

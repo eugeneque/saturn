@@ -16,7 +16,7 @@ const CONNECTORS = [
     ['Кратко пересказывайте длинные страницы, сохраняя факты и цифры', 'Переписывайте черновики яснее и короче без потери структуры', 'Выписывайте задачи и договорённости из заметок встреч чек-листом', 'Готовьте вопросы для самопроверки по конспектам'],
     { developer: 'Anthropic', website: 'https://claude.com', popular: true }),
   C('openai', 'OpenAI', 'openai', { model: 'openai' }, 'models', 'Обработка страниц моделями OpenAI по вашему ключу API',
-    ['Используйте любую модель из вашего аккаунта OpenAI', 'Пересказывайте, редактируйте и разбирайте страницы на задачи', 'Расшифровывайте записи встреч через Whisper'], { developer: 'OpenAI', website: 'https://openai.com' }),
+    ['Используйте любую модель из вашего аккаунта OpenAI', 'Пересказывайте, редактируйте и разбирайте страницы на задачи'], { developer: 'OpenAI', website: 'https://openai.com' }),
   C('ollama', 'Ollama', 'ollama', { model: 'ollama' }, 'models', 'Локальные модели — текст не уходит в облако',
     ['Llama, Qwen, Mistral и другие модели на вашем компьютере', 'Браузер обращается к Ollama напрямую — запустите её с OLLAMA_ORIGINS, разрешающим этот сайт'], { developer: 'Ollama', website: 'https://ollama.com' }),
   ...Object.entries(MAIL_PROVIDERS).filter(([k]) => k !== 'custom').map(([k, p]) => C('mail-' + k, p.title, p.logo, { mail: k }, 'mail', `Письма ${p.title} в едином списке Saturn`,
@@ -24,10 +24,16 @@ const CONNECTORS = [
   C('mail-custom', 'Другой IMAP', null, { mail: 'custom' }, 'mail', 'Любой почтовый сервер с IMAP по TLS', ['Укажите сервер и порт — Saturn проверит вход']),
   C('cal-yandex', 'Яндекс Календарь', 'yandex', { calendar: 'yandex' }, 'calendars', 'Встречи на дашборде и события из заметок',
     ['Все календари аккаунта, повторы и переносы', 'События из дат в заметках отправляются в календарь', 'Встречи дня — на виджете «Календарь»'], { popular: true }),
-  C('cal-custom', 'CalDAV', null, { calendar: 'custom' }, 'calendars', 'iCloud, Nextcloud, Fastmail и любой CalDAV', ['Адрес сервера и пароль приложения — календари Saturn найдёт сам']),
+  C('cal-google', 'Google Календарь', 'googlecalendar', { calendar: 'google' }, 'calendars', 'Встречи Google на дашборде — по секретной ссылке iCal',
+    ['Все события календаря, повторы и переносы', 'Только чтение: Google не даёт CalDAV по паролю', 'Встречи дня — на виджете «Календарь»'], { popular: true }),
+  C('cal-icloud', 'iCloud', 'icloud', { calendar: 'icloud' }, 'calendars', 'Календари Apple — по паролю для приложений',
+    ['Все календари аккаунта, повторы и переносы', 'События из дат в заметках отправляются в календарь', 'Встречи дня — на виджете «Календарь»']),
+  C('cal-outlook', 'Outlook', 'outlook', { calendar: 'outlook' }, 'calendars', 'Календарь Outlook — по опубликованной ссылке ICS',
+    ['Все события календаря, повторы и переносы', 'Только чтение: Outlook не поддерживает CalDAV', 'Встречи дня — на виджете «Календарь»']),
+  C('cal-custom', 'CalDAV', null, { calendar: 'custom' }, 'calendars', 'Nextcloud, Fastmail и любой CalDAV', ['Адрес сервера и пароль приложения — календари Saturn найдёт сам']),
   C('markdown', 'Markdown / Obsidian', 'obsidian', { importing: true }, 'importing', 'Импорт папки .md или хранилища Obsidian',
     ['Структура папок сохраняется', '[[Ссылки]] Obsidian превращаются в текст, фронтматтер отбрасывается'], { popular: true }),
-  ...[['notion', 'Notion'], ['googledrive', 'Google Drive'], ['github', 'GitHub'], ['telegram', 'Telegram'], ['outlook', 'Outlook Calendar'], ['googlecalendar', 'Google Calendar']]
+  ...[['notion', 'Notion'], ['googledrive', 'Google Drive'], ['github', 'GitHub'], ['telegram', 'Telegram']]
     .map(([l, n]) => C('soon-' + l, n, l, { upcoming: true }, 'upcoming', 'Скоро в Saturn', ['Интеграция в разработке'])),
 ];
 const CATS = { models: ['Модели ИИ', 'sparkles'], mail: ['Почта', 'mail'], calendars: ['Календари', 'calendar'], importing: ['Импорт', 'download'], upcoming: ['Скоро', 'clock'] };

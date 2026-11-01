@@ -12,6 +12,7 @@ struct CalendarView: View {
     @State private var bulkTarget = ""
     @State private var error: String?
     @State private var sending = false
+    @State private var connecting = false
     /// Первое число показанного месяца и выбранный день.
     @State private var shown = Calendar.current.dateInterval(of: .month, for: Date())!.start
     @State private var selected = Calendar.current.startOfDay(for: Date())
@@ -36,6 +37,7 @@ struct CalendarView: View {
             .frame(maxWidth: .infinity)
         }
         .sheet(item: $draft) { AddEventSheet(draft: $0) { _ in } }
+        .sheet(isPresented: $connecting) { ConnectCalendarSheet() }
         .alert("Не получилось отправить", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("Понятно", role: .cancel) {}
         } message: { Text(error ?? "") }
@@ -63,13 +65,13 @@ struct CalendarView: View {
                     Text("\(local.count) \(plural(local.count, "событие", "события", "событий")) только в Saturn")
                         .font(Theme.text(14, weight: .semibold))
                     Text(calendars.targets.isEmpty
-                         ? "Подключите Яндекс Календарь или CalDAV — и события будут видны на телефоне и коллегам."
+                         ? "Подключите iCloud, Яндекс Календарь или CalDAV — и события будут видны на телефоне и коллегам."
                          : "Отправьте их в календарь интеграции — в описании будет ссылка на заметку.")
                         .font(Theme.text(12.5)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
                 if calendars.targets.isEmpty {
-                    Button("Подключить") { workspace.open(.apps) }.buttonStyle(QuietButtonStyle())
+                    Button("Подключить") { connecting = true }.buttonStyle(QuietButtonStyle())
                 } else {
                     Picker("", selection: $bulkTarget) {
                         ForEach(calendars.targets) { Text($0.title).tag($0.id) }
