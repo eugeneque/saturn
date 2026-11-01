@@ -305,7 +305,7 @@ private struct UpdateMenuItem: View {
 
     var body: some View {
         if let version = updater.available {
-            Button("Установить Saturn \(version)…") { updater.checkNow() }
+            Button("Установить Saturn \(version)…") { updater.install() }
         } else if updater.enabled {
             Button("Проверить обновления…") { updater.checkNow() }
         }

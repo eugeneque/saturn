@@ -10,3 +10,6 @@ saturnadmin/data*/
 
 # Редактор macOS должен работать и в чистой сборке без локального кэша.
 !/saturnmacos/Resources/editor/vendor/
+
+# Python release validation
+__pycache__/

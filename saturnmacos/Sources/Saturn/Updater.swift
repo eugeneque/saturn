@@ -1,7 +1,7 @@
 import AppKit
 import Sparkle
 
-/// Автообновление через Sparkle: раз в день смотрит appcast.xml на сервере (SUFeedURL в Info.plist),
+/// Автообновление через Sparkle: при запуске и раз в час смотрит appcast.xml на сервере (SUFeedURL в Info.plist),
 /// сам скачивает новую версию, проверяет подпись (SUPublicEDKey) и ставит её, когда Saturn закрывают, —
 /// следующий запуск уже новый. Окнами работу не прерывает: о скачанной версии говорит плашка в сайдбаре,
 /// по клику на неё Saturn ставит версию сразу и перезапускается.
@@ -16,6 +16,7 @@ final class Updater: NSObject, ObservableObject, SPUUpdaterDelegate, SPUStandard
     /// Версия скачана и поставится при выходе; `install()` ставит её сразу.
     @Published private(set) var ready = false
     private var installNow: (() -> Void)?
+    @Published private(set) var lastError: String?
 
     var enabled: Bool { controller != nil }
 
@@ -23,11 +24,15 @@ final class Updater: NSObject, ObservableObject, SPUUpdaterDelegate, SPUStandard
         if let i = CommandLine.arguments.firstIndex(of: "--preview-update"), i + 1 < CommandLine.arguments.count {
             available = CommandLine.arguments[i + 1]
         }
+        guard controller == nil else { return }
         guard Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil else { return }
         controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: self)
         // Тихо качать и ставить при выходе — без вопросов «Установить сейчас?».
         controller?.updater.automaticallyChecksForUpdates = true
         controller?.updater.automaticallyDownloadsUpdates = true
+        // A long-running menu-bar app may not restart for days. Check on launch
+        // as well as on Sparkle's hourly schedule; never interrupt with an install.
+        controller?.updater.checkForUpdatesInBackground()
     }
 
     /// Кнопка на плашке: скачанную версию — поставить и перезапуститься, иначе — обычное окно Sparkle.
@@ -37,6 +42,7 @@ final class Updater: NSObject, ObservableObject, SPUUpdaterDelegate, SPUStandard
 
     func checkNow() {
         NSApp.activate()
+        lastError = nil
         controller?.checkForUpdates(nil)
     }
 
@@ -61,6 +67,12 @@ final class Updater: NSObject, ObservableObject, SPUUpdaterDelegate, SPUStandard
             self.installNow = immediateInstallHandler
         }
         return true
+    }
+
+    nonisolated func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
+        let message = error.localizedDescription
+        NSLog("Saturn update failed: %@", message)
+        DispatchQueue.main.async { self.lastError = message }
     }
 
     // MARK: SPUStandardUserDriverDelegate

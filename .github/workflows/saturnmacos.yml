@@ -1,0 +1,80 @@
+name: saturnmacos
+on:
+  push:
+    branches: [main]
+    paths: ['saturnmacos/**', '.github/workflows/saturnmacos.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-saturnmacos
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: saturnmacos
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify release credentials
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
+          MACOS_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          for name in SPARKLE_PRIVATE_KEY MACOS_SIGNING_P12 MACOS_SIGNING_PASSWORD DEPLOY_SSH_KEY; do
+            [ -n "${!name}" ] || { echo "::error::Missing repository secret: $name"; exit 1; }
+          done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: saturnadmin/package-lock.json
+      - run: npm ci --prefix ../saturnadmin
+      - name: Test
+        run: |
+          swift test
+          python3 -m unittest discover -s scripts/tests -v
+          bash -n scripts/build-app.sh scripts/release.sh
+      - name: Signing and deployment credentials
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
+          MACOS_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          printf '%s' "$SPARKLE_PRIVATE_KEY" > "$RUNNER_TEMP/sparkle-key"
+          printf '%s' "$MACOS_SIGNING_P12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          password=$(openssl rand -hex 32)
+          echo "::add-mask::$password"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$MACOS_SIGNING_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" ~/Library/Keychains/login.keychain-db
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk '/Apple Development|Developer ID Application/ {print $2; exit}')
+          [ -n "$identity" ] || { echo '::error::No usable signing identity'; exit 1; }
+          echo "SIGN_ID=$identity" >> "$GITHUB_ENV"
+          echo "SPARKLE_KEY_FILE=$RUNNER_TEMP/sparkle-key" >> "$GITHUB_ENV"
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_ed25519
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Build, sign, publish and verify public download
+        env:
+          DEPLOY_HOST: deploy@${{ secrets.DEPLOY_HOST }}
+          SOURCE_REVISION: ${{ github.sha }}
+          NOTES: 'Обновление Saturn из main: ${{ github.sha }}'
+        run: ./scripts/release.sh
+      - name: Remove credentials
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
+          rm -f "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/sparkle-key" ~/.ssh/id_ed25519

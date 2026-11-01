@@ -55,8 +55,9 @@ DOWNLOADS="${DOWNLOADS:-$SATURN_SERVER/download}"
 SPARKLE_FEED="$DOWNLOADS/appcast.xml"
 SPARKLE_KEY="${SPARKLE_KEY-SDCPnOBB53G7RSIWPj7mM2mluMPLNjiNnAElZZJM5k0=}"
 # Номер сборки только растёт: по нему Sparkle понимает, что версия новее. Видимая версия — VERSION.
-VERSION="${VERSION:-0.2.0}"
-BUILD="${BUILD:-$(date +%Y%m%d%H%M)}"
+VERSION="${VERSION:-$(cat VERSION)}"
+BUILD="${BUILD:-$(date -u +%Y%m%d%H%M%S)}"
+SOURCE_REVISION="${SOURCE_REVISION:-$(git rev-parse HEAD)}"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -78,6 +79,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>SUFeedURL</key><string>$SPARKLE_FEED</string>
     <key>SUPublicEDKey</key><string>$SPARKLE_KEY</string>
     <key>SUEnableAutomaticChecks</key><true/>
+    <key>SUAutomaticallyUpdate</key><true/>
+    <key>SUScheduledCheckInterval</key><integer>3600</integer>
+    <key>SaturnSourceRevision</key><string>$SOURCE_REVISION</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>
