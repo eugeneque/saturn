@@ -8,7 +8,7 @@ import { addEventSheet } from './calendar/sheets.js';
 import { detect, fallbackTitle, label as dateLabel } from './dates.js';
 import { MeetingAskBar, MeetingDatesBar, meetingOf } from './meetings.js';
 import * as S from './store.js';
-import { accentFor, alertBox, confirmBox, html, Icon, menu, relative, Spinner, toast } from './ui.js';
+import { accentFor, alertBox, confirmBox, html, Icon, menu, popover, relative, Spinner, toast } from './ui.js';
 import { open, prune } from './workspace.js';
 
 /** Названия и значки страниц для ссылок «/» и строк баз. */
@@ -43,6 +43,9 @@ export function PageView({ id }) {
   const presenceSession = useRef(uid());
   const currentBlock = useRef('');
   const p = S.page(id);
+  const pref = key => S.setting(`page.${id}.${key}`) === '1';
+  const favorite = pref('favorite');
+  const locked = pref('locked');
 
   const call = (fn, ...args) => frame.current?.contentWindow?.saturn?.[fn]?.(...args);
   const reply = (rid, value) => call('reply', rid, value);
@@ -56,6 +59,7 @@ export function PageView({ id }) {
     await call(remote ? 'loadRemote' : 'load', {
       id, title: doc.title, icon: doc.icon, meta: meta(info), data: doc.content,
       accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || accentFor(S.setting('saturn.planet')),
+      readOnly: pref('locked'), wide: pref('wide'), smallText: pref('smallText'),
       pages: index, cover: coverObject(doc.cover), dates: S.setting('ai.dates') !== '0',
     });
   }
@@ -176,7 +180,7 @@ export function PageView({ id }) {
       !await confirmBox(`${ACTIONS[action].title}?`, `${modelTitle(model)} получит текст страницы и допишет ответ в конец.`, { ok: 'Запустить', danger: false })) return;
     setProcessing(action);
     try {
-      await S.flushPages();
+      await call('flushLocal'); await S.flushPages();
       const doc = await S.loadPage(id);
       const answer = await complete(actionSystem(action), `# ${S.title(p)}\n\n${markdown(doc.content)}`, model);
       await S.appendToPage(id, answer, `${ACTIONS[action].title} · ${modelTitle(model)}`);
@@ -187,43 +191,72 @@ export function PageView({ id }) {
     setProcessing(null);
   }
 
-  const aiMenu = (e) => {
-    const model = defaultModel();
-    menu(e.currentTarget, [
-      ...(model ? [{ header: `Обработать — ${modelTitle(model)}` },
-        ...Object.entries(ACTIONS).filter(([a]) => permission(a, model.provider) !== 'off').map(([a, x]) => ({ label: x.title, icon: x.icon, action: () => run(a) })), '-'] : []),
-      { label: model ? 'Модели…' : 'Подключить модель…', action: () => open({ type: 'apps' }) },
-    ], { align: 'end', width: 240 });
+  const pageLink = () => new URL(`#/page/${encodeURIComponent(id)}`, location.href).href;
+  const copyLink = async () => { await navigator.clipboard.writeText(pageLink()); toast('Ссылка скопирована'); };
+  const shared = S.db.team.includes(p.spaceId) || S.space(p.spaceId)?.shared;
+  const shareMenu = e => popover(e.currentTarget, () => html`<div class="page-share">
+    <strong>${shared ? 'Доступ участникам пространства' : 'Личная запись'}</strong>
+    <p class="muted">${shared ? 'Эту запись могут открыть участники её пространства.' : 'Эту запись можете открыть только вы.'} Ссылка не меняет права доступа.</p>
+    <input class="winput" aria-label="Ссылка на запись" value=${pageLink()} readOnly onFocus=${e => e.target.select()} />
+    <button class="btn" onClick=${() => copyLink().catch(e => toast(e.message, true))}>Скопировать ссылку</button>
+  </div>`, { align: 'end', width: 320 });
+  const toggle = async key => {
+    await call('flushLocal');
+    S.setSetting(`page.${id}.${key}`, pref(key) ? '0' : '1');
+    if (key !== 'favorite') await load();
+  };
+  const duplicate = async () => {
+    await call('flushLocal'); await S.flushPages();
+    const doc = await S.loadPage(id);
+    const copy = S.createPage(p.spaceId, p.folderId, S.title(p) + ' — копия', doc.content);
+    await S.created(copy);
+    S.savePage(copy, { icon: doc.icon, cover: doc.cover });
+    await S.flushPages();
+    open({ type: 'page', id: copy });
   };
 
   const moreMenu = (e) => menu(e.currentTarget, [
-    { label: 'Сменить значок', icon: 'smile', action: () => call('pickIcon') },
-    p.icon && { label: 'Убрать значок', action: () => { S.savePage(id, { icon: '' }); call('setIcon', ''); } },
+    { label: 'Скопировать ссылку', icon: 'link', action: copyLink },
+    { label: 'Дублировать', icon: 'copy', action: duplicate },
+    { label: favorite ? 'Убрать из избранного' : 'В избранное', icon: 'star', action: () => toggle('favorite') },
+    '-',
+    { label: 'Сменить значок', disabled: locked, icon: 'smile', action: () => call('pickIcon') },
+    p.icon && !locked && { label: 'Убрать значок', action: () => { S.savePage(id, { icon: '' }); call('setIcon', ''); } },
     { label: 'Переместить в', icon: 'folder-input', items: S.db.spaces.flatMap((s) => [
       { label: `${s.icon || ''} ${s.name}`, action: () => S.movePage(id, s.id, null) },
       ...S.db.folders.filter((f) => f.spaceId === s.id).map((f) => ({ label: '    ' + S.folderPath(f.id).map((x) => x.name).join(' / '), action: () => S.movePage(id, s.id, f.id) })),
     ]) },
     { label: 'Скопировать как Markdown', icon: 'copy', action: async () => {
-      await S.flushPages();
+      await call('flushLocal'); await S.flushPages();
       const doc = await S.loadPage(id);
       await navigator.clipboard.writeText(`# ${S.title(p)}\n\n${markdown(doc.content)}`);
       toast('Скопировано');
     } },
     { label: 'Скачать .md', icon: 'download', action: async () => {
-      await S.flushPages();
+      await call('flushLocal'); await S.flushPages();
       const doc = await S.loadPage(id);
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([`# ${S.title(p)}\n\n${markdown(doc.content)}`], { type: 'text/markdown' }));
       a.download = (S.title(p).replace(/[\\/:*?"<>|]/g, '_') || 'page') + '.md';
-      a.click();
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     } },
     '-',
+    { label: 'Оформление и макет', icon: 'type', items: [
+      { label: (pref('wide') ? '✓ ' : '') + 'На всю ширину', action: () => toggle('wide') },
+      { label: (pref('smallText') ? '✓ ' : '') + 'Мелкий текст', action: () => toggle('smallText') },
+    ] },
+    { label: 'Использовать ИИ', icon: 'sparkles', disabled: locked || !!processing, items: [
+      ...Object.entries(ACTIONS).filter(([a]) => defaultModel() && permission(a, defaultModel().provider) !== 'off').map(([a, x]) => ({ label: x.title, action: () => run(a) })),
+      { label: 'Модели…', action: () => open({ type: 'apps' }) },
+    ] },
+    '-',
+    { label: locked ? 'Разблокировать запись' : 'Заблокировать запись', icon: 'lock-keyhole', key: locked ? 'Вкл.' : 'Выкл.', action: () => toggle('locked') },
     { label: 'Удалить страницу', danger: true, action: async () => {
       if (!await confirmBox(`Удалить страницу «${S.title(p)}»?`, 'Всё содержимое будет удалено без возможности восстановления.')) return;
       S.deletePage(id);
       prune((r) => !(r.type === 'page' && r.id === id));
     } },
-  ].filter(Boolean), { align: 'end', width: 240 });
+  ].filter(Boolean), { align: 'end', width: 310, search: true, footer: `Последнее изменение · ${new Date(p.updated).toLocaleString('ru')}` });
 
   const s = S.space(p.spaceId);
   const model = defaultModel();
@@ -233,12 +266,15 @@ export function PageView({ id }) {
         ${meetingOf(id) ? html`<button class="crumb" onClick=${() => open({ type: 'meetings' })}>Встречи</button>`
           : s ? html`<button class="crumb" onClick=${() => open({ type: 'space', id: s.id })}>${s.icon ? s.icon + ' ' : ''}${s.name}</button>` : null}
         ${S.folderPath(p.folderId).map((f) => html`<span class="faint">/</span><button class="crumb" onClick=${() => open({ type: 'folder', id: f.id })}>${f.name}</button>`)}
-        <span class="faint">/</span><span class="ellipsis" style="padding:0 6px">${S.title(p)}</span>
+        <span class="faint">/</span><span class="ellipsis page-bar-title" style="padding:0 6px">${S.title(p)}</span>
       </div>
+      <button class="page-access" onClick=${shareMenu}><${Icon} name=${shared ? 'users' : 'lock-keyhole'} />${shared ? 'Командная' : 'Личная'}</button>
       ${participants.length ? html`<span class="faint small" title=${participants.map(x => x.name).join(', ')} style="margin-right:6px">${participants.map(x => x.name).join(', ')}</span>` : null}
-      <span class="faint small" style="margin-right:6px">${relative(p.updated)}</span>
-      <button class="btn small" style="border:0;background:none" disabled=${!!processing} onClick=${aiMenu}><${Icon} name="sparkles" /> Обработать</button>
-      <button class="icon-btn" onClick=${moreMenu} title="Ещё"><${Icon} name="ellipsis" /></button>
+      <span class="faint small page-edited">Изменено ${relative(p.updated)}</span>
+      <button class="btn small page-share-button" onClick=${shareMenu}><${Icon} name="lock-keyhole" /> Поделиться</button>
+      <button class="icon-btn" onClick=${() => copyLink().catch(e => toast(e.message, true))} title="Скопировать ссылку" aria-label="Скопировать ссылку"><${Icon} name="link" /></button>
+      <button class=${'icon-btn page-favorite' + (favorite ? ' selected' : '')} onClick=${() => toggle('favorite').catch(e => toast(e.message, true))} title="Избранное" aria-label="Избранное" aria-pressed=${favorite}><${Icon} name="star" /></button>
+      <button class="icon-btn" onClick=${moreMenu} title="Действия с записью" aria-label="Действия с записью" aria-haspopup="menu"><${Icon} name="ellipsis" /></button>
     </div>
     ${S.pageDrafts(id).map(d => html`<div class="row" style="padding:8px 14px">Есть черновик другой вкладки (${new Date(d.updated).toLocaleString('ru')}). <button class="btn small" disabled=${S.hasLocalPageChanges(id)} onClick=${() => restoreDraft(d)}>Восстановить</button></div>`)}
     ${S.pageSaveError(id) ? html`<div class="row" style="padding:8px 14px;color:var(--danger)">Не удалось объединить правки. ${S.pageDraftSafe(id) ? 'Ваша версия сохранена в этом браузере.' : 'Локальную копию сохранить не удалось — не закрывайте вкладку.'} Можно повторить отправку или сохранить свою версию отдельной страницей. <button class="btn small" onClick=${() => S.retryPage(id)}>Повторить</button><button class="btn small" onClick=${async () => { try { await call("flushLocal"); await S.recoverPage(id); } catch (e) { toast(e.message, true); } }}>Сохранить отдельной страницей</button></div>` : null}

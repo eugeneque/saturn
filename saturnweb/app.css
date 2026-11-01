@@ -803,3 +803,20 @@ body { font-size: 15px; }
 .cal-connect-btn:hover { background: var(--hover); border-color: color-mix(in srgb, var(--ink) 18%, var(--line)); }
 .cal-connect-btn > :first-child { position: absolute; left: 16px; }
 .cal-connect-more { margin-top: 16px; font-size: 13px; color: var(--muted); }
+
+/* Page actions, shared by every page and meeting record. */
+.page-bar { height: 48px; border-bottom: 1px solid var(--line); }
+.page-bar > .grow { min-width: 0; flex: 0 1 auto; }
+.page-bar-title { font-weight: 600; }
+.page-access { display:flex; align-items:center; gap:6px; color:var(--muted); background:none; border:0; white-space:nowrap; cursor:pointer; margin-right:auto; }
+.page-edited { white-space:nowrap; margin-left:12px; }
+.page-share-button { border:0; background:none; white-space:nowrap; }
+.page-favorite.selected { color:var(--accent); }
+.page-favorite.selected svg { fill:currentColor; }
+.menu-search { margin:4px 4px 10px; width:calc(100% - 8px); }
+.page-menu-footer { border-top:1px solid var(--line); margin-top:8px; padding:12px 10px 6px; font-size:12px; color:var(--muted); }
+.page-share p { font-size:13px; line-height:1.5; }
+.page-share .btn { margin-top:12px; }
+.pop { max-width:calc(100vw - 16px); max-height:calc(100vh - 16px); overflow-y:auto; }
+@media (max-width:800px) { .page-bar .crumb, .page-bar .grow > .faint, .page-edited { display:none; } .page-bar { padding:0 8px; } }
+@media (max-width:520px) { .page-share-button { font-size:0; gap:0; } .page-share-button .svg-i { font-size:16px; } .page-access { font-size:11px; } }

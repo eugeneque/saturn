@@ -87,23 +87,37 @@ export function menu(anchor, items, opts = {}) {
   const Menu = () => {
     const ref = useRef();
     const [sub, setSub] = useState(null);
+    const [query, setQuery] = useState('');
+    useEffect(() => { if (opts.search) ref.current?.querySelector('input')?.focus(); }, []);
     useEffect(() => {
       const el = ref.current, r = el.getBoundingClientRect();
       let left = opts.align === 'end' ? x - r.width : x;
       left = Math.max(8, Math.min(left, innerWidth - r.width - 8));
       const top = y + r.height > innerHeight - 8 ? Math.max(8, y - r.height - (anchor?.clientX != null ? 0 : 36)) : y;
       el.style.left = left + 'px'; el.style.top = top + 'px'; el.style.visibility = 'visible';
-    }, [sub]);
+    }, [sub, query]);
     const list = sub ? [{ label: '← Назад', action: () => setSub(null), keep: true }, '-', ...sub] : items;
-    return html`<div class="pop" ref=${ref} style=${{ visibility: 'hidden', minWidth: (opts.width || 200) + 'px' }}>
-      ${list.filter(Boolean).map((it) => it === '-' ? html`<div class="sep"></div>`
+    const filtered = list.filter(Boolean).filter(it => !query || (it.label || '').toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+    const navigate = e => {
+      if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) return;
+      const buttons = [...ref.current.querySelectorAll('button:not(:disabled)')];
+      const index = buttons.indexOf(document.activeElement);
+      if (e.key === 'Enter') { if (document.activeElement?.tagName === 'INPUT') { e.preventDefault(); buttons[0]?.click(); } return; }
+      e.preventDefault();
+      buttons[(index + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus();
+    };
+    return html`<div class="pop" ref=${ref} onKeyDown=${navigate} style=${{ visibility: 'hidden', minWidth: (opts.width || 200) + 'px' }}>
+      ${opts.search ? html`<input class="menu-search winput" autoFocus placeholder="Поиск действий…" aria-label="Поиск действий" value=${query} onInput=${e => setQuery(e.target.value)} />` : null}
+      ${filtered.map((it) => it === '-' ? html`<div class="sep"></div>`
         : it.header ? html`<div class="mh">${it.header}</div>`
         : html`<button class=${'mi' + (it.danger ? ' danger' : '')} disabled=${it.disabled} style=${it.disabled ? { opacity: .45 } : null}
-            onClick=${() => { if (it.items) return setSub(it.items); if (!it.keep) close(); it.action?.(); }}>
+            onClick=${() => { if (it.items) { setQuery(''); return setSub(it.items); } if (!it.keep) close(); Promise.resolve().then(() => it.action?.()).catch(e => toast(e.message, true)); }}>
             ${it.icon != null ? html`<span class="ico">${typeof it.icon === 'string' && ICONS[it.icon] ? html`<${Icon} name=${it.icon} />` : it.icon}</span>` : null}
             <span class="ellipsis">${it.label}</span>
             ${it.items ? html`<span class="k">›</span>` : it.key ? html`<span class="k">${it.key}</span>` : null}
           </button>`)}
+      ${query && !filtered.length ? html`<div class="mh">Ничего не найдено</div>` : null}
+      ${opts.footer && !sub && !query ? html`<div class="page-menu-footer">${opts.footer}</div>` : null}
     </div>`;
   };
   render(html`<${Menu} />`, root);

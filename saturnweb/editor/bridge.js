@@ -144,7 +144,7 @@
 
   async function saveNow() {
     clearTimeout(saveTimer);
-    if (!editor || loading || composing || saving) return;
+    if (!editor || loading || composing || saving || document.body.classList.contains('read-only')) return;
     const current = editor, epoch = generation;
     dirty = false;
     saving = true;
@@ -169,6 +169,9 @@
     cover.load(doc.cover, !!doc.readOnly);
     document.body.classList.toggle('has-icon', !!doc.icon);
     document.body.classList.toggle('read-only', !!doc.readOnly);
+    $('title').contentEditable = doc.readOnly ? 'false' : 'true';
+    document.body.classList.toggle('page-wide', !!doc.wide);
+    document.body.classList.toggle('page-small-text', !!doc.smallText);
 
     let data = { blocks: [] };
     try { if (doc.data) data = JSON.parse(doc.data); } catch (e) {}

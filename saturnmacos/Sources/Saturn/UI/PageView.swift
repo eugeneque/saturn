@@ -78,6 +78,9 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
             "pages": sentIndex,
             "cover": coverObject(library.cover(of: page)) ?? NSNull(),
             "dates": AIPolicy(library).dates,
+            "readOnly": library.setting("page.\(page).locked") == "1",
+            "wide": library.setting("page.\(page).wide") == "1",
+            "smallText": library.setting("page.\(page).smallText") == "1",
         ]
         if ready { send(doc) } else { pending = doc }
     }
@@ -439,6 +442,10 @@ struct PageView: View {
     @AppStorage(Paint.planetKey) private var planet = Paint.sky
     @StateObject private var editor = EditorController()
     @State private var confirmDelete = false
+    @State private var showActions = false
+    @State private var showShare = false
+    @State private var actionQuery = ""
+    @State private var copiedLink = false
     @State private var processing: AIAction?
     @State private var aiError: String?
     @State private var confirmAction: AIAction?
@@ -493,7 +500,7 @@ struct PageView: View {
                 }
                 Button("Отмена", role: .cancel) {}
             }
-            .alert("Модель не ответила", isPresented: Binding(get: { aiError != nil }, set: { if !$0 { aiError = nil } })) {
+            .alert("Не удалось выполнить действие", isPresented: Binding(get: { aiError != nil }, set: { if !$0 { aiError = nil } })) {
                 Button("Понятно", role: .cancel) {}
             } message: { Text(aiError ?? "") }
             .alert("\(confirmAction?.title ?? "")?", isPresented: Binding(get: { confirmAction != nil }, set: { if !$0 { confirmAction = nil } })) {
@@ -541,46 +548,165 @@ struct PageView: View {
         .onChange(of: calendars.events) { editor.refreshDates() }
     }
 
+    private func preference(_ key: String) -> Bool { library.setting("page.\(pageID).\(key)") == "1" }
+
+    private func perform(_ action: @escaping () async throws -> Void) {
+        showActions = false
+        Task { do { try await editor.flushLocal(); try await action() } catch { aiError = error.localizedDescription } }
+    }
+
+    private func togglePreference(_ key: String) {
+        perform {
+            library.setSetting("page.\(pageID).\(key)", preference(key) ? "0" : "1")
+            if key != "favorite" { editor.reload(accent: Theme.accent(planet)) }
+        }
+    }
+
+    private var pageLink: String { "saturn://page/\(pageID)" }
+    private func copyLink() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(pageLink, forType: .string)
+        copiedLink = true
+    }
+
+    private func shared(_ page: PageInfo) -> Bool {
+        let ids = (library.setting("sync.team") ?? "").split(separator: ",").map(String.init)
+        return ids.contains(page.spaceId) || library.setting("sync.shared.\(page.spaceId)") == "1"
+    }
+
     private func toolbar(_ page: PageInfo) -> some View {
-        HStack(spacing: 6) {
-            crumbs(page)
-            Spacer()
+        HStack(spacing: 10) {
+            crumbs(page).layoutPriority(-1)
+            Button { copiedLink = false; showShare = true } label: {
+                Label(shared(page) ? "Командная" : "Личная", systemImage: shared(page) ? "person.2" : "lock.fill")
+                    .font(Theme.text(12)).foregroundStyle(Theme.muted)
+            }.buttonStyle(.plain)
+            Spacer(minLength: 4)
             if !participants.isEmpty {
                 Text(participants.map(\.name).joined(separator: ", "))
                     .font(Theme.text(11.5)).foregroundStyle(Theme.muted).lineLimit(1)
             }
-            Text(page.updated, format: .relative(presentation: .named))
-                .font(Theme.text(11.5)).foregroundStyle(Theme.faint)
-                .padding(.trailing, 6)
-            aiMenu
-            Menu {
-                Button("Сменить значок") { editor.pickIcon() }
-                if !page.icon.isEmpty { Button("Убрать значок") { library.setIcon(pageID, ""); editor.reload(accent: Theme.accent(planet)) } }
-                Menu("Переместить в") {
-                    ForEach(library.spaces) { s in
-                        Button(s.name) { library.move(page: pageID, space: s.id, folder: nil) }
-                        ForEach(library.folders.filter { $0.spaceId == s.id }) { f in
-                            Button("    " + library.path(of: f.id).map(\.name).joined(separator: " / ")) {
-                                library.move(page: pageID, space: s.id, folder: f.id)
-                            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 3) {
+                    Text("Изменено")
+                    Text(page.updated, format: .relative(presentation: .named))
+                }.font(Theme.text(11.5)).foregroundStyle(Theme.faint)
+                EmptyView()
+            }
+            Button { copiedLink = false; showShare = true } label: {
+                Label("Поделиться", systemImage: "lock").font(Theme.text(12.5))
+            }.buttonStyle(.plain)
+            .popover(isPresented: $showShare, arrowEdge: .bottom) { sharePanel(page) }
+            Button(action: copyLink) { Image(systemName: copiedLink ? "checkmark" : "link") }
+                .buttonStyle(.plain).help("Скопировать ссылку").accessibilityLabel("Скопировать ссылку")
+            Button { togglePreference("favorite") } label: {
+                Image(systemName: preference("favorite") ? "star.fill" : "star")
+                    .foregroundStyle(preference("favorite") ? Theme.accent(planet) : Theme.muted)
+            }.buttonStyle(.plain).help(preference("favorite") ? "Убрать из избранного" : "В избранное")
+            Button { actionQuery = ""; showActions.toggle() } label: {
+                Image(systemName: "ellipsis").frame(width: 24, height: 28).contentShape(Rectangle())
+            }.buttonStyle(.plain).help("Действия с записью").accessibilityLabel("Действия с записью")
+            .popover(isPresented: $showActions, arrowEdge: .bottom) { actionsPanel(page) }
+        }
+        .padding(.horizontal, 16).frame(height: 48)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+    }
+
+    private func sharePanel(_ page: PageInfo) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(shared(page) ? "Доступ участникам пространства" : "Личная запись").font(Theme.text(14, weight: .semibold))
+            Text((shared(page) ? "Эту запись могут открыть участники её пространства." : "Эту запись можете открыть только вы.") + " Ссылка не меняет права доступа.")
+                .font(Theme.text(12.5)).foregroundStyle(Theme.muted)
+            Text(pageLink).font(Theme.text(12)).textSelection(.enabled)
+            Button(copiedLink ? "Ссылка скопирована" : "Скопировать ссылку", action: copyLink)
+        }.padding(18).frame(width: 310)
+    }
+
+    private func matches(_ title: String) -> Bool {
+        actionQuery.isEmpty || title.localizedCaseInsensitiveContains(actionQuery)
+    }
+
+    @ViewBuilder private func actionRow(_ title: String, _ symbol: String, danger: Bool = false, disabled: Bool = false, action: @escaping () -> Void) -> some View {
+        if matches(title) {
+            Button { showActions = false; action() } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: symbol).font(.system(size: 17)).frame(width: 22)
+                    Text(title).font(Theme.text(13.5))
+                    Spacer()
+                }.padding(.horizontal, 8).frame(height: 34).contentShape(Rectangle())
+            }.buttonStyle(.plain).foregroundStyle(danger ? Theme.danger : Theme.ink).disabled(disabled)
+        }
+    }
+
+    private func duplicate(_ page: PageInfo) {
+        perform {
+            let id = library.createPage(space: page.spaceId, folder: page.folderId,
+                                        title: page.displayTitle + " — копия", content: library.content(of: pageID))
+            library.setIcon(id, page.icon)
+            var cover = library.cover(of: pageID)
+            // Local cover files belong to their page; give the copy its own file.
+            if let file = Library.coverFile(cover),
+               let data = cover.data(using: .utf8), var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                let newFile = UUID().uuidString + "." + URL(fileURLWithPath: file).pathExtension
+                try FileManager.default.copyItem(at: library.coversDirectory.appendingPathComponent(file), to: library.coversDirectory.appendingPathComponent(newFile))
+                object["file"] = newFile
+                cover = String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)
+            }
+            library.setCover(id, cover)
+            workspace.open(.page(id))
+        }
+    }
+
+    private func actionsPanel(_ page: PageInfo) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            TextField("Поиск действий…", text: $actionQuery).textFieldStyle(.roundedBorder).padding(6)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 3) {
+                    actionRow("Скопировать ссылку", "link", action: copyLink)
+                    actionRow("Скопировать содержимое", "doc.on.clipboard") {
+                        perform {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString("# \(page.displayTitle)\n\n" + Blocks.markdown(library.content(of: pageID)), forType: .string)
                         }
                     }
+                    actionRow("Дублировать", "plus.square.on.square") { duplicate(page) }
+                    if matches("Переместить в") {
+                        Menu {
+                            ForEach(library.spaces) { space in
+                                Button(space.name) { library.move(page: pageID, space: space.id, folder: nil); showActions = false }
+                                ForEach(library.folders.filter { $0.spaceId == space.id }) { folder in
+                                    Button("    " + library.path(of: folder.id).map(\.name).joined(separator: " / ")) {
+                                        library.move(page: pageID, space: space.id, folder: folder.id); showActions = false
+                                    }
+                                }
+                            }
+                        } label: { Label("Переместить в", systemImage: "arrow.turn.up.right").font(Theme.text(13.5)).padding(8) }
+                        .menuStyle(.borderlessButton)
+                    }
+                    if actionQuery.isEmpty { Divider().padding(.vertical, 5) }
+                    if matches("Оформление и макет") {
+                        Menu {
+                            Button(preference("wide") ? "✓ На всю ширину" : "На всю ширину") { togglePreference("wide") }
+                            Button(preference("smallText") ? "✓ Мелкий текст" : "Мелкий текст") { togglePreference("smallText") }
+                            Button("Сменить значок") { showActions = false; editor.pickIcon() }.disabled(preference("locked"))
+                        } label: { Label("Оформление и макет", systemImage: "textformat").font(Theme.text(13.5)).padding(8) }
+                        .menuStyle(.borderlessButton)
+                    }
+                    if matches("Использовать ИИ") { aiMenu.padding(8).disabled(preference("locked")) }
+                    actionRow(preference("favorite") ? "Убрать из избранного" : "В избранное", "star") { togglePreference("favorite") }
+                    if actionQuery.isEmpty { Divider().padding(.vertical, 5) }
+                    actionRow(preference("locked") ? "Разблокировать запись" : "Заблокировать запись", preference("locked") ? "lock.fill" : "lock.open") { togglePreference("locked") }
+                    actionRow("Удалить страницу", "trash", danger: true) { confirmDelete = true }
+                    if actionQuery.isEmpty {
+                        Divider().padding(.vertical, 5)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("Последнее изменение")
+                            Text(page.updated, format: .dateTime.day().month().year().hour().minute())
+                        }.font(Theme.text(12)).foregroundStyle(Theme.muted).padding(8)
+                    }
                 }
-                Button("Скопировать как Markdown") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString("# \(page.displayTitle)\n\n" + Blocks.markdown(library.content(of: pageID)), forType: .string)
-                }
-                Divider()
-                Button("Удалить страницу", role: .destructive) { confirmDelete = true }
-            } label: {
-                Image(systemName: "ellipsis")
-            }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .foregroundStyle(Theme.muted)
-            .padding(.trailing, 4)
-        }
-        .padding(.horizontal, 16)
-        .frame(height: 40)
+            }.frame(maxHeight: 510)
+        }.padding(8).frame(width: 310)
     }
 
     private func crumbs(_ page: PageInfo) -> some View {
@@ -622,7 +748,7 @@ struct PageView: View {
             }
             Button(integrations.defaultModel == nil ? "Подключить модель…" : "Модели…") { workspace.open(.apps) }
         } label: {
-            Label("Обработать", systemImage: "sparkles").labelStyle(.titleAndIcon).font(Theme.text(12.5, weight: .medium))
+            Label("Использовать ИИ", systemImage: "sparkles").labelStyle(.titleAndIcon).font(Theme.text(12.5, weight: .medium))
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         .disabled(processing != nil)
