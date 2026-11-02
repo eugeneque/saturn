@@ -137,12 +137,12 @@
           document.addEventListener('mousemove', move); document.addEventListener('mouseup', up);
         });
       }
-      // Прокрутка ограничена таблицей, чтобы страница оставалась в пределах окна.
+      // Только лишняя ширина прокручивается внутри таблицы; высоту определяют все её строки.
       const viewport = document.createElement('div');
       viewport.className = 'sat-table-viewport';
       viewport.tabIndex = 0;
       viewport.setAttribute('role', 'region');
-      viewport.setAttribute('aria-label', 'Таблица — прокрутка строк и столбцов');
+      viewport.setAttribute('aria-label', 'Таблица — прокрутка столбцов');
       table.wrapper.before(viewport);
       viewport.appendChild(table.wrapper);
       this.paint();
@@ -191,9 +191,6 @@
       this.headingButton?.setAttribute('aria-pressed', String(this.data.withHeadings));
       this.container.classList.toggle('sat-table-expanded', !!this.data.stretched);
       this.container.classList.toggle('sat-table-wide', cols >= 6);
-      this.container.classList.toggle('sat-table-tall', rows >= 20);
-      // Вертикальное объединение шапки не должно перекрывать строки при прокрутке.
-      this.container.classList.toggle('sat-table-sticky-heading', !this.merges.some(m => m.row === 0 && m.rows > 1));
       t.wrapper.style.minWidth = `${cols * 140 + (this.readOnly ? 0 : 34)}px`;
       grid.classList.add('sat-merged-table');
       grid.style.gridTemplateColumns = `repeat(${cols}, minmax(10px, 1fr))`;

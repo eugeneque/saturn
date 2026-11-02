@@ -38,35 +38,54 @@ for (const platform of ['saturnweb/editor', 'saturnmacos/Resources/editor']) {
             assert.equal((await page.locator('.page').boundingBox())!.width, 1440);
             await page.evaluate(() => (window as any).saturn.importXlsx());
             await expect(page.locator('.sat-xlsx')).toHaveCount(0);
-            // Без явно выбранного режима большая таблица тоже получает место.
-            await load(table(60, 12), true);
-            await expect(page.locator('.sat-table-wide.sat-table-tall')).toHaveCount(1);
-            assert.equal((await page.locator('.page').boundingBox())!.width, 1440);
-            for (const width of [1440, 390]) {
-                await page.setViewportSize({ width, height: 900 });
-                const geometry = await page.locator('.sat-table-viewport').evaluate(el => {
-                    const cell = el.querySelector('.tc-cell')!;
-                    return { width: cell.getBoundingClientRect().width, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth,
-                        scrollHeight: el.scrollHeight, clientHeight: el.clientHeight,
-                        pageWidth: document.documentElement.scrollWidth, viewport: innerWidth };
-                });
-                assert.ok(geometry.width >= 139, JSON.stringify(geometry));
-                assert.ok(geometry.scrollWidth > geometry.clientWidth);
-                assert.ok(geometry.scrollHeight > geometry.clientHeight);
-                assert.ok(geometry.pageWidth <= geometry.viewport, JSON.stringify(geometry));
-                await page.locator('.sat-table-viewport').evaluate(el => { el.scrollTop = 350; el.scrollLeft = el.scrollWidth; });
-                await expect.poll(async () => {
-                    const header = await page.locator('.tc-row').first().locator('.tc-cell').last().boundingBox();
-                    const viewport = await page.locator('.sat-table-viewport').boundingBox();
-                    return Math.abs(header!.y - viewport!.y);
-                }).toBeLessThan(2);
-                await page.locator('.sat-table-viewport').evaluate(el => { el.scrollTop = el.scrollHeight; });
-                const last = await page.locator('.tc-cell').last().boundingBox();
-                const bounds = await page.locator('.sat-table-viewport').boundingBox();
-                assert.ok(last!.x >= bounds!.x && last!.x + last!.width <= bounds!.x + bounds!.width + 1);
-                assert.ok(last!.y + last!.height <= bounds!.y + bounds!.height + 1);
+            // Проверяем и редактор: раньше тесты пропускали отрыв шапки в этом режиме.
+            const large = table(60, 12);
+            large.blocks[0].data.content[0][3] = 'Сертификат<br>969 (№, дата)';
+            large.blocks[0].data.content[1][2] = 'Продукт<br>с длинным описанием<br>в нескольких строках<br>и разной высотой ячеек';
+            for (const readOnly of [false, true]) {
+                await load(large, readOnly);
+                await expect(page.locator('.sat-table-wide')).toHaveCount(1);
+                for (const width of [1440, 390]) {
+                    await page.setViewportSize({ width, height: 900 });
+                    await page.evaluate(() => scrollTo(0, 0));
+                    const viewport = page.locator('.sat-table-viewport');
+                    const geometry = await viewport.evaluate(el => {
+                        const cell = el.querySelector('.tc-cell')!;
+                        const rows = [...el.querySelectorAll('.tc-row')];
+                        const gaps = rows.slice(1).map((row, i) => {
+                            const previous = [...rows[i].children].map(c => c.getBoundingClientRect());
+                            const current = [...row.children].map(c => c.getBoundingClientRect());
+                            return Math.min(...current.map(r => r.top)) - Math.max(...previous.map(r => r.bottom));
+                        });
+                        return { width: cell.getBoundingClientRect().width, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth,
+                            scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, gaps,
+                            pageWidth: document.documentElement.scrollWidth, viewport: innerWidth };
+                    });
+                    assert.ok(geometry.width >= 139, JSON.stringify(geometry));
+                    assert.ok(geometry.scrollWidth > geometry.clientWidth);
+                    assert.ok(geometry.clientHeight > 900, 'Все строки должны занимать естественную высоту страницы');
+                    assert.ok(geometry.scrollHeight <= geometry.clientHeight + 1, 'Не должно быть внутренней вертикальной прокрутки');
+                    assert.ok(geometry.gaps.every(gap => Math.abs(gap) < 1), JSON.stringify(geometry.gaps));
+                    assert.ok(geometry.pageWidth <= geometry.viewport, JSON.stringify(geometry));
+                    await viewport.evaluate(el => { el.scrollTop = 350; el.scrollLeft = el.scrollWidth; });
+                    assert.equal(await viewport.evaluate(el => el.scrollTop), 0);
+                    // Колесо над таблицей прокручивает документ, а шапка остаётся частью сетки.
+                    const bounds = (await viewport.boundingBox())!;
+                    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 100);
+                    await page.mouse.wheel(0, 600);
+                    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+                    assert.equal(await viewport.evaluate(el => el.scrollTop), 0);
+                    const header = (await page.locator('.tc-row').first().locator('.tc-cell').last().boundingBox())!;
+                    const firstRow = (await page.locator('.tc-row').nth(1).locator('.tc-cell').last().boundingBox())!;
+                    assert.ok(Math.abs(firstRow.y - header.y - header.height) < 1, 'Шапка должна примыкать к первой строке');
+                    await page.locator('.tc-cell').last().scrollIntoViewIfNeeded();
+                    const last = (await page.locator('.tc-cell').last().boundingBox())!;
+                    assert.ok(last.x >= 0 && last.x + last.width <= width + 1);
+                    assert.ok(last.y >= 0 && last.y + last.height <= 901);
+                    await page.evaluate(() => scrollTo(0, 0));
+                    await page.screenshot({ animations: 'disabled', path: `/tmp/saturn-table-full-height-${platform.split('/')[0]}-${readOnly}-${width}.png` });
+                }
             }
-            await page.screenshot({ animations: 'disabled', path: `/tmp/saturn-table-layout-${platform.split('/')[0]}.png` });
             await page.setViewportSize({ width: 1440, height: 900 });
             await load(table(3, 3), true);
             assert.equal((await page.locator('.page').boundingBox())!.width, 760);
@@ -117,8 +136,8 @@ test('anonymous public page preserves author layout and adapts large tables', as
         await api('/v1/w/pages/note', { content: JSON.stringify(table(60, 12)) });
         await page.setViewportSize({ width: 390, height: 844 });
         await page.reload();
-        await expect(frame.locator('.sat-table-wide.sat-table-tall')).toHaveCount(1);
-        assert.ok(await frame.locator('.sat-table-viewport').evaluate(el => el.scrollWidth > el.clientWidth && el.scrollHeight > el.clientHeight));
+        await expect(frame.locator('.sat-table-wide')).toHaveCount(1);
+        assert.ok(await frame.locator('.sat-table-viewport').evaluate(el => el.scrollWidth > el.clientWidth && el.scrollHeight <= el.clientHeight + 1 && el.clientHeight > innerHeight));
         assert.ok(await frame.locator('body').evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         assert.deepEqual(errors, []);
     } finally { await browser.close(); await new Promise<void>(r => server.close(() => r())); }
