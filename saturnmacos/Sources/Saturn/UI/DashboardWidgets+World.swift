@@ -495,7 +495,7 @@ struct ClockFace: View {
             func hand(_ angle: Double, _ length: CGFloat, _ width: CGFloat, _ color: Color) {
                 var p = Path()
                 p.move(to: center)
-                p.addLine(to: CGPoint(x: center.x + sin(angle) * length, y: center.y - cos(angle) * length))
+                p.addLine(to: CGPoint(x: center.x + CGFloat(sin(angle)) * length, y: center.y - CGFloat(cos(angle)) * length))
                 ctx.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: width, lineCap: .round))
             }
             hand((h.truncatingRemainder(dividingBy: 12) + m / 60) / 12 * 2 * .pi, r * 0.5, 2.6, ink)

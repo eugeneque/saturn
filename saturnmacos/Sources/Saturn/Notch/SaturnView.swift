@@ -465,7 +465,11 @@ enum Saturn {
         let bins = 256
         let pts = (0..<3000).map { i -> CGPoint in
             let t = Double(i) / 3000 * 2 * .pi
-            return CGPoint(x: 16 * pow(sin(t), 3), y: -(13 * cos(t) - 5 * cos(2 * t) - 2 * cos(3 * t) - cos(4 * t)))
+            let s: Double = sin(t)
+            let x: Double = 16 * s * s * s
+            let a: Double = 13 * cos(t) - 5 * cos(2 * t)
+            let b: Double = 2 * cos(3 * t) + cos(4 * t)
+            return CGPoint(x: x, y: -(a - b))
         }
         let cy = (pts.map(\.y).min()! + pts.map(\.y).max()!) / 2
         var table = [Double](repeating: 0, count: bins)
