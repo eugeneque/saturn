@@ -170,6 +170,11 @@ function sync() {
 export const loadPage = async id => { await created(id); return sync().load(id); };
 export const fetchRemotePage = id => sync().fetchRemote(id);
 export const adoptRemotePage = (id, doc) => sync().adopt(id, doc);
+// Обновление времени на сервере может относиться к нашей собственной отправке.
+export function pageEditorMatches(id, doc) {
+  const visible = sync().visible(id);
+  return !!visible && ['content', 'title', 'icon', 'cover'].every(key => (visible[key] ?? '') === (doc?.[key] ?? ''));
+}
 export const pageSaveError = id => ['conflict', 'offline', 'error'].includes(sync().state(id)?.status);
 export const pageDraftSafe = id => !sync().state(id)?.storageError;
 export const hasLocalPageChanges = id => sync().busy(id);

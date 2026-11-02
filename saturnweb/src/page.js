@@ -135,7 +135,9 @@ export function PageView({ id }) {
       try {
         if (S.hasLocalPageChanges(id)) return;
         const doc = await S.fetchRemotePage(id);
-        if (disposed || !call('prepareRemote')) return;
+        if (disposed) return;
+        if (S.pageEditorMatches(id, doc)) { if (S.adoptRemotePage(id, doc)) waiting = false; return; }
+        if (!call('prepareRemote')) return;
         try {
           if (!S.adoptRemotePage(id, doc)) return;
           await load(doc, true); waiting = false;

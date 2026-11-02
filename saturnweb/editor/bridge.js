@@ -11,7 +11,7 @@
   document.addEventListener('input', e => { if (e.target.closest('#editor')) scheduleSave(); }, true);
   let selectionBookmark = null, saving = false, remoteLocked = false;
   function prepareRemote() {
-    if (remoteLocked || dirty || saving || composing || loading || unacked.size) return false;
+    if (remoteLocked || dirty || saving || composing || loading || unacked.size || formatBar.visible) return false;
     const sel = document.getSelection(), node = sel?.anchorNode;
     const el = node?.nodeType === 1 ? node : node?.parentElement;
     const block = el?.closest('.ce-block');
@@ -243,13 +243,18 @@
       post({ type: 'presence', block: element.closest('.ce-block')?.dataset.id || block?.id || '' });
     }, 150);
   });
+  let presenceSignature = '', presenceBlocks = [];
   function setPresence(participants) {
+    const signature = JSON.stringify((participants || []).map(p => [p.block, p.name]));
+    if (signature === presenceSignature && presenceBlocks.every(el => el.isConnected)) return;
+    presenceSignature = signature; presenceBlocks = [];
     document.querySelectorAll('.saturn-presence-label').forEach(el => el.remove());
     document.querySelectorAll('.saturn-presence-block').forEach(el => el.classList.remove('saturn-presence-block'));
     for (const person of participants || []) {
       if (!person.block) continue;
       const block = [...document.querySelectorAll('.ce-block')].find(el => el.dataset.id === person.block);
       if (!block) continue;
+      presenceBlocks.push(block);
       block.classList.add('saturn-presence-block');
       const label = document.createElement('span'); label.className = 'saturn-presence-label'; label.textContent = person.name;
       block.appendChild(label);

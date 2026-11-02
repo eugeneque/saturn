@@ -35,6 +35,23 @@ test('page actions preserve edits, preferences, and lock state', { timeout: 90_0
         await page.goto(origin + '/app/#/page/note');
         const frame = page.frameLocator('iframe.editor-frame');
         await expect(frame.locator('.ce-paragraph').first()).toHaveText('Исходный текст');
+        // Собственное сохранение не должно пересоздавать редактор при следующем опросе.
+        const paragraph = frame.locator('.ce-paragraph').first();
+        await paragraph.fill('Текст для проверки форматирования');
+        await paragraph.evaluate(el => { (el as any).__identity = true; });
+        await page.waitForTimeout(7000);
+        assert.equal(await paragraph.evaluate(el => (el as any).__identity), true);
+        await paragraph.evaluate(el => {
+            const range = document.createRange(); range.selectNodeContents(el);
+            const selection = document.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
+        });
+        await expect(frame.locator('.fbar.visible')).toBeVisible();
+        await frame.locator('.fbar [data-pop="color"]').click();
+        await expect(frame.locator('.fbar-pop')).toBeVisible();
+        await page.waitForTimeout(7000);
+        assert.equal(await paragraph.evaluate(el => (el as any).__identity), true);
+        await expect(frame.locator('.fbar-pop')).toBeVisible();
+        await page.keyboard.press('Escape');
         const menu = async () => { await page.getByRole('button', { name: 'Действия с записью', exact: true }).click(); };
         await page.getByRole('button', { name: 'Скопировать ссылку', exact: true }).click();
         assert.equal(await page.evaluate(() => navigator.clipboard.readText()), origin + '/app/#/page/note');
