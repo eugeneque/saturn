@@ -365,3 +365,19 @@ test('новый ввод во время запроса и потерянный
     assert.equal(b.state('delayed').status, 'offline'); await b.flush('delayed');
     assert.equal((await call('/v1/w/pages/delayed')).title, 'Final'); assert.equal(b.busy('delayed'), false);
 });
+
+test('публичная ссылка: просмотр без входа, обновление и отзыв', async () => {
+    await call('/v1/w/pages/public-test', { spaceId: 's1', title: 'Открытая', content: doc([]) });
+    assert.equal((await call('/v1/w/pages/public-test/public')).token, null);
+    const { token: link } = await call('/v1/w/pages/public-test/public', {});
+    assert.equal((await call('/v1/w/pages/public-test/public', {})).token, link);
+    assert.equal((await call('/v1/w/public/' + link, undefined, '')).title, 'Открытая');
+    await call('/v1/w/pages/public-test', { title: 'Изменена' });
+    assert.equal((await call('/v1/w/public/' + link, undefined, '')).title, 'Изменена');
+    await call('/v1/w/pages/public-test/public', { revoke: true });
+    await assert.rejects(call('/v1/w/public/' + link, undefined, ''), { status: 404 });
+    const next = (await call('/v1/w/pages/public-test/public', {})).token;
+    assert.notEqual(next, link);
+    await call('/v1/w/pages/public-test/delete', {});
+    await assert.rejects(call('/v1/w/public/' + next, undefined, ''), { status: 404 });
+});

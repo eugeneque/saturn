@@ -60,6 +60,11 @@ CREATE INDEX IF NOT EXISTS w_deleted_at ON w_deleted(user_id, deleted_at);
 CREATE INDEX IF NOT EXISTS w_records_updated ON w_records(user_id, updated_at);
 `);
 db.exec(`
+CREATE TABLE IF NOT EXISTS w_public_pages (
+    user_id TEXT NOT NULL, page_id TEXT NOT NULL, token TEXT NOT NULL UNIQUE,
+    PRIMARY KEY(user_id, page_id),
+    FOREIGN KEY(user_id, page_id) REFERENCES w_pages(user_id, id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS w_page_recovery(user_id TEXT NOT NULL, source_id TEXT NOT NULL, recovery_id TEXT NOT NULL, copy_id TEXT NOT NULL, PRIMARY KEY(user_id, source_id, recovery_id));
 CREATE TABLE IF NOT EXISTS w_space_members (owner_id TEXT NOT NULL, space_id TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY(owner_id, space_id, user_id));
 CREATE TABLE IF NOT EXISTS w_space_invites (token_hash TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, space_id TEXT NOT NULL, created_at INTEGER NOT NULL);
@@ -434,6 +439,32 @@ ws.on('POST', '/v1/w/batch', (c) => {
         }
     });
     json(c.res, 200, { ok: true });
+});
+
+// Публиковать можно только собственные страницы; токен не раскрывает идентификатор владельца.
+ws.on('GET', '/v1/w/pages/:id/public', c => {
+    const user = member(c), id = idOf(c.params.id);
+    if (!pageRow(user.id, id)) throw new HttpError(404, 'Страница не найдена');
+    const link = one<{token: string}>('SELECT token FROM w_public_pages WHERE user_id=? AND page_id=?', user.id, id);
+    json(c.res, 200, { token: link?.token ?? null });
+});
+ws.on('POST', '/v1/w/pages/:id/public', c => {
+    const user = member(c), id = idOf(c.params.id);
+    if (!pageRow(user.id, id)) throw new HttpError(404, 'Страница не найдена');
+    if (c.body.revoke === true) {
+        run('DELETE FROM w_public_pages WHERE user_id=? AND page_id=?', user.id, id);
+        return json(c.res, 200, { token: null });
+    }
+    run('INSERT OR IGNORE INTO w_public_pages(user_id, page_id, token) VALUES (?, ?, ?)', user.id, id, randomBytes(32).toString('base64url'));
+    const link = one<{token: string}>('SELECT token FROM w_public_pages WHERE user_id=? AND page_id=?', user.id, id)!;
+    json(c.res, 200, { token: link.token });
+});
+ws.on('GET', '/v1/w/public/:token', c => {
+    const link = one<{user_id: string; page_id: string}>('SELECT user_id, page_id FROM w_public_pages WHERE token=?', c.params.token);
+    const p = link && pageRow(link.user_id, link.page_id);
+    if (!p) throw new HttpError(404, 'Страница недоступна');
+    c.res.setHeader('cache-control', 'no-store');
+    json(c.res, 200, { title: p.title, icon: p.icon, cover: p.cover, content: p.content });
 });
 
 ws.on('GET', '/v1/w/pages/:id', (c) => {

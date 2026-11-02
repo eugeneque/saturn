@@ -8,7 +8,7 @@ import { addEventSheet } from './calendar/sheets.js';
 import { detect, fallbackTitle, label as dateLabel } from './dates.js';
 import { MeetingAskBar, MeetingDatesBar, meetingOf } from './meetings.js';
 import * as S from './store.js';
-import { accentFor, alertBox, confirmBox, html, Icon, menu, popover, relative, Spinner, toast } from './ui.js';
+import { accentFor, alertBox, confirmBox, html, Icon, menu, modal, relative, Spinner, toast } from './ui.js';
 import { open, prune } from './workspace.js';
 
 /** Названия и значки страниц для ссылок «/» и строк баз. */
@@ -193,15 +193,39 @@ export function PageView({ id }) {
     setProcessing(null);
   }
 
-  const pageLink = () => new URL(`#/page/${encodeURIComponent(id)}`, location.href).href;
-  const copyLink = async () => { await navigator.clipboard.writeText(pageLink()); toast('Ссылка скопирована'); };
   const shared = S.db.team.includes(p.spaceId) || S.space(p.spaceId)?.shared;
-  const shareMenu = e => popover(e.currentTarget, () => html`<div class="page-share">
-    <strong>${shared ? 'Доступ участникам пространства' : 'Личная запись'}</strong>
-    <p class="muted">${shared ? 'Эту запись могут открыть участники её пространства.' : 'Эту запись можете открыть только вы.'} Ссылка не меняет права доступа.</p>
-    <input class="winput" aria-label="Ссылка на запись" value=${pageLink()} readOnly onFocus=${e => e.target.select()} />
-    <button class="btn" onClick=${() => copyLink().catch(e => toast(e.message, true))}>Скопировать ссылку</button>
-  </div>`, { align: 'end', width: 320 });
+  const copyLink = () => {
+    const ShareDialog = ({ close }) => {
+      const [link, setLink] = useState(null);
+      const [loading, setLoading] = useState(true);
+      const [busy, setBusy] = useState(false);
+      const [error, setError] = useState('');
+      const endpoint = `/v1/w/pages/${encodeURIComponent(id)}/public`;
+      useEffect(() => { api(endpoint).then(r => setLink(r.token)).catch(e => setError(e.message)).finally(() => setLoading(false)); }, []);
+      const change = async revoke => {
+        setBusy(true); setError('');
+        try {
+          if (!revoke) {
+            await call('flushLocal'); await S.flushPages();
+            if (S.hasLocalPageChanges(id)) throw new Error('Не удалось сохранить изменения страницы. Повторите попытку.');
+          }
+          const result = await api(endpoint, { revoke }); setLink(result.token);
+        } catch (e) { setError(e.message); } finally { setBusy(false); }
+      };
+      const url = link ? new URL(`public.html#${link}`, document.baseURI).href : '';
+      return html`<div class="public-share">
+        <div class="public-share-top"><div class="public-share-icon"><${Icon} name="link" /></div><button class="icon-btn" onClick=${close} aria-label="Закрыть">×</button></div>
+        <h2>Сделать страницу публичной?</h2>
+        <p class="muted">Любой, у кого есть ссылка, сможет открыть страницу без входа. Изменения на странице будут видны по ссылке.</p>
+        <div class="public-share-card"><strong>Публичная ссылка</strong><p class="muted">${link ? 'Доступна для просмотра всем, у кого есть ссылка' : 'Создайте ссылку, чтобы поделиться страницей'}</p>
+          ${loading ? html`<${Spinner} />` : link ? html`<div class="public-share-link"><input class="winput" value=${url} readOnly aria-label="Публичная ссылка" onFocus=${e => e.target.select()} /><button class="btn primary" onClick=${async () => { try { await navigator.clipboard.writeText(url); toast('Ссылка скопирована'); } catch (e) { setError(e.message); } }}>Копировать</button></div><button class="public-share-revoke" disabled=${busy} onClick=${() => change(true)}>Закрыть доступ</button>` : html`<button class="btn primary" disabled=${busy} onClick=${() => change(false)}>${busy ? 'Создаём…' : 'Создать ссылку'}</button>`}
+          ${error ? html`<p class="public-share-error" role="alert">${error}</p>` : null}
+        </div>
+      </div>`;
+    };
+    modal(close => html`<${ShareDialog} close=${close} />`);
+  };
+  const shareMenu = copyLink;
   const toggle = async key => {
     await call('flushLocal');
     S.setSetting(`page.${id}.${key}`, pref(key) ? '0' : '1');
@@ -274,7 +298,7 @@ export function PageView({ id }) {
       ${participants.length ? html`<span class="faint small" title=${participants.map(x => x.name).join(', ')} style="margin-right:6px">${participants.map(x => x.name).join(', ')}</span>` : null}
       <span class="faint small page-edited">Изменено ${relative(p.updated)}</span>
       <button class="btn small page-share-button" onClick=${shareMenu}><${Icon} name="lock-keyhole" /> Поделиться</button>
-      <button class="icon-btn" onClick=${() => copyLink().catch(e => toast(e.message, true))} title="Скопировать ссылку" aria-label="Скопировать ссылку"><${Icon} name="link" /></button>
+      <button class="icon-btn" onClick=${copyLink} title="Скопировать ссылку" aria-label="Скопировать ссылку"><${Icon} name="link" /></button>
       <button class=${'icon-btn page-favorite' + (favorite ? ' selected' : '')} onClick=${() => toggle('favorite').catch(e => toast(e.message, true))} title="Избранное" aria-label="Избранное" aria-pressed=${favorite}><${Icon} name="star" /></button>
       <button class="icon-btn" onClick=${moreMenu} title="Действия с записью" aria-label="Действия с записью" aria-haspopup="menu"><${Icon} name="ellipsis" /></button>
     </div>

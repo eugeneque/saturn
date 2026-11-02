@@ -879,3 +879,20 @@ body { font-size: 15px; }
 .plan-pro .plan-blurb, .plan-pro .plan-list li { text-shadow: 0 0 10px var(--surface); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .plan-paint { opacity: .5; } }
 :root[data-theme="dark"] .plan-paint { opacity: .5; }
+
+/* Публикация страницы */
+.public-share { padding: 24px; }
+.public-share-top { display:flex; align-items:center; justify-content:space-between; }
+.public-share-top .icon-btn { font-size:24px; line-height:1; }
+.public-share-icon { width:42px; height:42px; border-radius:13px; display:grid; place-items:center; color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, transparent); }
+.public-share-icon svg { width:20px; height:20px; }
+.public-share h2 { font-size:20px; margin:18px 0 8px; letter-spacing:-.02em; }
+.public-share > p { margin:0; line-height:1.55; font-size:13px; }
+.public-share-card { margin-top:22px; padding:16px; border:1px solid var(--line); border-radius:12px; }
+.public-share-card strong { font-size:13px; }
+.public-share-card p { font-size:12px; margin:5px 0 14px; line-height:1.5; }
+.public-share-link { display:flex; gap:8px; }
+.public-share-link input { min-width:0; flex:1; }
+.public-share-revoke { border:0; background:none; color:var(--muted); padding:12px 0 0; cursor:pointer; font:inherit; font-size:12px; }
+.public-share-revoke:hover { color:var(--danger); }
+.public-share-card .public-share-error { color:var(--danger); margin:12px 0 0; }
