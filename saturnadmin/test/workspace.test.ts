@@ -372,6 +372,9 @@ test('публичная ссылка: просмотр без входа, об�
     const { token: link } = await call('/v1/w/pages/public-test/public', {});
     assert.equal((await call('/v1/w/pages/public-test/public', {})).token, link);
     assert.equal((await call('/v1/w/public/' + link, undefined, '')).title, 'Открытая');
+    assert.equal((await call('/v1/w/public/' + link, undefined, '')).wide, false);
+    await call('/v1/w/records', { kind: 'setting', id: 'page.public-test.wide', data: { value: '1' } });
+    assert.equal((await call('/v1/w/public/' + link, undefined, '')).wide, true);
     await call('/v1/w/pages/public-test', { title: 'Изменена' });
     assert.equal((await call('/v1/w/public/' + link, undefined, '')).title, 'Изменена');
     await call('/v1/w/pages/public-test/public', { revoke: true });

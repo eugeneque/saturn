@@ -462,7 +462,8 @@ ws.on('GET', '/v1/w/public/:token', c => {
     const p = link && pageRow(link.user_id, link.page_id);
     if (!p) throw new HttpError(404, 'Страница недоступна');
     c.res.setHeader('cache-control', 'no-store');
-    json(c.res, 200, { title: p.title, icon: p.icon, cover: p.cover, content: p.content });
+    const pref = (key: string) => setting(link!.user_id, `page.${link!.page_id}.${key}`) === '1';
+    json(c.res, 200, { title: p.title, icon: p.icon, cover: p.cover, content: p.content, wide: pref('wide'), smallText: pref('smallText') });
 });
 
 ws.on('GET', '/v1/w/pages/:id', (c) => {

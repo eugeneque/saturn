@@ -11,7 +11,7 @@ try {
   try { cover = JSON.parse(page.cover); if (cover?.kind === 'image' && cover.file) cover.src = '/v1/f/' + encodeURIComponent(cover.file); } catch {}
   addEventListener('message', e => {
     if (e.source !== frame.contentWindow || e.origin !== location.origin || e.data?.saturnEditor?.type !== 'ready') return;
-    frame.contentWindow.saturn.load({ title: page.title, icon: page.icon, data: page.content, cover, readOnly: true, pages: [], dates: false });
+    frame.contentWindow.saturn.load({ title: page.title, icon: page.icon, data: page.content, cover, wide: !!page.wide, smallText: !!page.smallText, readOnly: true, pages: [], dates: false });
   });
   frame.src = 'editor/index.html'; frame.hidden = false; status.hidden = true;
 } catch { status.textContent = 'Страница недоступна или ссылка больше не действует.'; }
