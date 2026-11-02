@@ -1,0 +1,8 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Saturn — предпросмотр Главной</title><link rel="stylesheet" href="app.css"><div id="app"></div><script type="module">
+import {html,render} from './src/ui.js';
+import {DashboardView} from './src/dashboard.js';
+import {db} from './src/store.js';
+db.settings['home.curated.v1']='1';
+db.widgets=['weather','mail','calendar','news'].map((kind,i)=>({id:'preview-'+i,kind,span:2,config:'color'}));
+render(html`<${DashboardView}/>`,document.querySelector('#app'));
+</script></html>

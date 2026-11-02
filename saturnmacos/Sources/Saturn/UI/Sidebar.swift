@@ -103,9 +103,12 @@ struct Sidebar: View {
     /// Главные разделы значками в ряд; активный разъезжается в «пилюлю» с подписью, подложка переезжает за ним.
     private var sectionDock: some View {
         let items = SidebarItem.group(.main).filter(prefs.shows)
+        // Ни один раздел не открыт (вкладка проекта, страницы) — значки делят ширину поровну, а не жмутся влево.
+        let spread = !items.contains { $0.route == workspace.activeRoute }
         return HStack(spacing: 2) {
             ForEach(items) { item in
-                DockButton(item: item, selected: item.route == workspace.activeRoute, unread: item == .mail ? mail.unread : 0, namespace: dock) {
+                DockButton(item: item, selected: item.route == workspace.activeRoute, spread: spread,
+                           unread: item == .mail ? mail.unread : 0, namespace: dock) {
                     withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) { if let r = item.route { workspace.open(r) } }
                 }
                 .contextMenu { hideMenu([item]) }
@@ -404,10 +407,10 @@ struct Sidebar: View {
                 .padding(.bottom, 8)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+            FirstStepsCard { connectingCalendar = true }
             if profiles.current.plan != .pro && prefs.shows(.pro) {
                 proCard.padding(.bottom, 6).contextMenu { hideMenu([.pro]) }
             }
-            FirstStepsCard { connectingCalendar = true }
             if prefs.shows(.whatsNew) {
                 SidebarRow(symbol: SidebarItem.whatsNew.symbol, title: SidebarItem.whatsNew.title,
                            dot: seenRelease == Changelog.latest.version ? nil : Theme.accent(planet),
@@ -572,6 +575,7 @@ struct TreeRow<Label: View, Trailing: View>: View {
 private struct DockButton: View {
     let item: SidebarItem
     let selected: Bool
+    let spread: Bool
     let unread: Int
     let namespace: Namespace.ID
     let action: () -> Void
@@ -595,13 +599,17 @@ private struct DockButton: View {
                     Text(item.title).font(Theme.text(13, weight: .semibold)).lineLimit(1).fixedSize()
                         .transition(.asymmetric(insertion: .opacity.combined(with: .move(edge: .leading)).animation(.easeOut(duration: 0.22).delay(0.06)),
                                                 removal: .opacity.animation(.easeOut(duration: 0.1))))
-                    if unread > 0 { Text("\(unread)").font(Theme.mono(10.5)).foregroundStyle(Theme.muted) }
+                    if unread > 0 {
+                        Text(unread > 999 ? "999+" : "\(unread)").font(Theme.mono(10.5)).foregroundStyle(Theme.muted)
+                            .lineLimit(1).fixedSize()
+                    }
                 }
             }
             .foregroundStyle(selected || hovering ? Theme.ink : Theme.muted)
             .padding(.horizontal, 10)
             .frame(height: 32)
-            .frame(maxWidth: selected ? .infinity : nil)
+            .frame(maxWidth: selected || spread ? .infinity : nil)
+            .layoutPriority(selected ? 1 : 0)
             .background {
                 if selected {
                     RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.surface)

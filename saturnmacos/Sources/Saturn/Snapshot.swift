@@ -20,9 +20,10 @@ enum Snapshot {
                 let snapshotHub = ActivityHub(previewMood: media ? .idle : mood, recent: hub.recent)
                 let track = mood == .watching ? previewVideo : mood == .vibing || mood == .working ? previewTrack : nil
                 state.tall = mood == .working
-                let view = NotchView(openMain: {})
+                let view = NotchView(openMain: {}, isPreview: true)
                     .environmentObject(state)
                     .environmentObject(ClipboardShelf())
+                    .environmentObject(Workspace())
                     .environmentObject(snapshotHub)
                     .environmentObject(MusicHub(preview: track))
                     .environmentObject(MeetingRecorder(preview: .idle))
@@ -40,9 +41,10 @@ enum Snapshot {
             state.notch = CGSize(width: 185, height: 32)
             state.appeared = true
             state.banner = true
-            let view = NotchView(openMain: {})
+            let view = NotchView(openMain: {}, isPreview: true)
                 .environmentObject(state)
                     .environmentObject(ClipboardShelf())
+                    .environmentObject(Workspace())
                 .environmentObject(ActivityHub(previewMood: .idle, recent: hub.recent))
                 .environmentObject(MusicHub(preview: previewTrack))
                 .environmentObject(MeetingRecorder(preview: .idle))
@@ -62,9 +64,10 @@ enum Snapshot {
                 state.notch = CGSize(width: 185, height: 32)
                 state.appeared = true
                 state.expanded = expanded
-                let view = NotchView(openMain: {})
+                let view = NotchView(openMain: {}, isPreview: true)
                     .environmentObject(state)
                     .environmentObject(ClipboardShelf())
+                    .environmentObject(Workspace())
                     .environmentObject(ActivityHub(previewMood: .idle, recent: hub.recent))
                     .environmentObject(MusicHub(preview: nil))
                     .environmentObject(MeetingRecorder(preview: phase))
@@ -76,6 +79,76 @@ enum Snapshot {
             }
         }
 
+        // Review sheet uses the exact notch renderer, including transient reactions.
+        let labels = ["Ожидание", "Работает", "Думает", "Сон", "Готово", "Слушает", "Музыка", "Видео",
+                      "Удивление", "Радость", "Грусть", "Нажатие"]
+        let review = VStack(alignment: .leading, spacing: 24) {
+            Text("SATURN / МАСКОТ").font(.system(size: 22, weight: .medium, design: .rounded)).foregroundStyle(.white)
+            Text("Реальная отрисовка шторки · состояния и реакции").foregroundStyle(.white.opacity(0.5))
+            ForEach(0..<3) { row in
+                HStack(spacing: 20) {
+                    ForEach(0..<4) { col in
+                        let index = row * 4 + col
+                        VStack(spacing: 8) {
+                            Canvas { ctx, size in
+                                var p = pose(index < 8 ? moods[index] : .idle, look: CGPoint(x: 0.2, y: 0))
+                                if index == 6 { p.beat = 0.3; p.phones = 1; p.tilt = -0.12 }
+                                if index == 8 { p.reaction = .wow; p.reactionK = 0.35 }
+                                if index == 9 { p.reaction = .cheer; p.reactionK = 0.35; p.tilt = -0.13 }
+                                if index == 10 { p.reaction = .sad; p.reactionK = 0.35; p.tilt = 0.14 }
+                                if index == 11 { p.poke = 0.3; p.squash = 0.16; p.tilt = -0.18 }
+                                MascotArt.draw(ctx, in: CGRect(origin: .zero, size: size), pose: p, mascot: .standard)
+                            }.frame(width: 210, height: 180)
+                            Text(labels[index]).font(.system(size: 13)).foregroundStyle(.white.opacity(0.7))
+                        }
+                    }
+                }
+            }
+            HStack(spacing: 24) {
+                Text("24 pt").foregroundStyle(.white.opacity(0.45))
+                ForEach(moods, id: \.self) { mood in
+                    Canvas { ctx, size in
+                        MascotArt.draw(ctx, in: CGRect(origin: .zero, size: size), pose: pose(mood, look: .zero), mascot: .standard, compact: true)
+                    }.frame(width: 24, height: 24)
+                }
+            }.padding(.top, 12)
+        }.padding(40).background(Color(red: 0.025, green: 0.028, blue: 0.04))
+        let reviewRenderer = ImageRenderer(content: review)
+        reviewRenderer.scale = 2
+        write(reviewRenderer, to: dir.appendingPathComponent("mascot-states.png"))
+
+        // Галерея конструктора: каждая фигура, цвет, лицо и аксессуар в большом и компактном виде.
+        let palettes = MascotPalette.allCases.filter { $0 != .custom }
+        let gallery = VStack(alignment: .leading, spacing: 18) {
+            Text("SATURN / КОНСТРУКТОР МАСКОТА").font(.system(size: 22, weight: .medium, design: .rounded)).foregroundStyle(.white)
+            ForEach(MascotShape.allCases) { shape in
+                HStack(spacing: 6) {
+                    Text(shape.title).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).frame(width: 80, alignment: .leading)
+                    ForEach(Array(palettes.enumerated()), id: \.offset) { i, palette in
+                        Canvas { ctx, size in
+                            var m = Mascot()
+                            m.shape = shape; m.palette = palette
+                            m.face = MascotFace.allCases[(i + MascotShape.allCases.firstIndex(of: shape)!) % MascotFace.allCases.count]
+                            m.accessory = MascotAccessory.allCases[i % MascotAccessory.allCases.count]
+                            MascotArt.draw(ctx, in: CGRect(origin: .zero, size: size), pose: pose(.idle, look: CGPoint(x: 0.2, y: 0.1)), mascot: m)
+                        }.frame(width: 96, height: 90)
+                    }
+                    Canvas { ctx, size in
+                        var m = Mascot(); m.shape = shape
+                        MascotArt.draw(ctx, in: CGRect(origin: .zero, size: size), pose: pose(.idle, look: .zero), mascot: m, compact: true)
+                    }.frame(width: 34, height: 30).background(Color.black)
+                }
+            }
+        }.padding(40).background(Color(red: 0.025, green: 0.028, blue: 0.04))
+        let galleryRenderer = ImageRenderer(content: gallery)
+        galleryRenderer.scale = 2
+        write(galleryRenderer, to: dir.appendingPathComponent("mascot-gallery.png"))
+
+        // Конструктор в настройках, как его видит пользователь.
+        let studio = ImageRenderer(content: MascotStudio().frame(width: 680).padding(24).background(Theme.bg))
+        studio.scale = 2
+        write(studio, to: dir.appendingPathComponent("mascot-studio.png"))
+
         // Глаза-звёздочки на новый трек: полный и компактный.
         let stars = HStack(spacing: 0) {
             ForEach([false, true], id: \.self) { compact in
@@ -84,7 +157,7 @@ enum Snapshot {
                     var p = pose(.idle, look: CGPoint(x: 0.3, y: 0.2))
                     p.reaction = .wow
                     p.reactionK = 0.35
-                    if compact { Saturn.drawCompact(ctx, in: box, pose: p) } else { Saturn.draw(ctx, in: box, pose: p) }
+                    MascotArt.draw(ctx, in: box, pose: p, mascot: .standard, compact: compact)
                 }
                 .frame(width: 180, height: 180)
             }
@@ -106,7 +179,7 @@ enum Snapshot {
                             if !colors.isEmpty { p.stage = SaturnStage(u: 0.12, head: 0.4, colors: colors) }
                             if mood == .vibing { p.beat = 0.3; p.phones = 1; p.accent = RGB(MusicHub.appTint(.spotify)) }
                             if mood == .happy { p.heart = 1 }
-                            if compact { Saturn.drawCompact(ctx, in: box, pose: p) } else { Saturn.draw(ctx, in: box, pose: p) }
+                            MascotArt.draw(ctx, in: box, pose: p, mascot: .standard, compact: compact)
                         }
                         .frame(width: 180, height: 180)
                     }

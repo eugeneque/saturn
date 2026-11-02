@@ -293,7 +293,7 @@ struct SidebarRow: View {
                 if let dot { Circle().fill(dot).frame(width: 7, height: 7) }
                 Spacer(minLength: 4)
                 if let count {
-                    Text("\(count)").font(Theme.mono(10.5)).foregroundStyle(Theme.faint)
+                    Text("\(count)").font(Theme.mono(10.5)).foregroundStyle(Theme.faint).lineLimit(1).fixedSize()
                 }
             }
             .padding(.horizontal, 9)

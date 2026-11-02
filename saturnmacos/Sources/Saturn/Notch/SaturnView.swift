@@ -66,6 +66,7 @@ final class SaturnBrain {
     var nextBlink = Date().addingTimeInterval(2)
     var blinkStart: Date?
     var pokeAt: Date?
+    var greetingAt: Date?
     var moodAt: Date?
     var lastMood: ActivityHub.Mood?
     var lastFrame = Date()
@@ -124,6 +125,7 @@ struct SaturnPose {
     var change: Double?
     /// Ход испуга от тыка (0…1) или nil.
     var poke: Double?
+    var greeting: Double?
     var stage: SaturnStage?
     /// Скорость взгляда — глаза вытягиваются по ходу движения.
     var lookV = CGPoint.zero
@@ -638,7 +640,7 @@ enum Saturn {
     // MARK: - Обводка этапа
 
     /// «Комета» по замкнутому контуру: вспышка, хвост с градиентом и мягкий ореол.
-    private static func comet(_ ctx: GraphicsContext, along path: Path, width lw: CGFloat, stage st: SaturnStage) {
+    static func comet(_ ctx: GraphicsContext, along path: Path, width lw: CGFloat, stage st: SaturnStage) {
         let u = min(max(st.u, 0), 1)
         let alpha = 1 - smoothstep(0.42, 1, u)
         guard alpha > 0.01, !st.colors.isEmpty else { return }
@@ -1086,6 +1088,8 @@ struct SaturnView: View {
     var onPoke: () -> Void = {}
     /// Компактный вид для свёрнутой чёлки: скруглённый квадрат с лицом.
     var compact = false
+    /// Явный маскот (для превью в редакторе); иначе — собранный пользователем из настроек.
+    var mascot: Mascot?
     /// Явные цвета (для превью и снапшотов); иначе — из настроек.
     var planet: Paint?
     var ring: Paint?
@@ -1097,7 +1101,9 @@ struct SaturnView: View {
 
     @AppStorage(Paint.planetKey) private var storedPlanet = Paint.sky
     @AppStorage(Paint.ringKey) private var storedRing = Paint.violet
+    @AppStorage(Mascot.key) private var storedMascot = Mascot.standard
     @State private var brain = SaturnBrain()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let accentRGB = RGB(accent)
@@ -1105,18 +1111,20 @@ struct SaturnView: View {
         let ringRGB = (ring ?? storedRing).rgb ?? accentRGB
         GeometryReader { geo in
             let frame = geo.frame(in: .named("notch"))
-            TimelineView(.animation(minimumInterval: mood == .sleeping ? 1.0 / 30 : 1.0 / 60)) { tl in
+            TimelineView(.animation(minimumInterval: reduceMotion ? 0.25 : mood == .sleeping ? 1.0 / 15 : 1.0 / 60)) { tl in
+                let p = pose(now: tl.date, frame: frame, accent: accentRGB)
                 Canvas { ctx, size in
-                    var p = pose(now: tl.date, frame: frame, accent: accentRGB)
-                    p.planet = planetRGB
-                    p.ring = ringRGB
-                    p.accent = accentRGB
-                    let box = CGRect(origin: .zero, size: size)
-                    if compact { Saturn.drawCompact(ctx, in: box, pose: p) } else { Saturn.draw(ctx, in: box, pose: p) }
+                    var colored = p
+                    colored.planet = planetRGB; colored.ring = ringRGB; colored.accent = accentRGB
+                    MascotArt.draw(ctx, in: CGRect(origin: .zero, size: size), pose: colored,
+                                   mascot: mascot ?? storedMascot, compact: compact)
                 }
             }
         }
         .contentShape(Rectangle())
+        .onHover { inside in
+            if inside { brain.greetingAt = Date() }
+        }
         .onTapGesture {
             brain.pokeAt = Date()
             onPoke()
@@ -1233,7 +1241,7 @@ struct SaturnView: View {
         if compact { lift *= 0.5 }
         var poke: Double?
         if let p0 = brain.pokeAt {
-            let p = now.timeIntervalSince(p0) / 0.6
+            let p = now.timeIntervalSince(p0) / 0.8
             if p < 1 {
                 poke = p
                 scale += sin(p * .pi * 3) * (1 - p) * 0.12
@@ -1302,9 +1310,13 @@ struct SaturnView: View {
             brain.heart += brain.heartV * h
         }
 
+        let greeting = brain.greetingAt.flatMap { date -> Double? in
+            let progress = now.timeIntervalSince(date) / 1.6
+            return progress < 1 ? progress : nil
+        }
         return SaturnPose(mood: mood, planet: .white, ring: .black, accent: .white, t: t, look: brain.look, lid: lid,
                           spin: brain.spin, scale: scale, lift: lift, squash: squash, tilt: tilt,
-                          change: change, poke: poke, stage: st, lookV: brain.lookV, lag: lag,
+                          change: change, poke: poke, greeting: greeting, stage: st, lookV: brain.lookV, lag: lag,
                           beat: music == nil ? nil : brain.beat, phones: brain.phones,
                           reaction: reactionK < 1 ? reaction : nil, reactionK: reactionK,
                           jelly: brain.jelly, wobble: wobble, heart: min(max(brain.heart, -0.2), 1.2))
@@ -1315,67 +1327,6 @@ struct SaturnView: View {
         case .wow: return 2.4
         case .sad: return 2.2
         case .cheer: return 1.1
-        }
-    }
-}
-
-/// Выбор цветов планеты и кольца с живым превью; превью следит за курсором.
-struct SaturnPicker: View {
-    @AppStorage(Paint.planetKey) private var planet = Paint.sky
-    @AppStorage(Paint.ringKey) private var ring = Paint.violet
-    @State private var pointer = Pointer()
-
-    private final class Pointer { var p = CGPoint(x: -10_000, y: -10_000) }
-    private static let moods: [ActivityHub.Mood] = [.idle, .listening, .thinking, .working, .happy, .vibing, .watching, .sleeping]
-    private let accent = ActivityHub.accent(for: "claude")
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            TimelineView(.periodic(from: .now, by: 2.4)) { tl in
-                let mood = Self.moods[Int(tl.date.timeIntervalSinceReferenceDate / 2.4) % Self.moods.count]
-                ZStack(alignment: .bottomLeading) {
-                    SaturnView(mood: mood, accent: mood == .vibing ? MusicHub.appTint(.spotify) : accent,
-                               mouse: { pointer.p }, music: mood == .vibing ? 112 : nil)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 140)
-                    Text(mood.line)
-                        .font(.system(size: 11, weight: .medium, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.55))
-                        .padding(10)
-                }
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.black))
-            }
-            swatches("Основной цвет", selection: $planet)
-            swatches("Перелив и кольцо", selection: $ring)
-        }
-        .padding(16)
-        .frame(width: 330)
-        .coordinateSpace(name: "notch")
-        .onContinuousHover(coordinateSpace: .named("notch")) { phase in
-            if case .active(let p) = phase { pointer.p = p } else { pointer.p = CGPoint(x: -10_000, y: -10_000) }
-        }
-    }
-
-    private func swatches(_ title: String, selection: Binding<Paint>) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline)
-            HStack(spacing: 6) {
-                ForEach(Paint.allCases) { c in
-                    Button { selection.wrappedValue = c } label: {
-                        Circle()
-                            .fill(c.rgb.map { AnyShapeStyle($0.color) } ?? AnyShapeStyle(AngularGradient(
-                                colors: [ActivityHub.accent(for: "claude"), ActivityHub.accent(for: "codex"),
-                                         ActivityHub.accent(for: "inbox"), ActivityHub.accent(for: "claude")],
-                                center: .center)))
-                            .frame(width: 20, height: 20)
-                            .overlay(Circle().strokeBorder(.primary.opacity(selection.wrappedValue == c ? 0.9 : 0.12),
-                                                           lineWidth: selection.wrappedValue == c ? 2 : 1).padding(-3))
-                            .padding(3)
-                    }
-                    .buttonStyle(.plain)
-                    .help(c.title)
-                }
-            }
         }
     }
 }

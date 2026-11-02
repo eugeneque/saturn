@@ -58,8 +58,12 @@ struct NotchView: View {
     @EnvironmentObject var hub: ActivityHub
     @EnvironmentObject var music: MusicHub
     @EnvironmentObject var meetings: MeetingRecorder
+    @EnvironmentObject var workspace: Workspace
+    @AppStorage(Mascot.key) private var mascot = Mascot.standard
     var openMain: () -> Void
     var openInbox: () -> Void = {}
+    var openMascot: () -> Void = {}
+    var isPreview = false
     /// Номер показа строки с треком: старый таймер не прячет новую строку.
     @State private var bannerToken = 0
 
@@ -74,10 +78,9 @@ struct NotchView: View {
     /// Агент свободен, а звук играет: из музыкального сервиса — Saturn надевает наушники и качается, из браузера — смотрит.
     private var mood: ActivityHub.Mood {
         // Агент свободен, а идёт встреча — Saturn слушает её, потом думает над расшифровкой.
-        if hub.mood == .idle || hub.mood == .sleeping {
-            if meetings.isRecording { return .listening }
-            if meetings.phase == .processing { return .thinking }
-        }
+        if meetings.isRecording { return .listening }
+        if meetings.phase == .processing { return .thinking }
+        if case .done = meetings.phase { return .happy }
         guard music.isPlaying, hub.mood == .idle || hub.mood == .sleeping, let t = music.track else { return hub.mood }
         return t.isMusic ? .vibing : .watching
     }
@@ -96,9 +99,31 @@ struct NotchView: View {
     }
     private var trackKey: String? { music.track.map { $0.title + "\u{1}" + $0.artist } }
 
-    private func saturn(compact: Bool) -> SaturnView {
+    private func saturn(compact: Bool) -> some View {
         SaturnView(mood: mood, accent: accent, stage: stage, mouse: { state.mouse }, onPoke: hub.poke, compact: compact,
                    music: bpm, reaction: music.reaction, reactionID: music.reactionID)
+            .help("\(mascot.displayName). Правый клик — форма, цвет и конструктор")
+            .accessibilityLabel("Маскот \(mascot.displayName)")
+            .contextMenu {
+                Menu("Форма") {
+                    ForEach(MascotShape.allCases) { shape in
+                        Button("\(mascot.shape == shape ? "✓ " : "")\(shape.title)") { mascot.shape = shape }
+                    }
+                }
+                Menu("Цвет") {
+                    ForEach(MascotPalette.allCases.filter { $0 != .custom }) { palette in
+                        Button("\(mascot.palette == palette ? "✓ " : "")\(palette.title)") { mascot.palette = palette }
+                    }
+                }
+                Menu("Аксессуар") {
+                    ForEach(MascotAccessory.allCases) { item in
+                        Button("\(mascot.accessory == item ? "✓ " : "")\(item.title)") { mascot.accessory = item }
+                    }
+                }
+                Divider()
+                Button("Случайный маскот") { let name = mascot.name; mascot = .random(); mascot.name = name }
+                Button("Открыть конструктор…") { openMascot() }
+            }
     }
 
     var body: some View {
@@ -244,7 +269,7 @@ struct NotchView: View {
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity)
         .frame(height: state.visibleSize.height, alignment: .top)
-        .background(SpaceView(mood: mood, accent: accent, mouse: { state.mouse }))
+        .background(MascotBackdrop(mascot: mascot, accent: accent, mood: mood))
     }
 
     /// Верхняя строка по бокам от физического выреза: название слева, источник и таймер задачи справа.
@@ -674,5 +699,32 @@ struct TrackBanner: View {
         }
         .font(.system(size: 11, weight: .bold, design: .rounded))
         .lineLimit(1)
+    }
+}
+
+/// Фон раскрытой шторки: тёмный, с мягким светом цветов маскота слева и акцентом активности справа.
+struct MascotBackdrop: View {
+    let mascot: Mascot
+    let accent: Color
+    let mood: ActivityHub.Mood
+
+    var body: some View {
+        let c = mascot.colors
+        TimelineView(.periodic(from: .now, by: 1.0 / 20)) { tl in
+            let t = tl.date.timeIntervalSinceReferenceDate
+            let breathe = 0.5 + 0.5 * sin(t * (mood == .sleeping ? 0.4 : 0.9))
+            GeometryReader { geo in
+                ZStack {
+                    Color.black
+                    RadialGradient(colors: [c[0].color.opacity(0.26 + 0.06 * breathe), .clear],
+                                   center: UnitPoint(x: 0.08, y: 0.55), startRadius: 0, endRadius: geo.size.width * 0.32)
+                    RadialGradient(colors: [c[2].color.opacity(0.10), .clear],
+                                   center: UnitPoint(x: 0.22, y: 1.0), startRadius: 0, endRadius: geo.size.width * 0.28)
+                    RadialGradient(colors: [accent.opacity(mood == .idle || mood == .sleeping ? 0.05 : 0.14), .clear],
+                                   center: UnitPoint(x: 0.92, y: 0.85), startRadius: 0, endRadius: geo.size.width * 0.38)
+                }
+            }
+        }
+        .allowsHitTesting(false)
     }
 }

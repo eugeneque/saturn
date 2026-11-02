@@ -16,9 +16,6 @@ enum Entry {
 
 struct SaturnApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var app
-    @AppStorage(Paint.planetKey) private var planet = Paint.sky
-    @AppStorage(Paint.ringKey) private var ring = Paint.violet
-
     var body: some Scene {
         MenuBarExtra {
             Button("Открыть Saturn") { app.showMain() }
@@ -28,12 +25,7 @@ struct SaturnApp: App {
             Button(app.notchVisible ? "Спрятать Saturn" : "Показать Saturn") { app.toggleNotch() }
             MeetingMenuItem(meetings: app.meetings)
             Divider()
-            Picker("Основной цвет", selection: $planet) {
-                ForEach(Paint.allCases) { Text($0.title).tag($0) }
-            }
-            Picker("Перелив и кольцо", selection: $ring) {
-                ForEach(Paint.allCases) { Text($0.title).tag($0) }
-            }
+            Button("Маскот…") { app.showMascot() }
             Divider()
             Button("Настройки…") { app.showMain(.settings) }
                 .keyboardShortcut(",")
@@ -150,10 +142,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
 
         let hub = hub!, music = music!, meetings = meetings
         notch = NotchController { _ in
-            NotchView(openMain: { [weak self] in self?.showMain() }, openInbox: { [weak self] in self?.newPage() })
+            NotchView(openMain: { [weak self] in self?.showMain() }, openInbox: { [weak self] in self?.newPage() },
+                      openMascot: { [weak self] in self?.showMascot() })
                 .environmentObject(hub)
                 .environmentObject(music)
                 .environmentObject(meetings)
+                .environmentObject(self.workspace)
         }
 
         if CommandLine.arguments.contains("--show") { showMain() }
@@ -214,6 +208,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
             agents?.stop()
             agents = nil
         }
+    }
+
+    /// Конструктор маскота живёт в настройках, в разделе Saturn.
+    func showMascot() {
+        workspace.settingsSection = .saturn
+        showMain(.settings)
     }
 
     func showMain(_ route: Route? = nil) {

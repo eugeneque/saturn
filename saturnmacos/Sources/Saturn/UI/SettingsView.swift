@@ -299,7 +299,7 @@ private struct SaturnSettings: View {
     @AppStorage(MeetingRecorder.offerKey) private var offerMeetings = true
 
     var body: some View {
-        SettingRow(title: "Saturn в вырезе", subtitle: "Маскот над камерой: настроение, музыка, быстрые действия.") {
+        SettingRow(title: "Маскот в шторке", subtitle: "Живёт над камерой: реагирует на агентов, музыку и встречи, открывает быстрые действия.") {
             Toggle("", isOn: Binding(get: { app.notchVisible }, set: { if $0 != app.notchVisible { app.toggleNotch() } }))
                 .toggleStyle(.switch).labelsHidden()
         }
@@ -312,8 +312,8 @@ private struct SaturnSettings: View {
                    subtitle: "Когда начинается звонок в Телемосте, Zoom, Discord, Compass или Element, Saturn предложит записать его. Расшифровка — на устройстве, страница появится в пространстве «Встречи».") {
             Toggle("", isOn: $offerMeetings).toggleStyle(.switch).labelsHidden()
         }
-        SettingsGroup(title: "Внешность") {
-            SaturnPicker().padding(.top, 10)
+        SettingsGroup(title: "Маскот") {
+            MascotStudio().padding(.top, 10)
         }
     }
 }
