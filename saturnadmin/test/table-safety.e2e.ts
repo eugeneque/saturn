@@ -99,7 +99,7 @@ for (const platform of ['saturnweb/editor', 'saturnmacos/Resources/editor']) {
         s.getCell('A5').value = { formula: '2+2' }; s.getCell('B5').value = false;
         return Array.from(new Uint8Array(await book.xlsx.writeBuffer()));
       });
-      await page.getByRole('button', { name: 'Импорт XLSX', exact: true }).click();
+      await page.evaluate(() => (window as any).saturn.importXlsx());
       await page.locator('.sp-pop:not(.closing) .sat-xlsx input[type=file]').setInputFiles({ name: 'orders.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(bytes as number[]) });
       await expect(page.locator('.sp-pop:not(.closing) .xlsx-insert')).toBeEnabled();
       await page.getByLabel('Лист Excel').selectOption({ label: 'Заказы' }); await page.locator('.sp-pop:not(.closing) .xlsx-insert').click();
@@ -118,7 +118,7 @@ for (const platform of ['saturnweb/editor', 'saturnmacos/Resources/editor']) {
       assert.deepEqual((await save())[3].data, data);
       await page.locator('.tc-cell').last().click(); await key('Control+z');
       await expect(page.locator('.tc-table')).toHaveCount(2);
-      await page.getByRole('button', { name: 'Импорт XLSX', exact: true }).click();
+      await page.evaluate(() => (window as any).saturn.importXlsx());
       await page.locator('.sp-pop:not(.closing) .sat-xlsx input[type=file]').setInputFiles({ name: 'broken.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from('not a zip') });
       await expect(page.locator('.sp-pop:not(.closing) .xlsx-status')).toContainText('Не удалось прочитать');
       await expect(page.locator('.sp-pop:not(.closing) .xlsx-insert')).toBeDisabled(); assert.deepEqual(await save(), blocks);

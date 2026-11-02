@@ -53,6 +53,11 @@ test('page actions preserve edits, preferences, and lock state', { timeout: 90_0
         await expect(frame.locator('.fbar-pop')).toBeVisible();
         await page.keyboard.press('Escape');
         const menu = async () => { await page.getByRole('button', { name: 'Действия с записью', exact: true }).click(); };
+        await expect(frame.locator('#importXlsx')).toHaveCount(0);
+        await menu(); await page.getByRole('button', { name: 'Импорт XLSX', exact: true }).click();
+        await expect(frame.locator('.sat-xlsx')).toBeVisible();
+        await frame.getByRole('button', { name: 'Выбрать файл .xlsx' }).focus();
+        await page.keyboard.press('Escape');
         await page.getByRole('button', { name: 'Скопировать ссылку', exact: true }).click();
         // Кнопка открывает управление публичной ссылкой; копирование выполняется в диалоге.
         await page.getByRole('button', { name: 'Создать ссылку', exact: true }).click();
@@ -72,7 +77,9 @@ test('page actions preserve edits, preferences, and lock state', { timeout: 90_0
         await expect(frame.locator('body')).toHaveClass(/read-only/);
         await expect(frame.locator('#title')).toHaveAttribute('contenteditable', 'false');
         await expect(frame.locator('.ce-paragraph').first()).not.toHaveAttribute('contenteditable', 'true');
-        await menu(); await page.getByRole('button', { name: 'Разблокировать запись', exact: false }).click();
+        await menu();
+        await expect(page.getByRole('button', { name: 'Импорт XLSX', exact: true })).toBeDisabled();
+        await page.getByRole('button', { name: 'Разблокировать запись', exact: false }).click();
         await expect(frame.locator('body')).not.toHaveClass(/read-only/);
         await menu(); await page.getByRole('button', { name: 'Оформление и макет' }).click();
         await page.getByRole('button', { name: 'На всю ширину' }).click();

@@ -68,7 +68,7 @@
           'Add column to left': 'Колонка слева', 'Add column to right': 'Колонка справа',
           'Delete column': 'Удалить колонку', 'Add row above': 'Строка выше', 'Add row below': 'Строка ниже',
           'Delete row': 'Удалить строку', 'With headings': 'С заголовками', 'Without headings': 'Без заголовков',
-          Heading: 'Заголовок',
+          Heading: 'Заголовок', Stretch: 'Расширенный', Collapse: 'Стандартный',
         },
         quote: { 'Align Left': 'По левому краю', 'Align Center': 'По центру' },
         code: { 'Enter a code': 'Код' },
@@ -203,9 +203,11 @@
     } finally { loading = false; }
   }
 
-  $('importXlsx').addEventListener('click', () => {
-    if (editor && !document.body.classList.contains('read-only')) window.SaturnXlsx.open(editor, $('importXlsx'));
-  });
+  function importXlsx() {
+    if (!editor || loading || document.body.classList.contains('read-only')) return;
+    const right = window.innerWidth - 24;
+    window.SaturnXlsx.open(editor, { left: right, right, top: 16, bottom: 16, width: 0, height: 0 });
+  }
 
   // Заголовок: Enter переводит в первый блок, без переносов строк.
   $('title').addEventListener('keydown', (e) => {
@@ -285,7 +287,7 @@
     },
     ackLocal(seq) { unacked.delete(seq); },
     load,
-    pickIcon,
+    pickIcon, importXlsx,
     aiResult(id, text, error) { formatBar.aiResult(id, text, error); },
     unfurlResult(id, meta) { L.unfurlResult(id, meta); },
     setIcon(icon) { $('icon').textContent = icon || ''; document.body.classList.toggle('has-icon', !!icon); },

@@ -95,6 +95,8 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
         _ = try await webView.callAsyncJavaScript("await window.saturn.flushLocal()", arguments: [:], in: nil, contentWorld: .page)
     }
 
+    func importXlsx() { webView.evaluateJavaScript("window.saturn.importXlsx()") }
+
     func pickIcon() { webView.evaluateJavaScript("window.saturn.pickIcon()") }
 
     fileprivate func setPresence(_ participants: [PagePresence]) {
@@ -695,6 +697,7 @@ struct PageView: View {
                             NSPasteboard.general.setString("# \(page.displayTitle)\n\n" + Blocks.markdown(library.content(of: pageID)), forType: .string)
                         }
                     }
+                    actionRow("Импорт XLSX", "square.and.arrow.down", disabled: preference("locked")) { editor.importXlsx() }
                     actionRow("Дублировать", "plus.square.on.square") { duplicate(page) }
                     if matches("Переместить в") {
                         Menu {

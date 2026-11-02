@@ -137,8 +137,23 @@
           document.addEventListener('mousemove', move); document.addEventListener('mouseup', up);
         });
       }
+      // Прокрутка ограничена таблицей, чтобы страница оставалась в пределах окна.
+      const viewport = document.createElement('div');
+      viewport.className = 'sat-table-viewport';
+      viewport.tabIndex = 0;
+      viewport.setAttribute('role', 'region');
+      viewport.setAttribute('aria-label', 'Таблица — прокрутка строк и столбцов');
+      table.wrapper.before(viewport);
+      viewport.appendChild(table.wrapper);
       this.paint();
       return container;
+    }
+    renderSettings() {
+      return super.renderSettings().map(setting => ({ ...setting, onActivate: () => {
+        setting.onActivate();
+        this.paint();
+        this.changed();
+      } }));
     }
     openMenu(anchor) {
       const { menu, icons } = window.SaturnUI;
@@ -148,6 +163,10 @@
       const row = (s?.row ?? 0) + 1, col = (s?.col ?? 0) + 1;
       menu(anchor, [
         { label: 'Шапка таблицы', checked: this.data.withHeadings, icon: icons.database, onClick: () => this.table.setHeadingsSetting(!this.data.withHeadings) },
+        { label: this.data.stretched ? 'Стандартный' : 'Расширенный', icon: icons.columns, onClick: () => {
+          this.data.stretched = !this.data.stretched; this.block.stretched = this.data.stretched;
+          this.paint(); this.changed();
+        } },
         { sep: true },
         { header: 'Ячейки' },
         { label: merged ? 'Разделить ячейки' : 'Объединить ячейки', icon: icons.columns, hint: !merged && (!s || s.rows * s.cols < 2) ? 'Выделите ячейки' : '', onClick: () => merged ? this.split() : this.merge() },
@@ -170,6 +189,12 @@
       const t = this.table, grid = t.table, rows = t.numberOfRows, cols = t.numberOfColumns;
       this.merges = this.merges.filter(m => Number.isInteger(m.row) && Number.isInteger(m.col) && Number.isInteger(m.rows) && Number.isInteger(m.cols) && m.row >= 0 && m.col >= 0 && m.rows > 0 && m.cols > 0 && m.row + m.rows <= rows && m.col + m.cols <= cols);
       this.headingButton?.setAttribute('aria-pressed', String(this.data.withHeadings));
+      this.container.classList.toggle('sat-table-expanded', !!this.data.stretched);
+      this.container.classList.toggle('sat-table-wide', cols >= 6);
+      this.container.classList.toggle('sat-table-tall', rows >= 20);
+      // Вертикальное объединение шапки не должно перекрывать строки при прокрутке.
+      this.container.classList.toggle('sat-table-sticky-heading', !this.merges.some(m => m.row === 0 && m.rows > 1));
+      t.wrapper.style.minWidth = `${cols * 140 + (this.readOnly ? 0 : 34)}px`;
       grid.classList.add('sat-merged-table');
       grid.style.gridTemplateColumns = `repeat(${cols}, minmax(10px, 1fr))`;
       if (this.headers && this.headers.childElementCount !== cols) {

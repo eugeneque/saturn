@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { chromium, webkit, expect } from '@playwright/test';
+
+const engine = process.env.TEST_BROWSER === 'webkit' ? webkit : chromium;
+const table = (rows: number, cols: number, stretched = false) => ({ blocks: [{ id: 'table', type: 'table', data: {
+    withHeadings: true, stretched,
+    content: Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => `${r}:${c}`)),
+} }] });
+
+for (const platform of ['saturnweb/editor', 'saturnmacos/Resources/editor']) {
+    test(`table layout survives reload and adapts to viewport: ${platform}`, async () => {
+        const browser = await engine.launch();
+        try {
+            const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+            const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
+            await page.goto('file://' + resolve('..', platform, 'index.html'));
+            await page.evaluate(() => {
+                (window as any).webkit = { messageHandlers: { saturn: { postMessage: (msg: any) => {
+                    if (msg.editSeq) (window as any).saturn.ackLocal(msg.editSeq);
+                } } } };
+            });
+            const load = (data: object, readOnly = false) => page.evaluate(async ({ data, readOnly }) => {
+                await (window as any).saturn.load({ title: 'Таблица', data: JSON.stringify(data), readOnly });
+            }, { data, readOnly });
+            await load(table(3, 3));
+            assert.equal((await page.locator('.page').boundingBox())!.width, 760);
+            await expect(page.locator('#importXlsx')).toHaveCount(0);
+            await page.getByRole('button', { name: 'Редактировать таблицу' }).click();
+            await page.getByText('Расширенный', { exact: true }).click();
+            const saved = await page.evaluate(async () => (window as any).SaturnUI.Editors.owner(document.querySelector('.tc-cell')).editor.save());
+            assert.equal(saved.blocks[0].data.stretched, true);
+            await load(saved, true);
+            await expect(page.locator('.sat-table-expanded')).toHaveCount(1);
+            assert.equal((await page.locator('.page').boundingBox())!.width, 1440);
+            await page.evaluate(() => (window as any).saturn.importXlsx());
+            await expect(page.locator('.sat-xlsx')).toHaveCount(0);
+            // Без явно выбранного режима большая таблица тоже получает место.
+            await load(table(60, 12), true);
+            await expect(page.locator('.sat-table-wide.sat-table-tall')).toHaveCount(1);
+            assert.equal((await page.locator('.page').boundingBox())!.width, 1440);
+            for (const width of [1440, 390]) {
+                await page.setViewportSize({ width, height: 900 });
+                const geometry = await page.locator('.sat-table-viewport').evaluate(el => {
+                    const cell = el.querySelector('.tc-cell')!;
+                    return { width: cell.getBoundingClientRect().width, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth,
+                        scrollHeight: el.scrollHeight, clientHeight: el.clientHeight,
+                        pageWidth: document.documentElement.scrollWidth, viewport: innerWidth };
+                });
+                assert.ok(geometry.width >= 139, JSON.stringify(geometry));
+                assert.ok(geometry.scrollWidth > geometry.clientWidth);
+                assert.ok(geometry.scrollHeight > geometry.clientHeight);
+                assert.ok(geometry.pageWidth <= geometry.viewport, JSON.stringify(geometry));
+                await page.locator('.sat-table-viewport').evaluate(el => { el.scrollTop = 350; el.scrollLeft = el.scrollWidth; });
+                await expect.poll(async () => {
+                    const header = await page.locator('.tc-row').first().locator('.tc-cell').last().boundingBox();
+                    const viewport = await page.locator('.sat-table-viewport').boundingBox();
+                    return Math.abs(header!.y - viewport!.y);
+                }).toBeLessThan(2);
+                await page.locator('.sat-table-viewport').evaluate(el => { el.scrollTop = el.scrollHeight; });
+                const last = await page.locator('.tc-cell').last().boundingBox();
+                const bounds = await page.locator('.sat-table-viewport').boundingBox();
+                assert.ok(last!.x >= bounds!.x && last!.x + last!.width <= bounds!.x + bounds!.width + 1);
+                assert.ok(last!.y + last!.height <= bounds!.y + bounds!.height + 1);
+            }
+            await page.screenshot({ animations: 'disabled', path: `/tmp/saturn-table-layout-${platform.split('/')[0]}.png` });
+            await page.setViewportSize({ width: 1440, height: 900 });
+            await load(table(3, 3), true);
+            assert.equal((await page.locator('.page').boundingBox())!.width, 760);
+            assert.deepEqual(errors, []);
+        } finally { await browser.close(); }
+    });
+}
+
+process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'saturn-table-layout-'));
+process.env.WEB_DIR = resolve('../saturnweb');
+delete process.env.SMTP_URL;
+const { createApp } = await import('../src/app.ts');
+const { run } = await import('../src/db.ts');
+const { createSession } = await import('../src/auth.ts');
+
+test('anonymous public page preserves author layout and adapts large tables', async () => {
+    const server = createApp();
+    await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+    const origin = `http://127.0.0.1:${(server.address() as any).port}`;
+    const browser = await engine.launch();
+    try {
+        run('INSERT INTO users(id, email, created_at, onboarded_at) VALUES(?, ?, ?, ?)', 'layout', 'layout@test.local', Date.now(), Date.now());
+        run("INSERT INTO beta_requests(user_id, status, created_at) VALUES(?, 'approved', ?)", 'layout', Date.now());
+        const token = createSession('app', 'layout', '', 'web');
+        const api = async (path: string, body: object) => {
+            const response = await fetch(origin + path, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+            const result = await response.json(); assert.ok(response.ok, JSON.stringify(result)); return result;
+        };
+        await api('/v1/w/records', { kind: 'space', id: 'personal', data: { name: 'Личное' } });
+        await api('/v1/w/pages/note', { spaceId: 'personal', title: 'Публичная таблица', content: JSON.stringify(table(3, 3, true)) });
+        const { token: link } = await api('/v1/w/pages/note/public', {});
+        const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+        const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
+        await page.goto(origin + '/app/public.html#' + link);
+        const frame = page.frameLocator('#page');
+        await expect(frame.locator('.sat-table-expanded')).toHaveCount(1);
+        await expect(frame.locator('body')).toHaveClass(/read-only/);
+        assert.equal((await frame.locator('.page').boundingBox())!.width, 1440);
+        // Настройки страницы и блока работают независимо.
+        await api('/v1/w/records', { kind: 'setting', id: 'page.note.wide', data: { value: '1' } });
+        await api('/v1/w/records', { kind: 'setting', id: 'page.note.smallText', data: { value: '1' } });
+        await api('/v1/w/pages/note', { content: JSON.stringify(table(3, 3)) });
+        await page.reload();
+        await expect(frame.locator('body')).toHaveClass(/page-wide/);
+        await expect(frame.locator('body')).toHaveClass(/page-small-text/);
+        assert.equal((await frame.locator('.page').boundingBox())!.width, 1440);
+        await api('/v1/w/records', { kind: 'setting', id: 'page.note.wide', data: { value: '0' } });
+        await api('/v1/w/pages/note', { content: JSON.stringify(table(60, 12)) });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.reload();
+        await expect(frame.locator('.sat-table-wide.sat-table-tall')).toHaveCount(1);
+        assert.ok(await frame.locator('.sat-table-viewport').evaluate(el => el.scrollWidth > el.clientWidth && el.scrollHeight > el.clientHeight));
+        assert.ok(await frame.locator('body').evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        assert.deepEqual(errors, []);
+    } finally { await browser.close(); await new Promise<void>(r => server.close(() => r())); }
+});

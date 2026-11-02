@@ -259,6 +259,7 @@ export function PageView({ id }) {
       await navigator.clipboard.writeText(`# ${S.title(p)}\n\n${markdown(doc.content)}`);
       toast('Скопировано');
     } },
+    { label: 'Импорт XLSX', icon: 'file-plus', disabled: locked, action: () => call('importXlsx') },
     { label: 'Скачать .md', icon: 'download', action: async () => {
       await call('flushLocal'); await S.flushPages();
       const doc = await S.loadPage(id);
