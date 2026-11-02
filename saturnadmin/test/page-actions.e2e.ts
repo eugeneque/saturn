@@ -54,7 +54,13 @@ test('page actions preserve edits, preferences, and lock state', { timeout: 90_0
         await page.keyboard.press('Escape');
         const menu = async () => { await page.getByRole('button', { name: 'Действия с записью', exact: true }).click(); };
         await page.getByRole('button', { name: 'Скопировать ссылку', exact: true }).click();
-        assert.equal(await page.evaluate(() => navigator.clipboard.readText()), origin + '/app/#/page/note');
+        // Кнопка открывает управление публичной ссылкой; копирование выполняется в диалоге.
+        await page.getByRole('button', { name: 'Создать ссылку', exact: true }).click();
+        const publicLink = page.getByRole('textbox', { name: 'Публичная ссылка', exact: true });
+        await expect(publicLink).toHaveValue(new RegExp('/app/public\\.html#.+'));
+        await page.getByRole('button', { name: 'Копировать', exact: true }).click();
+        await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(await publicLink.inputValue());
+        await page.locator('.public-share').getByRole('button', { name: 'Закрыть', exact: true }).click();
         await page.getByRole('button', { name: 'Избранное', exact: true }).click();
         await expect(page.getByRole('button', { name: 'Избранное', exact: true })).toHaveAttribute('aria-pressed', 'true');
         await menu();

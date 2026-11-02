@@ -359,13 +359,14 @@
 
     /** Ссылка уходит из строки в отдельную закладку под ней (или вместо строки, если та опустела). */
     toBookmark(a, url) {
-      const api = this.getEditor();
+      const api = window.SaturnUI.Editors.owner(a)?.editor || this.getEditor();
       const holder = a.closest('.ce-block');
       if (!api || !holder) return;
       const index = [...holder.parentElement.children].indexOf(holder);
       const editable = a.closest('[contenteditable="true"]');
       a.remove();
-      const empty = !editable.textContent.replace(/ /g, ' ').trim();
+      const block = api.blocks.getBlockByIndex(index);
+      const empty = block?.name === 'paragraph' && !editable.textContent.replace(/ /g, ' ').trim();
       if (!empty) editable.dispatchEvent(new Event('input', { bubbles: true }));
       api.blocks.insert('bookmark', { url }, {}, empty ? index : index + 1, false, empty);
     }

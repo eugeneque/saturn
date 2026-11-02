@@ -59,7 +59,7 @@
   class Toggle {
     static get toolbox() { return { title: 'Раскрывающийся список', icon: sized(ICON.toggle) }; }
     static get isReadOnlySupported() { return true; }
-    static get sanitize() { return { text: {}, level: false, open: false, blocks: false }; }
+    static get sanitize() { return { text: {}, level: false, open: false, blocks: true }; }
     static get conversionConfig() { return { export: 'text', import: (text) => ({ text, level: 0 }) }; }
 
     constructor({ data, config, api, block, readOnly }) {

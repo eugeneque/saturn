@@ -51,6 +51,7 @@
     { key: 'quote', title: 'Цитата', hint: '"', icon: old.quote?.icon, kw: 'quote blockquote цитата', block: ['quote', {}], desc: 'Выделить чужие слова', preview: pv('quote') },
     { key: 'table', title: 'Таблица', icon: ICON.table, kw: 'table simple таблица простая', block: ['table', {}], desc: 'Простая таблица из строк и колонок',
       preview: '<table class="pv-table"><tr><th>Имя</th><th>Роль</th></tr><tr><td>Аня</td><td>Дизайн</td></tr><tr><td>Олег</td><td>Код</td></tr></table>' },
+    { key: 'xlsx', title: 'Импорт XLSX', icon: ICON.table, kw: 'excel xlsx импорт таблица', run: ctx => window.SaturnXlsx.open(ctx.editor, caretAnchor(ctx), ctx.block?.id), desc: 'Лист Excel в формате таблицы Saturn', preview: '<p>Текст, объединения и оформление ячеек</p>' },
     { key: 'divider', title: 'Разделитель', hint: '---', icon: ICON.divider, kw: 'divider delimiter hr line разделитель линия', block: ['delimiter', {}], desc: 'Делит страницу на части',
       preview: '<p>Первая часть</p><hr class="pv-hr"><p class="pv-mute">Вторая часть</p>' },
     { key: 'pageLink', title: 'Ссылка на страницу', icon: ICON.link, kw: 'link to page ссылка на страницу', block: ['pageLink', {}], desc: 'Ссылка на другую страницу Saturn',

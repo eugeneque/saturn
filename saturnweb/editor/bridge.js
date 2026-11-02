@@ -11,7 +11,7 @@
   document.addEventListener('input', e => { if (e.target.closest('#editor')) scheduleSave(); }, true);
   let selectionBookmark = null, saving = false, remoteLocked = false;
   function prepareRemote() {
-    if (remoteLocked || dirty || saving || composing || loading || unacked.size || formatBar.visible) return false;
+    if (remoteLocked || dirty || saving || composing || loading || unacked.size || formatBar.visible || UI.Bridge.history?.restoring) return false;
     const sel = document.getSelection(), node = sel?.anchorNode;
     const el = node?.nodeType === 1 ? node : node?.parentElement;
     const block = el?.closest('.ce-block');
@@ -135,6 +135,7 @@
 
   function scheduleSave() {
     if (loading) return;
+    UI.Bridge.history?.schedule();
     dirty = true;
     post({ type: 'dirty' });
     clearTimeout(saveTimer);
@@ -144,7 +145,7 @@
 
   async function saveNow() {
     clearTimeout(saveTimer);
-    if (!editor || loading || composing || saving || document.body.classList.contains('read-only')) return;
+    if (!editor || loading || composing || saving || UI.Bridge.history?.restoring || document.body.classList.contains('read-only')) return;
     const current = editor, epoch = generation;
     dirty = false;
     saving = true;
@@ -159,6 +160,9 @@
 
   async function load(doc) {
     loading = true; generation++; clearTimeout(saveTimer);
+    formatBar.hide(); UI.Pop.closeAll();
+    const history = UI.Bridge.history;
+    history?.destroy(); await history?.queue; UI.Bridge.history = null;
     try {
     $('crumbs').textContent = doc.crumbs || '';
     $('meta').textContent = doc.meta || '';
@@ -190,10 +194,18 @@
     await editor.isReady;
     releaseEditor?.();
     releaseEditor = UI.Editors.add(editor, $('editor'));
+    if (!doc.readOnly) {
+      UI.Bridge.history = new window.SaturnHistory(editor, scheduleSave);
+      await UI.Bridge.history.capture();
+    }
     window.SaturnDates.configure(doc.dates);
     if (!doc.title) $('title').focus();
     } finally { loading = false; }
   }
+
+  $('importXlsx').addEventListener('click', () => {
+    if (editor && !document.body.classList.contains('read-only')) window.SaturnXlsx.open(editor, $('importXlsx'));
+  });
 
   // Заголовок: Enter переводит в первый блок, без переносов строк.
   $('title').addEventListener('keydown', (e) => {

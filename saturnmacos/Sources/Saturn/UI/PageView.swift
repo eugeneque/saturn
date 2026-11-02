@@ -245,6 +245,31 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
         }
     }
 
+    /// XLSX читается локально; исходный файл не загружается на сервер.
+    private func pickXlsx(id: String) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "xlsx") ?? .data]
+        panel.allowsMultipleSelection = false
+        panel.message = "Выберите таблицу Excel (.xlsx), до 10 МБ"
+        panel.begin { [weak self] response in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                guard response == .OK, let url = panel.url else { return self.reply(id, NSNull()) }
+                guard url.pathExtension.lowercased() == "xlsx",
+                      let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                      size <= 10 * 1024 * 1024 else {
+                    return self.reply(id, ["error": "Выберите XLSX размером до 10 МБ."])
+                }
+                do {
+                    let data = try Data(contentsOf: url)
+                    self.reply(id, ["name": url.lastPathComponent, "base64": data.base64EncodedString()])
+                } catch {
+                    self.reply(id, ["error": "Не удалось прочитать файл."])
+                }
+            }
+        }
+    }
+
     /// Ответ на запрос редактора (Bridge.request в ui.js).
     private func reply(_ id: String, _ value: Any) {
         call("window.saturn.reply", [id, value])
@@ -304,6 +329,7 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
             case "renamePage": if let id = body["id"] as? String { library?.setTitle(id, body["title"] as? String ?? "") }
             case "cover": library?.setCover(pageID, data)
             case "pickCover": pickCover(id: body["requestId"] as? String ?? "")
+            case "pickXlsx": pickXlsx(id: body["requestId"] as? String ?? "")
             case "pickFile": pickFile(kind: body["kind"] as? String ?? "file", id: body["requestId"] as? String ?? "")
             case "openFile":
                 if let library, let file = body["file"] as? String, !file.contains("/") {

@@ -310,7 +310,20 @@
       if (!sel || sel.rangeCount === 0 || sel.isCollapsed || !sel.toString().trim()) return null;
       const node = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement);
       if (!node || !node.closest('#editor [contenteditable="true"]') || node.closest('.sc-code')) return null;
+      if (!this.safeRange(sel.getRangeAt(0))) return null;
       return sel;
+    }
+
+    // Форматирование не должно извлекать DOM нескольких ячеек или блоков.
+    safeRange(range = this.range) {
+      if (!range?.startContainer.isConnected || !range.endContainer.isConnected) return false;
+      const editable = n => (n.nodeType === 1 ? n : n.parentElement)?.closest('[contenteditable="true"]');
+      const start = editable(range.startContainer), end = editable(range.endContainer);
+      return !!start && start === end && !!start.closest('#editor');
+    }
+
+    canConvert() {
+      return this.safeRange() && ['paragraph', 'header', 'list', 'quote', 'warning', 'code'].includes(this.currentBlock()?.name);
     }
 
     onSelection() {
@@ -357,12 +370,16 @@
       const block = this.currentBlock();
       this.blockKey = block ? blockKey(block) : 'text';
       const type = BLOCK_TYPES.find((t) => t.key === this.blockKey);
+      const convert = this.el.querySelector('[data-pop="block"]');
+      convert.hidden = !this.canConvert();
+      convert.nextElementSibling.hidden = convert.hidden;
+      if (convert.hidden && this.pop.dataset.kind === 'block') this.closePop();
       this.el.querySelector('.fbar-block-name').textContent = type.title;
       this.el.querySelector('.fbar-select').firstElementChild.outerHTML = type.icon;
 
       const lang = looksLikeCode(this.range ? this.range.toString() : '');
       const hint = this.el.querySelector('.fbar-codehint');
-      hint.hidden = !lang;
+      hint.hidden = !lang || !this.canConvert();
       this.codeLang = lang;
       if (lang) this.el.querySelector('.fbar-lang').textContent = lang === 'plaintext' ? 'Похоже на код' : `Похоже на ${LANG_NAME[lang] || lang}`;
     }
@@ -408,7 +425,7 @@
 
     onClick(e) {
       const btn = e.target.closest('button, [data-pop], [data-color], [data-type], [data-ai], [data-lang]');
-      if (!btn) return;
+      if (!btn || !this.safeRange()) return;
       if (btn.dataset.cmd) {
         this.restore();
         document.execCommand(btn.dataset.cmd);
@@ -430,6 +447,7 @@
     }
 
     openPop(kind, anchor) {
+      if (!this.safeRange() || (kind === 'block' && !this.canConvert())) return;
       if (!this.pop.hidden && this.pop.dataset.kind === kind) { this.closePop(); return; }
       this.showTip(null);
       this.pop.dataset.kind = kind;
@@ -497,6 +515,7 @@
 
     /** Оборачивает выделение в тег с классом; без класса — снимает такую разметку. Повторный цвет меняет класс, а не вкладывает. */
     wrap(tag, cls) {
+      if (!this.safeRange()) return;
       this.restore();
       const sel = document.getSelection();
       if (!sel.rangeCount) return;
@@ -536,6 +555,7 @@
     }
 
     async convert(key) {
+      if (!this.canConvert()) return;
       const t = BLOCK_TYPES.find((x) => x.key === key);
       const block = this.currentBlock();
       const editor = this.currentEditor();
@@ -543,7 +563,9 @@
       this.hide();
       if (!t || !block || !editor || from === key) return;
       try {
+        await window.SaturnUI.Bridge.history?.capture();
         const index = editor.blocks.getBlockIndex(block.id);
+        if (index < 0 || !block.holder.isConnected) return;
         const saved = await block.save();
         if (t.type === 'columns') {
           // Блок переезжает в первую колонку как есть.
@@ -567,7 +589,8 @@
 
     /** Выделенный фрагмент уходит в новый блок кода сразу после текущего. */
     toCodeBlock(lang) {
-      const editor = this.getEditor();
+      if (!this.canConvert()) return;
+      const editor = this.currentEditor();
       const block = this.currentBlock();
       if (!editor || !block || !this.range) return;
       const text = this.range.toString();
@@ -581,7 +604,7 @@
 
     askAI(action) {
       const text = this.range ? this.range.toString() : '';
-      if (!text.trim()) return;
+      if (!text.trim() || !this.safeRange()) return;
       const id = String(Date.now());
       this.pending.ai = { id, range: this.range.cloneRange() };
       this.closePop();
@@ -596,6 +619,7 @@
       if (!p || p.id !== id) return;
       if (error) { this.flash(error); return; }
       this.range = p.range;
+      if (!this.safeRange()) return;
       this.restore();
       document.execCommand('insertText', false, text);
       this.hide();

@@ -28,7 +28,7 @@
         }
       };
       const setHeadings = table.setHeadingsSetting.bind(table);
-      table.setHeadingsSetting = value => { setHeadings(value); this.paint(); };
+      table.setHeadingsSetting = value => { this.data.withHeadings = !!value; setHeadings(value); this.paint(); this.changed(); };
       // Сохраняем геометрию при вставке и удалении строк и столбцов.
       for (const [method, axis, adding] of [['addRow', 'row', true], ['deleteRow', 'row', false], ['addColumn', 'col', true], ['deleteColumn', 'col', false]]) {
         const original = table[method].bind(table);
@@ -71,6 +71,17 @@
         bar.appendChild(button); container.prepend(bar);
         button.addEventListener('mousedown', e => e.preventDefault());
         button.addEventListener('click', () => this.openMenu(button));
+
+        this.headingButton = document.createElement('button');
+        this.headingButton.type = 'button'; this.headingButton.className = 'sat-table-menu';
+        this.headingButton.textContent = 'Шапка';
+        this.headingButton.title = 'Первая строка — шапка таблицы';
+        this.headingButton.addEventListener('mousedown', e => e.preventDefault());
+        this.headingButton.addEventListener('click', async () => {
+          await window.SaturnUI.Bridge.history?.capture();
+          if (container.isConnected) table.setHeadingsSetting(!this.data.withHeadings);
+        });
+        bar.prepend(this.headingButton);
 
         const headers = document.createElement('div');
         headers.className = 'sat-table-columns';
@@ -136,6 +147,8 @@
       const numbered = s && s.cols === 1 && this.numberedColumns.includes(s.col);
       const row = (s?.row ?? 0) + 1, col = (s?.col ?? 0) + 1;
       menu(anchor, [
+        { label: 'Шапка таблицы', checked: this.data.withHeadings, icon: icons.database, onClick: () => this.table.setHeadingsSetting(!this.data.withHeadings) },
+        { sep: true },
         { header: 'Ячейки' },
         { label: merged ? 'Разделить ячейки' : 'Объединить ячейки', icon: icons.columns, hint: !merged && (!s || s.rows * s.cols < 2) ? 'Выделите ячейки' : '', onClick: () => merged ? this.split() : this.merge() },
         { label: numbered ? 'Убрать нумерацию' : 'Нумерованный столбец', icon: icons.database, onClick: () => {
@@ -156,6 +169,7 @@
     paint() {
       const t = this.table, grid = t.table, rows = t.numberOfRows, cols = t.numberOfColumns;
       this.merges = this.merges.filter(m => Number.isInteger(m.row) && Number.isInteger(m.col) && Number.isInteger(m.rows) && Number.isInteger(m.cols) && m.row >= 0 && m.col >= 0 && m.rows > 0 && m.cols > 0 && m.row + m.rows <= rows && m.col + m.cols <= cols);
+      this.headingButton?.setAttribute('aria-pressed', String(this.data.withHeadings));
       grid.classList.add('sat-merged-table');
       grid.style.gridTemplateColumns = `repeat(${cols}, minmax(10px, 1fr))`;
       if (this.headers && this.headers.childElementCount !== cols) {

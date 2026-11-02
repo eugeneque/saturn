@@ -15,7 +15,9 @@
       ];
     }
     static get isReadOnlySupported() { return true; }
-    static get sanitize() { return { columns: false, count: false }; }
+    // Вложенные редакторы уже очищают данные по правилам своих инструментов.
+    // Повторная очистка с false удаляла всю inline-разметку таблиц и текста.
+    static get sanitize() { return { columns: true, count: false }; }
 
     constructor({ data, config, api, block, readOnly }) {
       this.api = api;
