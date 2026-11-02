@@ -323,6 +323,7 @@ kbd { font:9px var(--mono); padding:4px 5px; border:1px solid #e7e7e7; border-ra
 .error { font-size:10px; line-height:1.5; color:#535353; }
 .apply .done { text-align:center; padding:12px 0; }
 .apply .done svg { width:44px; height:44px; color:#676767; margin-bottom:15px; }
+.apply .done .btn { margin-top:20px; }
 .apply .done h3 { font:400 30px var(--serif); color:#454545; }
 .apply .done p { color:#737373; font-size:12px; margin-top:15px; overflow-wrap:anywhere; }
 /* Прозрачное небо луга соединяет гравюру с подвалом. */

@@ -39,7 +39,7 @@ export async function api(path, body, opts = {}) {
   }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) {
-    if (r.status === 401 && t) listeners.forEach((fn) => fn());
+    if (r.status === 401 && t && t === token.get()) listeners.forEach((fn) => fn());
     throw new ApiError(data.error || `Ошибка ${r.status}`, r.status, data.code);
   }
   return data;

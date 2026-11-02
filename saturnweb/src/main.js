@@ -23,6 +23,13 @@ function applyTheme() {
 
 function App() {
   const a = useAccount();
+  const [loginPage, setLoginPage] = useState(location.hash === '#/login');
+  const continueToApp = () => { location.hash = '/'; setLoginPage(false); };
+  useEffect(() => {
+    const update = () => setLoginPage(location.hash === '#/login');
+    window.addEventListener('hashchange', update);
+    return () => window.removeEventListener('hashchange', update);
+  }, []);
   const state = access();
   const [phase, setPhase] = useState('loading'); // loading | onboarding | ready | error
   const [error, setError] = useState('');
@@ -30,7 +37,7 @@ function App() {
   useEffect(() => { if (token.get()) refresh(); }, []);
 
   useEffect(() => {
-    if (state !== 'granted') { setPhase('loading'); return; }
+    if (state !== 'granted' || loginPage) { setPhase('loading'); return; }
     let alive = true;
     (async () => {
       try {
@@ -46,7 +53,7 @@ function App() {
       }
     })();
     return () => { alive = false; };
-  }, [state, a.me?.user?.id]);
+  }, [state, a.me?.user?.id, loginPage]);
 
   // Раз в день — свежий статус беты и подписки, как в macOS.
   useEffect(() => { const t = setInterval(refresh, 6 * 3600_000); return () => clearInterval(t); }, []);
@@ -62,7 +69,7 @@ function App() {
     return () => clearInterval(t);
   }, [phase]);
 
-  if (state !== 'granted') return html`<${Gate} />`;
+  if (state !== 'granted' || loginPage) return html`<${Gate} onContinue=${continueToApp} />`;
   if (phase === 'onboarding') return html`<${Onboarding} onDone=${() => { applyTheme(); setPhase('ready'); }} />`;
   if (phase === 'error') return html`<${Moment} style="height:100%"><div style="height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center">
     <${SaturnMascot} size=${64} /><div class="serif" style="font-size:30px">Нет связи с <em>Saturn</em></div>

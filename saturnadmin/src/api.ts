@@ -31,7 +31,7 @@ const betaStatus = (user: User) => (isAdminEmail(user.email) ? 'approved' : beta
 
 /**
  * Saturn в закрытой бете: войти в приложение можно, только если заявку одобрили в админке.
- * Код на почту остальным не уходит; по `code` приложение решает, что предложить (подождать или оставить заявку).
+ * Нативные приложения требуют допуска уже при входе; веб может создать сеанс ожидания через requireLogin.
  */
 function requireAccess(user: User | undefined) {
     if (user?.blocked) throw new HttpError(403, 'Аккаунт заблокирован', 'blocked');
@@ -40,6 +40,13 @@ function requireAccess(user: User | undefined) {
     if (status === 'waiting') throw new HttpError(403, 'Заявка ещё на проверке — напишем на почту, как только откроем доступ', 'beta_waiting');
     if (status === 'rejected') throw new HttpError(403, 'Пока не можем открыть доступ: мест в бете мало. Напишем, когда они появятся', 'beta_rejected');
     throw new HttpError(403, 'Для этой почты доступа пока нет. Оставьте заявку на сайте Saturn — мы её рассмотрим', 'beta_none');
+}
+
+/** Веб-сеанс позволяет ждать решения после подтверждения почты, но не читать данные. */
+function requireLogin(user: User | undefined, clientPlatform: unknown) {
+    if (platform(clientPlatform) === 'web' && user && !user.blocked &&
+        ['waiting', 'rejected'].includes(betaStatus(user))) return user;
+    return requireAccess(user);
 }
 
 /** Пользователь с открытым доступом — для данных рабочего пространства (веб-версия). */
@@ -63,14 +70,14 @@ function me(user: User) {
 api.on('GET', '/v1/license/public-key', (c) => json(c.res, 200, { alg: 'Ed25519', key: publicKeyRaw }));
 
 /**
- * Шаг 1 входа — только тем, кого пустили в бету. В письме кнопка «Войти» и код на случай, если удобнее ввести его.
+ * Шаг 1 входа — участникам беты и заявителям, ожидающим доступа в вебе. В письме кнопка «Войти» и код на случай, если удобнее ввести его.
  * `poll` — секрет, с которым приложение ждёт нажатия кнопки (шаг 2а).
  */
 api.on('POST', '/v1/auth/request', async (c) => {
     const e = email(c.body.email);
     limit(`code:ip:${c.ip}`, 10, 10 * 60_000);
     // У админа аккаунта может ещё не быть: заявку он не оставлял.
-    requireAccess(isAdminEmail(e) ? ensureUser(e) : userByEmail(e));
+    requireLogin(isAdminEmail(e) ? ensureUser(e) : userByEmail(e), c.body.platform);
     const code = issueCode(e, 'app');
     const device = str(c.body.device, 100);
     const { link, poll } = createLoginLink(e, device, platform(c.body.platform));
@@ -81,7 +88,7 @@ api.on('POST', '/v1/auth/request', async (c) => {
 /** Вход состоялся: сеанс на устройство. Аккаунт к этому моменту уже есть — его создала заявка. */
 function signIn(c: Ctx, e: string) {
     // Доступ могли закрыть, пока человек ждал письмо.
-    const user = requireAccess(userByEmail(e));
+    const user = requireLogin(userByEmail(e), c.body.platform);
     const p = platform(c.body.platform);
     touchUser(user.id, { platform: p, appVersion: str(c.body.appVersion, 40), osVersion: str(c.body.osVersion, 60) }, true);
     const token = createSession('app', user.id, str(c.body.device, 100), p);

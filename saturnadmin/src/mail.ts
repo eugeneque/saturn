@@ -52,7 +52,7 @@ export const approvedMail = (to: string, until: number | null | undefined): Mail
     text:
         'Здравствуйте!\n\nМы открыли вам доступ к тестированию Saturn.' +
         (until === undefined ? '' : until === null ? ' Saturn Pro подключён бессрочно.' : ` Saturn Pro подключён до ${new Date(until).toLocaleDateString('ru-RU', { timeZone: config.timeZone })}.`) +
-        `\n\nСкачайте Saturn для macOS: ${downloadUrl}\n` +
+        `\n\nВойти в веб-версию Saturn: ${config.publicUrl}/app/\nЕсли экран ожидания уже открыт, доступ появится автоматически.\n\nСкачайте Saturn для macOS: ${downloadUrl}\n` +
         'Откройте приложение и войдите по этой почте — придёт письмо с кнопкой «Войти». При первом входе Saturn предложит настроить профиль и пространства.\n\n' +
         // Сборки не нотаризованы (нет Developer ID): macOS дважды спрашивает разрешение — при запуске и при первом обновлении.
         'Saturn пока в бете, и macOS попросит два разрешения — один раз каждое:\n' +

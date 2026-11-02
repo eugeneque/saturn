@@ -28,10 +28,10 @@
       <a href="#meetings">Встречи</a>
       <a href="#privacy">Ваши данные</a>
     </nav>
-    <div class="nav-actions"><a class="nav-about" href="#roadmap">Платформы</a><a class="btn btn-small btn-outline" href="#apply">Войти в бету</a></div>
+    <div class="nav-actions"><a class="nav-about" href="#roadmap">Платформы</a><a class="btn btn-small btn-outline" href="/app/#/login" data-saturn-login>Войти в бету</a></div>
     <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Открыть меню"><span></span><span></span></button>
   </div>
-  <nav class="mobile-menu" id="mobile-menu" aria-label="Мобильное меню" hidden><a href="#features">Возможности</a><a href="#meetings">Встречи</a><a href="#privacy">Ваши данные</a><a href="#integrations">Интеграции</a><a href="#roadmap">Платформы</a><a href="#beta">Приглашения</a></nav>
+  <nav class="mobile-menu" id="mobile-menu" aria-label="Мобильное меню" hidden><a href="#features">Возможности</a><a href="#meetings">Встречи</a><a href="#privacy">Ваши данные</a><a href="#integrations">Интеграции</a><a href="#roadmap">Платформы</a><a href="#beta">Приглашения</a><a href="/app/#/login" data-saturn-login>Войти в бету</a></nav>
 </header>
 <main>
   <section class="hero" aria-labelledby="hero-title">
@@ -40,7 +40,7 @@
 
       <h1 id="hero-title">Ваши мысли.<br><em>Новые возможности.</em></h1>
       <p class="hero-description">Заметки, почта и встречи в одной базе.</p>
-      <div class="cta"><a class="btn hero-cta" href="#apply">Войти в бету <span class="cta-orbit"><svg class="arr" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12 12 4M4 4h8v8"/></svg></span></a></div>
+      <div class="cta"><a class="btn hero-cta" href="#apply">Оставить заявку <span class="cta-orbit"><svg class="arr" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12 12 4M4 4h8v8"/></svg></span></a></div>
 
     </div>
     <a class="hero-scroll" href="#features" aria-label="Перейти к возможностям"><span class="scroll-stem" aria-hidden="true">↓</span></a>
@@ -250,11 +250,11 @@
 
   </div></section>
 
-  <section id="beta" class="beta-section section"><div class="wrap beta-layout"><div><h2>Будьте среди первых.<br><em>Задайте направление.</em></h2><p class="beta-intro">Закрытая бета. Вход по приглашениям.</p></div><ol class="steps"><li><div><h3>Представьтесь</h3><p>Имя и почта.</p></div></li><li><div><h3>Получите приглашение</h3><p>Напишем на вашу почту.</p></div></li><li><div><h3>Начните с главного</h3><p>Войдите и создайте своё пространство.</p></div></li></ol></div></section>
+  <section id="beta" class="beta-section section"><div class="wrap beta-layout"><div><h2>Будьте среди первых.<br><em>Задайте направление.</em></h2><p class="beta-intro">Закрытая бета. Вход по приглашениям.</p></div><ol class="steps"><li><div><h3>Представьтесь</h3><p>Имя и почта.</p></div></li><li><div><h3>Войдите в Saturn</h3><p>Подтвердите почту и дождитесь одобрения заявки.</p></div></li><li><div><h3>Начните с главного</h3><p>После одобрения веб-версия откроется автоматически.</p></div></li></ol></div></section>
 
   <section id="apply" class="apply" aria-labelledby="apply-title"><div class="arch-stage"><img class="arch-img" src="assets/arch.webp" alt="" aria-hidden="true" loading="lazy" width="1684" height="934"><div class="arch-in"><div class="apply-copy"><h2 id="apply-title">Ваша следующая<br><em>большая идея.</em></h2></div>
     <form class="form" novalidate><label>Имя<input name="name" required maxlength="100" autocomplete="name" placeholder="Ваше имя"></label><label>Почта<input name="email" type="email" required maxlength="254" autocomplete="email" placeholder="you@example.com"></label><label class="trap" aria-hidden="true">Сайт<input name="website" tabindex="-1" autocomplete="off"></label><label class="consent"><input type="checkbox" name="consent" required><span>Согласен(на) на обработку данных по <a href="privacy.html" target="_blank" rel="noopener">политике конфиденциальности</a></span></label><p class="error" role="alert" hidden></p><button class="btn btn-dark" type="submit"><span>Запросить приглашение</span><svg class="arr" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button></form>
-    <div class="done" role="status" tabindex="-1" hidden><svg viewBox="0 0 40 40" aria-hidden="true"><use href="#saturn-mark"/></svg><h3>Заявка принята.</h3><p>Приглашение придёт на <b class="done-email"></b>. Следите за почтой.</p></div>
+    <div class="done" role="status" tabindex="-1" hidden><svg viewBox="0 0 40 40" aria-hidden="true"><use href="#saturn-mark"/></svg><h3>Заявка принята.</h3><p>Войдите с почтой <b class="done-email"></b> и подтвердите её кодом или ссылкой из письма. Пока администрация рассматривает заявку, вы увидите экран ожидания. После одобрения Saturn откроется автоматически.</p><a class="btn btn-dark" href="/app/#/login" data-saturn-login>Войти в бету</a></div>
   </div></div></section>
 </main>
 <footer class="footer"><img class="footer-art" src="assets/footer-meadow.png" alt="" aria-hidden="true" loading="lazy" width="2172" height="724"><div class="wrap"><div class="footer-top"><div><a class="brand" href="#top"><svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true"><use href="#saturn-mark"/></svg><span>saturn</span></a></div><nav aria-label="Подвал"><a href="#features">Возможности</a><a href="#integrations">Интеграции</a><a href="#roadmap">Платформы</a><a href="#beta">Приглашения</a><a href="privacy.html">Конфиденциальность</a></nav></div><div class="footer-bottom"><span>© 2026 Saturn</span><a href="#top">Наверх ↑</a></div></div></footer>

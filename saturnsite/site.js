@@ -3,6 +3,8 @@ const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) ||
 const API = local && location.port !== '8787'
     ? new URLSearchParams(location.search).get('api') ?? 'http://localhost:8787'
     : '';
+// В разработке лендинг и сервер могут работать на разных портах.
+document.querySelectorAll('[data-saturn-login]').forEach((link) => { link.href = API + '/app/#/login'; });
 const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
 let still = motionPreference.matches;
 
@@ -206,7 +208,7 @@ documentDemo.classList.add('demo-enhanced');
 syncDocumentDemo();
 
 const form = document.querySelector('.form');
-const done = document.querySelector('.done');
+const done = document.querySelector('.apply .done');
 const error = form.querySelector('.error');
 const button = form.querySelector('button[type="submit"]');
 const buttonLabel = button.querySelector('span');
@@ -243,6 +245,9 @@ form.addEventListener('submit', async (event) => {
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || `Сервер ответил ${response.status}`);
         done.querySelector('.done-email').textContent = body.email;
+        // Только подсказка для поля входа: доступ даёт подтверждение почты.
+        try { localStorage.setItem('saturn.email', JSON.stringify(body.email.toLowerCase())); } catch {}
+        document.cookie = `saturn.beta-email=${encodeURIComponent(body.email.toLowerCase())}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`;
         form.hidden = true;
         done.hidden = false;
         done.focus({ preventScroll: true });
