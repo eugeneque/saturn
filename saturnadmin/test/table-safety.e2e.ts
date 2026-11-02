@@ -22,6 +22,10 @@ for (const platform of ['saturnweb/editor', 'saturnmacos/Resources/editor']) {
         await (window as any).saturn.load({ id: 'test', title: 'Тест', data: JSON.stringify(data) });
       }, initial);
       const save = () => page.evaluate(async () => (await SaturnUI.Editors.owner(document.querySelector('#editor .tc-cell') || document.querySelector('#editor .ce-block')).editor.save()).blocks);
+      const toggleHeaders = async () => {
+        await page.getByRole('button', { name: 'Параметры таблицы' }).click();
+        await page.getByRole('menuitemcheckbox', { name: 'Строка заголовков', exact: true }).click();
+      };
       const key = async (keys: string) => { await page.keyboard.press(keys); await page.evaluate(() => SaturnUI.Bridge.history.queue); };
       const select = async (selector: string) => page.locator(selector).first().evaluate(el => {
         (el as HTMLElement).focus(); const range = document.createRange(); range.selectNodeContents(el);
@@ -41,16 +45,16 @@ for (const platform of ['saturnweb/editor', 'saturnmacos/Resources/editor']) {
       });
       assert.equal((await save())[1].type, 'table');
       await page.keyboard.press('Escape');
-      await page.getByRole('button', { name: 'Шапка', exact: true }).click();
+      await toggleHeaders();
       assert.equal((await save())[1].data.withHeadings, false);
       await key('Control+z');
-      await expect(page.getByRole('button', { name: 'Шапка', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('.tc-table')).toHaveClass(/tc-table--heading/);
       await key('Control+Shift+z');
-      await expect(page.getByRole('button', { name: 'Шапка', exact: true })).toHaveAttribute('aria-pressed', 'false');
+      await expect(page.locator('.tc-table')).not.toHaveClass(/tc-table--heading/);
       // Быстрая отмена и повтор ставятся в очередь даже во время перерисовки.
       await page.keyboard.press('Control+z'); await page.keyboard.press('Control+Shift+z');
       await page.evaluate(() => SaturnUI.Bridge.history.queue);
-      await expect(page.getByRole('button', { name: 'Шапка', exact: true })).toHaveAttribute('aria-pressed', 'false');
+      await expect(page.locator('.tc-table')).not.toHaveClass(/tc-table--heading/);
       await page.evaluate(async () => {
         await SaturnUI.Bridge.history.capture();
         SaturnUI.Editors.owner(document.querySelector('.tc-cell')).editor.blocks.delete(1);
@@ -138,10 +142,10 @@ for (const platform of ['saturnweb/editor', 'saturnmacos/Resources/editor']) {
       await expect(page.locator('.tc-cell')).toHaveCount(9);
       await select('.tc-row:nth-child(2) .tc-cell:nth-child(2)');
       await expect(page.locator('.fbar.visible [data-pop=block]')).toBeHidden();
-      await page.getByRole('button', { name: 'Шапка', exact: true }).click();
-      await expect(page.getByRole('button', { name: 'Шапка', exact: true })).toHaveAttribute('aria-pressed', 'false');
+      await toggleHeaders();
+      await expect(page.locator('.tc-table')).not.toHaveClass(/tc-table--heading/);
       await key('Control+z');
-      await expect(page.getByRole('button', { name: 'Шапка', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('.tc-table')).toHaveClass(/tc-table--heading/);
       const restored = (await save())[0].data;
       assert.deepEqual(restored.merges, nestedData.merges); assert.deepEqual(restored.numberedColumns, [0]);
       assert.equal(restored.content[2][0], '2'); assert.equal(restored.content[1][1], '<b>Текст</b>');

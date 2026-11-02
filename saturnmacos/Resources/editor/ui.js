@@ -180,12 +180,14 @@
   }
 
   /**
-   * Меню: items — [{ label, icon, hint, danger, checked, onClick, keep, sep, header }].
+   * Меню: items — [{ label, icon, hint, danger, checked, checkbox, onClick, keep, sep, header }].
    * Стрелки и Enter работают как в системном меню.
    */
   function menu(anchor, items, opts = {}) {
     const root = document.createElement('div');
     root.className = 'sp-menu';
+    const checkboxMenu = items.some(it => it?.checkbox);
+    if (checkboxMenu) root.setAttribute('role', 'menu');
     const buttons = [];
     for (const it of items) {
       if (!it) continue;
@@ -194,10 +196,15 @@
       if (it.node) { root.appendChild(it.node); continue; }
       const b = document.createElement('button');
       b.type = 'button';
+      if (checkboxMenu) b.setAttribute('role', 'menuitem');
+      if (it.checkbox) {
+        b.setAttribute('role', 'menuitemcheckbox');
+        b.setAttribute('aria-checked', String(!!it.checked));
+      }
       b.className = 'sp-item' + (it.danger ? ' danger' : '') + (it.checked ? ' checked' : '');
       b.innerHTML = `${it.icon ? `<span class="sp-ic">${it.icon}</span>` : ''}<span class="sp-label">${esc(it.label)}</span>` +
         (it.hint ? `<span class="sp-hint">${esc(it.hint)}</span>` : '') +
-        (it.checked ? `<span class="sp-check">${icons.check}</span>` : '') +
+        (it.checkbox ? `<span class="sp-checkbox" aria-hidden="true">${it.checked ? icons.check : ''}</span>` : it.checked ? `<span class="sp-check">${icons.check}</span>` : '') +
         (it.submenu ? `<span class="sp-sub">${icons.chevron}</span>` : '');
       b.addEventListener('mousedown', (e) => e.preventDefault());
       b.addEventListener('click', () => {
@@ -220,7 +227,7 @@
       if (!buttons.length) return;
       if (e.key === 'ArrowDown') { e.preventDefault(); focus((cursor + 1) % buttons.length); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); focus((cursor - 1 + buttons.length) % buttons.length); }
-      else if (e.key === 'Enter' && cursor >= 0) { e.preventDefault(); buttons[cursor].click(); }
+      else if ((e.key === 'Enter' || e.key === ' ') && cursor >= 0) { e.preventDefault(); buttons[cursor].click(); }
     };
     return pop;
   }

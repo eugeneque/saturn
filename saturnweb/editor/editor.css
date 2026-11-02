@@ -1084,10 +1084,11 @@ body.page-small-text #editor { font-size: 14px; }
 /* Объединённые ячейки занимают общую сетку всех строк. */
 #editor .sat-merged-table { grid-auto-rows: minmax(34px, auto); }
 #editor .sat-merged-table .tc-row { display: contents; position: static; }
-#editor .sat-merged-table .tc-cell { border-bottom: 1px solid var(--line); background: var(--paper); }
+#editor .sat-merged-table .tc-cell { border-bottom: 1px solid var(--line); background: var(--bg); padding: 10px 12px; line-height: 1.5; }
+#editor .sat-merged-table .tc-row:nth-child(odd):not(:first-child) .tc-cell { background: color-mix(in srgb, var(--bg) 65%, var(--btn-on)); }
 #editor .sat-merged-table .tc-cell.sat-cell-selected { box-shadow: inset 0 0 0 2px #7298e8; }
 .sat-table-actions { display: flex; justify-content: flex-end; margin: 4px 34px 0 0; }
-.sat-table-menu { display: flex; align-items: center; gap: 5px; padding: 4px 7px; color: var(--muted); background: transparent; border: 0; border-radius: 5px; cursor: pointer; font: inherit; font-size: 12px; }
+.sat-table-menu { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 5px; color: var(--muted); background: transparent; border: 0; border-radius: 5px; cursor: pointer; font: inherit; font-size: 12px; }
 .sat-table-menu:hover { color: var(--ink); background: var(--paper); }
 .sat-table-menu svg { width: 16px; height: 16px; }
 #editor .tc-wrap .tc-toolbox { display: none; }
@@ -1095,9 +1096,15 @@ body.page-small-text #editor { font-size: 14px; }
 .sat-table-columns button { border: 0; border-radius: 3px 3px 0 0; background: var(--line); opacity: .55; cursor: pointer; }
 .sat-table-columns button:hover { background: #7298e8; opacity: .8; }
 
-/* Шапка таблицы и локальный импорт Excel. */
-.sat-table-menu[aria-pressed="true"] { color: var(--ink); background: var(--btn-on); }
-#editor .tc-table--heading .tc-row:first-child .tc-cell { font-weight: 600; background: var(--btn-on); }
+/* Заголовки остаются редактируемыми и перемещаются вместе с горизонтальной прокруткой. */
+#editor .tc-table--heading .tc-row:first-child .tc-cell { position: relative; z-index: 3; transform: translateY(var(--sat-heading-offset, 0px)); font-weight: 600; background: var(--btn-on); color: var(--ink); border-bottom-color: color-mix(in srgb, var(--line) 70%, var(--muted)); }
+#editor .sat-headings-pinned .tc-row:first-child .tc-cell { box-shadow: 0 3px 3px -3px rgba(0,0,0,.3); }
+#editor .sat-headings-pinned .tc-row:first-child .tc-cell.sat-cell-selected { box-shadow: inset 0 0 0 2px #7298e8, 0 3px 3px -3px rgba(0,0,0,.3); }
+.sp-checkbox { display: inline-grid; place-items: center; flex-shrink: 0; width: 16px; height: 16px; border: 1px solid var(--faint); border-radius: 4px; }
+.sp-checkbox svg { width: 13px; height: 13px; }
+.sp-item[aria-checked="true"] .sp-checkbox { background: var(--accent); border-color: var(--accent); color: white; }
+
+/* Локальный импорт Excel. */
 .sat-xlsx { padding: 14px; display: flex; flex-direction: column; gap: 12px; font-size: 13px; }
 .sat-xlsx [hidden] { display: none !important; }
 .sat-xlsx p { margin: 0; color: var(--muted); line-height: 1.5; }
@@ -1120,4 +1127,6 @@ body.page-small-text #editor { font-size: 14px; }
 }
 @media print {
   .sat-table-viewport { overflow: visible; }
+  #editor .tc-table--heading .tc-row:first-child .tc-cell { transform: none; box-shadow: none; }
+  .sat-table-actions, .sat-table-columns { display: none; }
 }

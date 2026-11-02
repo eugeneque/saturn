@@ -15,7 +15,7 @@ for (const editor of ['../saturnweb/editor/index.html', '../saturnmacos/Resource
    await window.testEditor.isReady;
  });
  const cell=(r: number,c: number)=>page.locator('.tc-row').nth(r).locator('.tc-cell').nth(c);
- const openMenu = async () => { await page.getByRole('button', { name: 'Редактировать таблицу' }).click(); };
+ const openMenu = async () => { await page.getByRole('button', { name: 'Параметры таблицы' }).click(); };
  const a = await cell(1,0).boundingBox(), b = await cell(2,1).boundingBox();
  if (!a || !b) throw Error('cells have no bounds');
  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2); await page.mouse.down();

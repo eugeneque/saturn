@@ -6,8 +6,10 @@
       const data = options.data || {};
       this.merges = Array.isArray(data.merges) ? data.merges.map(m => ({ ...m })) : [];
       this.numberedColumns = Array.isArray(data.numberedColumns) ? [...data.numberedColumns] : [];
+      this.stickyHeadings = data.stickyHeadings !== false;
     }
     render() {
+      this.stopStickyHeadings?.();
       const container = super.render();
       const table = this.table;
       const grid = table.table;
@@ -66,22 +68,13 @@
         bar.className = 'sat-table-actions';
         const button = document.createElement('button');
         button.type = 'button'; button.className = 'sat-table-menu';
-        button.setAttribute('aria-label', 'Редактировать таблицу');
-        button.innerHTML = window.SaturnUI.icons.dots + '<span>Таблица</span>';
+        button.setAttribute('aria-label', 'Параметры таблицы');
+        button.title = 'Параметры таблицы';
+        button.setAttribute('aria-haspopup', 'menu');
+        button.innerHTML = window.SaturnUI.icons.dots;
         bar.appendChild(button); container.prepend(bar);
         button.addEventListener('mousedown', e => e.preventDefault());
         button.addEventListener('click', () => this.openMenu(button));
-
-        this.headingButton = document.createElement('button');
-        this.headingButton.type = 'button'; this.headingButton.className = 'sat-table-menu';
-        this.headingButton.textContent = 'Шапка';
-        this.headingButton.title = 'Первая строка — шапка таблицы';
-        this.headingButton.addEventListener('mousedown', e => e.preventDefault());
-        this.headingButton.addEventListener('click', async () => {
-          await window.SaturnUI.Bridge.history?.capture();
-          if (container.isConnected) table.setHeadingsSetting(!this.data.withHeadings);
-        });
-        bar.prepend(this.headingButton);
 
         const headers = document.createElement('div');
         headers.className = 'sat-table-columns';
@@ -146,14 +139,47 @@
       table.wrapper.before(viewport);
       viewport.appendChild(table.wrapper);
       this.paint();
+      this.watchStickyHeadings();
       return container;
     }
-    renderSettings() {
-      return super.renderSettings().map(setting => ({ ...setting, onActivate: () => {
-        setting.onActivate();
-        this.paint();
-        this.changed();
-      } }));
+    // Настройки таблицы доступны в одном месте — через меню «⋯».
+    renderSettings() { return []; }
+    watchStickyHeadings() {
+      const update = () => {
+        this.stickyFrame = null;
+        const grid = this.table.table;
+        if (!grid.isConnected) return;
+        const cells = [...(grid.firstElementChild?.children || [])].filter(cell => cell.style.display !== 'none');
+        const bounds = grid.getBoundingClientRect();
+        const height = Math.max(0, ...cells.map(cell => cell.getBoundingClientRect().height));
+        // overflow-x создаёт собственный scroll-контейнер и мешает position: sticky.
+        // Перемещаем исходные ячейки внутри сетки: ширина, объединения и редактирование сохраняются.
+        const offset = this.data.withHeadings && this.stickyHeadings
+          ? Math.max(0, Math.min(-bounds.top - grid.clientTop, bounds.height - grid.clientTop - height)) : 0;
+        grid.style.setProperty('--sat-heading-offset', `${offset}px`);
+        grid.classList.toggle('sat-headings-pinned', offset > 0);
+      };
+      this.scheduleStickyHeadings = () => {
+        if (this.stickyFrame == null) this.stickyFrame = requestAnimationFrame(update);
+      };
+      const schedule = this.scheduleStickyHeadings;
+      window.addEventListener('scroll', schedule, true);
+      window.addEventListener('resize', schedule);
+      const resize = new ResizeObserver(schedule);
+      resize.observe(this.table.table);
+      resize.observe(document.querySelector('.page') || this.container);
+      this.stopStickyHeadings = () => {
+        window.removeEventListener('scroll', schedule, true);
+        window.removeEventListener('resize', schedule);
+        resize.disconnect();
+        cancelAnimationFrame(this.stickyFrame);
+        this.stickyFrame = null;
+      };
+      schedule();
+    }
+    destroy() {
+      this.stopStickyHeadings?.();
+      super.destroy();
     }
     openMenu(anchor) {
       const { menu, icons } = window.SaturnUI;
@@ -161,8 +187,16 @@
       const merged = s && this.merges.some(m => m.row < s.row + s.rows && m.row + m.rows > s.row && m.col < s.col + s.cols && m.col + m.cols > s.col);
       const numbered = s && s.cols === 1 && this.numberedColumns.includes(s.col);
       const row = (s?.row ?? 0) + 1, col = (s?.col ?? 0) + 1;
+      const change = action => async () => {
+        await window.SaturnUI.Bridge.history?.capture();
+        if (this.container.isConnected) action();
+      };
       menu(anchor, [
-        { label: 'Шапка таблицы', checked: this.data.withHeadings, icon: icons.database, onClick: () => this.table.setHeadingsSetting(!this.data.withHeadings) },
+        { header: 'Параметры таблицы' },
+        { label: 'Строка заголовков', checkbox: true, checked: this.data.withHeadings, onClick: change(() => this.table.setHeadingsSetting(!this.data.withHeadings)) },
+        { label: 'Закреплять заголовки', checkbox: true, checked: this.stickyHeadings, onClick: change(() => {
+          this.stickyHeadings = !this.stickyHeadings; this.paint(); this.changed();
+        }) },
         { label: this.data.stretched ? 'Стандартный' : 'Расширенный', icon: icons.columns, onClick: () => {
           this.data.stretched = !this.data.stretched; this.block.stretched = this.data.stretched;
           this.paint(); this.changed();
@@ -188,7 +222,6 @@
     paint() {
       const t = this.table, grid = t.table, rows = t.numberOfRows, cols = t.numberOfColumns;
       this.merges = this.merges.filter(m => Number.isInteger(m.row) && Number.isInteger(m.col) && Number.isInteger(m.rows) && Number.isInteger(m.cols) && m.row >= 0 && m.col >= 0 && m.rows > 0 && m.cols > 0 && m.row + m.rows <= rows && m.col + m.cols <= cols);
-      this.headingButton?.setAttribute('aria-pressed', String(this.data.withHeadings));
       this.container.classList.toggle('sat-table-expanded', !!this.data.stretched);
       this.container.classList.toggle('sat-table-wide', cols >= 6);
       t.wrapper.style.minWidth = `${cols * 140 + (this.readOnly ? 0 : 34)}px`;
@@ -214,6 +247,7 @@
         if (r === m.row && c === m.col) { cell.style.gridRow = `${r + 1} / span ${m.rows}`; cell.style.gridColumn = `${c + 1} / span ${m.cols}`; }
         else cell.style.display = 'none';
       }
+      this.scheduleStickyHeadings?.();
     }
     merge() {
       const s = this.selection; if (!s || s.rows * s.cols < 2) return;
@@ -234,7 +268,7 @@
     save() {
       // Пустые строки тоже значимы для координат объединений и нумерации.
       const content = Array.from({ length: this.table.numberOfRows }, (_, r) => Array.from({ length: this.table.numberOfColumns }, (_, c) => this.table.getCell(r + 1, c + 1).innerHTML));
-      return { withHeadings: this.data.withHeadings, stretched: this.data.stretched, content, merges: this.merges, numberedColumns: this.numberedColumns };
+      return { withHeadings: this.data.withHeadings, stickyHeadings: this.stickyHeadings, stretched: this.data.stretched, content, merges: this.merges, numberedColumns: this.numberedColumns };
     }
   }
   window.SaturnTable = SaturnTable;
