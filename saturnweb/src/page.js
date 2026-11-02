@@ -201,10 +201,11 @@ export function PageView({ id }) {
       const [busy, setBusy] = useState(false);
       const [error, setError] = useState('');
       const endpoint = `/v1/w/pages/${encodeURIComponent(id)}/public`;
-      useEffect(() => { api(endpoint).then(r => setLink(r.token)).catch(e => setError(e.message)).finally(() => setLoading(false)); }, []);
+      useEffect(() => { S.created(id).then(() => api(endpoint)).then(r => setLink(r.token)).catch(e => setError(e.message)).finally(() => setLoading(false)); }, []);
       const change = async revoke => {
         setBusy(true); setError('');
         try {
+          await S.created(id);
           if (!revoke) {
             await call('flushLocal'); await S.flushPages();
             if (S.hasLocalPageChanges(id)) throw new Error('Не удалось сохранить изменения страницы. Повторите попытку.');

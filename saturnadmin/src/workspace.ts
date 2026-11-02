@@ -441,22 +441,20 @@ ws.on('POST', '/v1/w/batch', (c) => {
     json(c.res, 200, { ok: true });
 });
 
-// Публиковать можно только собственные страницы; токен не раскрывает идентификатор владельца.
+// Публиковать можно собственные страницы и страницы общих пространств, где пользователь участник; токен не раскрывает владельца.
 ws.on('GET', '/v1/w/pages/:id/public', c => {
-    const user = member(c), id = idOf(c.params.id);
-    if (!pageRow(user.id, id)) throw new HttpError(404, 'Страница не найдена');
-    const link = one<{token: string}>('SELECT token FROM w_public_pages WHERE user_id=? AND page_id=?', user.id, id);
+    const user = member(c), id = idOf(c.params.id), owner = itemOwner(user.id, 'page', id);
+    const link = one<{token: string}>('SELECT token FROM w_public_pages WHERE user_id=? AND page_id=?', owner, id);
     json(c.res, 200, { token: link?.token ?? null });
 });
 ws.on('POST', '/v1/w/pages/:id/public', c => {
-    const user = member(c), id = idOf(c.params.id);
-    if (!pageRow(user.id, id)) throw new HttpError(404, 'Страница не найдена');
+    const user = member(c), id = idOf(c.params.id), owner = itemOwner(user.id, 'page', id);
     if (c.body.revoke === true) {
-        run('DELETE FROM w_public_pages WHERE user_id=? AND page_id=?', user.id, id);
+        run('DELETE FROM w_public_pages WHERE user_id=? AND page_id=?', owner, id);
         return json(c.res, 200, { token: null });
     }
-    run('INSERT OR IGNORE INTO w_public_pages(user_id, page_id, token) VALUES (?, ?, ?)', user.id, id, randomBytes(32).toString('base64url'));
-    const link = one<{token: string}>('SELECT token FROM w_public_pages WHERE user_id=? AND page_id=?', user.id, id)!;
+    run('INSERT OR IGNORE INTO w_public_pages(user_id, page_id, token) VALUES (?, ?, ?)', owner, id, randomBytes(32).toString('base64url'));
+    const link = one<{token: string}>('SELECT token FROM w_public_pages WHERE user_id=? AND page_id=?', owner, id)!;
     json(c.res, 200, { token: link.token });
 });
 ws.on('GET', '/v1/w/public/:token', c => {
