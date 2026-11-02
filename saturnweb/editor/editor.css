@@ -1080,3 +1080,12 @@ body.read-only .md-fig figcaption.empty { display: none; }
 /* Per-page reading preferences. */
 body.page-wide .page { max-width: none; }
 body.page-small-text #editor { font-size: 14px; }
+
+/* Объединённые ячейки занимают общую сетку всех строк. */
+#editor .sat-merged-table { grid-auto-rows: minmax(34px, auto); }
+#editor .sat-merged-table .tc-row { display: contents; }
+#editor .sat-merged-table .tc-cell { border-bottom: 1px solid var(--line); background: var(--paper); }
+#editor .sat-merged-table .tc-cell.sat-cell-selected { box-shadow: inset 0 0 0 2px #7298e8; }
+.sat-table-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; color: var(--muted); font-size: 12px; }
+.sat-table-actions button { font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--line); border-radius: 5px; padding: 4px 8px; cursor: pointer; }
+.sat-table-actions button:hover { color: var(--ink); }

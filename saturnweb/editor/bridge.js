@@ -93,7 +93,7 @@
   const tools = {
     header: { class: Header, inlineToolbar: inlineTools, config: { levels: [1, 2, 3, 4], defaultLevel: 2, placeholder: 'Заголовок' } },
     list: { class: EditorjsList, inlineToolbar: inlineTools, config: { defaultStyle: 'unordered' } },
-    table: { class: Table, inlineToolbar: inlineTools, config: { rows: 2, cols: 3, withHeadings: true } },
+    table: { class: window.SaturnTable, inlineToolbar: inlineTools, config: { rows: 2, cols: 3, withHeadings: true } },
     quote: { class: Quote, inlineToolbar: inlineTools, config: { quotePlaceholder: 'Цитата', captionPlaceholder: 'Автор' } },
     warning: { class: Warning, inlineToolbar: inlineTools, config: { titlePlaceholder: 'Заголовок', messagePlaceholder: 'Текст выноски' } },
     code: { class: T.SaturnCode },
