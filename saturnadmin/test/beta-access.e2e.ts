@@ -101,7 +101,7 @@ test('лендинг → подтверждение почты → ожидан�
         await page.getByRole('button', { name: 'Войти', exact: true }).click();
         await sent;
         const response = page.waitForResponse(origin + '/v1/auth/request');
-        await page.evaluate(async () => { await (await import('/app/src/account.js')).signOut(); });
+        await page.evaluate(async (modulePath) => { await (await import(modulePath)).signOut(); }, '/app/src/account.js');
         release();
         await response;
         await expect(page.getByRole('button', { name: 'Войти', exact: true })).toBeVisible();

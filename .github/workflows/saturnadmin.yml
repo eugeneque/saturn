@@ -30,6 +30,7 @@ jobs:
       - run: npm test
       - run: npx playwright install --with-deps chromium
       - run: npm run test:collaboration
+      - run: node --test test/beta-access.e2e.ts
 
   deploy:
     needs: test
