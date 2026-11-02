@@ -296,7 +296,10 @@ enum MascotArt {
         let c = m.colors
         let body = outline(m.shape, pose: p)
         let sleep = p.mood == .sleeping
-        let luma = c.reduce(0) { $0 + 0.3 * $1.r + 0.59 * $1.g + 0.11 * $1.b } / 3
+        let luma: Double = c.reduce(0.0) { (acc: Double, col) -> Double in
+            let r: Double = 0.3 * Double(col.r), g: Double = 0.59 * Double(col.g), b: Double = 0.11 * Double(col.b)
+            return acc + r + g + b
+        } / 3.0
         let ink = luma < 0.38 ? Color(red: 1, green: 0.97, blue: 0.92) : Color(red: 0.07, green: 0.07, blue: 0.1)
         let lw = compact ? 0.085 : 0.05
 

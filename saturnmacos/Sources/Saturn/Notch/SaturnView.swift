@@ -444,12 +444,16 @@ enum Saturn {
         var pts: [CGPoint] = []
         pts.reserveCapacity(n)
         for i in 0..<n {
-            let th = Double(i) / Double(n) * 2 * .pi
-            var k = squircle ? pow(pow(abs(cos(th)), 4) + pow(abs(sin(th)), 4), -0.25) : 1
+            let th: Double = Double(i) / Double(n) * 2.0 * Double.pi
+            let c: Double = cos(th), sn: Double = sin(th)
+            var k: Double = squircle ? pow(pow(abs(c), 4.0) + pow(abs(sn), 4.0), -0.25) : 1.0
             k += (heartRadius(th) - k) * heart
-            k *= 1 + wobble * (0.55 * sin(2 * th + phase * 1.3 + 0.4) + 0.35 * sin(3 * th - phase * 1.7 + 1.9)
-                               + 0.2 * sin(5 * th + phase * 2.3 + 3.1))
-            pts.append(CGPoint(x: cos(th) * r * k, y: sin(th) * r * k))
+            let w1: Double = 0.55 * sin(2 * th + phase * 1.3 + 0.4)
+            let w2: Double = 0.35 * sin(3 * th - phase * 1.7 + 1.9)
+            let w3: Double = 0.2 * sin(5 * th + phase * 2.3 + 3.1)
+            k *= 1 + wobble * (w1 + w2 + w3)
+            let rr = Double(r)
+            pts.append(CGPoint(x: c * rr * k, y: sn * rr * k))
         }
         // Гладко: квадратичные кривые через середины соседних точек.
         func mid(_ a: CGPoint, _ b: CGPoint) -> CGPoint { CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2) }
@@ -474,7 +478,7 @@ enum Saturn {
         let cy = (pts.map(\.y).min()! + pts.map(\.y).max()!) / 2
         var table = [Double](repeating: 0, count: bins)
         for p in pts {
-            let a = fract(atan2(p.y - cy, p.x) / (2 * .pi))
+            let a = fract(atan2(p.y - cy, p.x) / (2.0 * Double.pi))
             let b = min(Int(a * Double(bins)), bins - 1)
             table[b] = max(table[b], hypot(p.x, p.y - cy))
         }
@@ -511,9 +515,11 @@ enum Saturn {
         let nor = tan.x > 0 ? CGPoint(x: tan.y, y: -tan.x) : CGPoint(x: -tan.y, y: tan.x)
         let rho = R * 0.075
         for i in 1...28 {
-            let f = Double(i) / 28 * 2 * .pi
-            pts.append(CGPoint(x: e.x + tan.x * rho * sin(f) + nor.x * rho * (1 - cos(f)),
-                               y: e.y + tan.y * rho * sin(f) + nor.y * rho * (1 - cos(f))))
+            let f: Double = Double(i) / 28.0 * 2.0 * Double.pi
+            let sf = CGFloat(sin(f)), cf = CGFloat(1 - cos(f))
+            let px: CGFloat = e.x + tan.x * rho * sf + nor.x * rho * cf
+            let py: CGFloat = e.y + tan.y * rho * sf + nor.y * rho * cf
+            pts.append(CGPoint(x: px, y: py))
         }
         pts.append(CGPoint(x: e.x + tan.x * rho * 0.9, y: e.y + tan.y * rho * 0.9))
         var path = Path()
@@ -1259,7 +1265,9 @@ struct SaturnView: View {
             brain.face.x += brain.faceV.x * h
             brain.face.y += brain.faceV.y * h
         }
-        let lag = CGPoint(x: (brain.face.x - tilt) * 0.5, y: (Double(lift) - brain.face.y) * 3)
+        let lagX: Double = (brain.face.x - tilt) * 0.5
+        let lagY: Double = (Double(lift) - brain.face.y) * 3
+        let lag = CGPoint(x: lagX, y: lagY)
 
         var change: Double?
         if let m0 = brain.moodAt {
