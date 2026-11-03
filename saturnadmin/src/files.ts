@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { createReadStream, mkdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createReadStream, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { member } from './api.ts';
 import { config } from './config.ts';
@@ -33,22 +33,30 @@ const QUOTA = 2 * 1024 * 1024 * 1024;
 /** Картинки, видео и звук показываются на странице, остальное только скачивается. */
 const INLINE = /^(image\/(png|jpe?g|gif|webp|avif)|video\/(mp4|webm|quicktime)|audio\/[\w.+-]+|application\/pdf)$/;
 
-export function storeFile(userId: string, name: string, mime: string, body: Buffer) {
+export function storeFile(userId: string, name: string, mime: string, body: Buffer, requestedId?: string) {
+    const id = requestedId || randomBytes(18).toString('base64url');
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,199}(?:\.[A-Za-z0-9]{1,12})?$/.test(id)) throw new HttpError(400, 'Неверный идентификатор файла');
+    const existing = one<{ user_id: string; name: string; mime: string; size: number }>('SELECT user_id, name, mime, size FROM w_files WHERE id=?', id);
+    if (existing) {
+        // Повтор после потерянного ответа безопасен только для тех же байтов того же пользователя.
+        if (existing.user_id !== userId || existing.size !== body.length || !readFileSync(join(dir, id)).equals(body)) throw new HttpError(409, 'Идентификатор файла уже занят');
+        return { id, url: `/v1/f/${id}`, name: existing.name, size: existing.size, mime: existing.mime };
+    }
     const used = one<{ n: number }>('SELECT COALESCE(SUM(size), 0) AS n FROM w_files WHERE user_id = ?', userId)!.n;
     if (used + body.length > QUOTA) throw new HttpError(413, 'Место для файлов закончилось (2 ГБ)');
-    const id = randomBytes(18).toString('base64url');
     writeFileSync(join(dir, id), body);
     run('INSERT INTO w_files (id, user_id, name, mime, size, created_at) VALUES (?, ?, ?, ?, ?, ?)',
         id, userId, name.slice(0, 300), mime.slice(0, 120) || 'application/octet-stream', body.length, Date.now());
-    return { id, url: `/v1/f/${id}`, name, size: body.length, mime };
+    return { id, url: `/v1/f/${id}`, name, size: body.length, mime: mime || 'application/octet-stream' };
 }
 
 export async function upload(c: Ctx) {
     const user = member(c);
     const body = await readRaw(c.req, MAX_FILE);
     if (!body.length) throw new HttpError(400, 'Пустой файл');
-    const name = (c.url.searchParams.get('name') ?? 'file').replace(/[\/\\]/g, '_');
-    json(c.res, 200, storeFile(user.id, name, c.req.headers['content-type'] ?? '', body));
+    const requested = c.url.searchParams.get('id') || undefined;
+    const name = (c.url.searchParams.get('name') ?? requested ?? 'file').replace(/[\/\\]/g, '_');
+    json(c.res, 200, storeFile(user.id, name, c.req.headers['content-type'] ?? '', body, requested));
 }
 
 export function removeFiles(userId: string, ids: string[]) {

@@ -123,6 +123,8 @@ enum Schema {
         CREATE TABLE IF NOT EXISTS sync_outbox(kind TEXT NOT NULL, id TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY(kind, id));
         CREATE TABLE IF NOT EXISTS sync_page_remote(id TEXT PRIMARY KEY, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS sync_page_base(id TEXT PRIMARY KEY, data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS sync_deleted(kind TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY(kind, id));
+        CREATE TABLE IF NOT EXISTS sync_files(id TEXT PRIMARY KEY, size INTEGER NOT NULL DEFAULT 0, modified REAL NOT NULL DEFAULT 0, mime TEXT NOT NULL DEFAULT '', uploaded INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS sync_editor_pending(id TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS sync_mute(x INTEGER);
         """)

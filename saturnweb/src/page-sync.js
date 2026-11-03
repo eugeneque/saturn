@@ -110,7 +110,7 @@ export class PageSync {
     s.recoveryId ||= recoveryId; this.persist(id);
     const result = await this.request(`/v1/w/pages/${encodeURIComponent(id)}/recover`, { recoveryId: s.recoveryId, local: this.visible(id) });
     if (!this.active) return null;
-    if (s.version === version) { s.base = this.visible(id); s.patch = {}; s.remote = result.page; s.status = 'saved'; this.persist(id); this.remote(id); }
+    if (s.version === version) { s.base = result.page; s.patch = {}; s.remote = result.page; s.status = 'saved'; this.persist(id); this.remote(id); }
     else { s.recoveryId = null; this.persist(id); }
     return result;
   }

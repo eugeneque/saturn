@@ -65,12 +65,17 @@ test('пространства, папки, страницы, поиск и ка
 
     const { tasks } = await call('/v1/w/tasks');
     assert.equal(tasks[0].title, 'Купить книгу');
-    await call('/v1/w/tasks', { pageId: 'p1', block: tasks[0].block, path: tasks[0].path, done: true });
+    await call('/v1/w/tasks', { pageId: 'p1', block: tasks[0].block, path: tasks[0].path, title: tasks[0].title, done: true });
     const page = await call('/v1/w/pages/p1');
     assert.equal(JSON.parse(page.content).blocks[1].data.items[0].meta.checked, true);
+    const inserted = JSON.parse(page.content);
+    inserted.blocks[1].data.items.unshift({ content: 'Новый первый пункт', meta: { checked: false }, items: [] });
+    await call('/v1/w/pages/p1', { content: JSON.stringify(inserted) });
+    await assert.rejects(call('/v1/w/tasks', { pageId: 'p1', block: tasks[0].block, path: tasks[0].path, title: tasks[0].title, done: false }), { status: 409 });
+    assert.equal(JSON.parse((await call('/v1/w/pages/p1')).content).blocks[1].data.items[0].meta.checked, false);
 
     await call('/v1/w/pages/p1/append', { markdown: '- [ ] Новая задача', heading: 'Задачи · Claude' });
-    assert.equal((await call('/v1/w/tasks')).tasks.length, 2);
+    assert.equal((await call('/v1/w/tasks')).tasks.length, 3);
 
     // Папка уносит вложенную папку и её страницы; страница вне папки остаётся.
     await call('/v1/w/records/delete', { kind: 'folder', id: 'f1' });
@@ -97,6 +102,21 @@ test('файлы: загрузка и выдача по ссылке с Range', 
     assert.equal(part.status, 206);
     assert.deepEqual([...new Uint8Array(await part.arrayBuffer())], [2, 3]);
     assert.equal((await fetch(base + '/v1/f/nope')).status, 404);
+
+    const nativeId = '0B6C0A49-36D5-4C46-9153-E2A0B3DD97E0.png';
+    const uploadNative = (bytes: number[]) => fetch(base + '/v1/w/files?id=' + encodeURIComponent(nativeId) + '&name=' + encodeURIComponent(nativeId), {
+        method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'image/png' }, body: new Uint8Array(bytes),
+    });
+    const first = await uploadNative([6, 7, 8]);
+    assert.equal(first.status, 200);
+    assert.equal((await first.json()).id, nativeId);
+    const repeated = await uploadNative([6, 7, 8]);
+    assert.equal(repeated.status, 200);
+    const changed = await uploadNative([6, 7, 9]);
+    assert.equal(changed.status, 409);
+    const downloaded = await fetch(base + '/v1/f/' + encodeURIComponent(nativeId));
+    assert.equal(downloaded.headers.get('content-type'), 'image/png');
+    assert.deepEqual([...new Uint8Array(await downloaded.arrayBuffer())], [6, 7, 8]);
 });
 
 test('MCP: токен, инструменты, запрет записи по умолчанию', async () => {
@@ -243,6 +263,10 @@ test('приглашение открывает только выбранное 
     await assert.rejects(call('/v1/w/pages/shared-page', {title: 'Старый клиент'}, guest), {status:409});
     await assert.rejects(call('/v1/w/sync', {ops:[{kind:'page',id:'shared-page',data:{spaceId:'shared-test',title:'Старый клиент',updated:Date.now()+10000}}]}, guest), {status:409});
     await assert.rejects(call('/v1/w/batch', {ops:[{id:'shared-page',page:{title:'Старый клиент'}}]}), {status:409});
+    await assert.rejects(call('/v1/w/batch', {ops:[{id:'shared-page',page:{title:'Не должно стать копией'}}]}, guest), {status:409});
+    assert.equal((await call('/v1/w/bootstrap', undefined, guest)).pages.filter((p: any) => p.id === 'shared-page').length, 1);
+    await call('/v1/w/batch', {ops:[{id:'batch-shared-page',page:{spaceId:'shared-test',title:'Новая общая'}}]}, guest);
+    assert.equal((await call('/v1/w/pages/batch-shared-page')).title, 'Новая общая');
     await call('/v1/w/pages/shared-page/merge', {base: await call('/v1/w/pages/shared-page', undefined, guest), patch:{title: 'Изменено'}}, guest);
     assert.equal((await call('/v1/w/pages/shared-page')).title, 'Изменено');
     await assert.rejects(call('/v1/w/pages/private-page', undefined, guest), {status: 404});
@@ -254,6 +278,19 @@ test('приглашение открывает только выбранное 
     assert.equal((await call('/v1/w/invites', undefined, guest)).invitations.length, 0);
     const removed = await call('/v1/w/changes?since=0', undefined, guest);
     assert.ok(removed.deleted.some((d: any) => d.kind === 'space' && d.id === 'shared-test'));
+});
+
+test('локальную правку удалённой на сервере страницы можно восстановить', async () => {
+    const initial = { spaceId: 's1', title: 'Удалят во время ввода', content: doc([]) };
+    await call('/v1/w/pages/deleted-source', initial);
+    await call('/v1/w/pages/deleted-source/delete', {});
+    const local = { ...initial, title: 'Офлайн-правка' };
+    const recovered = await call('/v1/w/pages/deleted-source/recover', { recoveryId: 'deleted-recovery', local });
+    assert.equal(recovered.page.title, local.title);
+    assert.equal(recovered.copy.title, local.title + ' — восстановленная копия');
+    assert.equal((await call('/v1/w/pages/deleted-source')).title, local.title);
+    const repeated = await call('/v1/w/pages/deleted-source/recover', { recoveryId: 'deleted-recovery', local });
+    assert.equal(repeated.copy.id, recovered.copy.id);
 });
 
 test('трёхстороннее объединение сохраняет независимые правки и отклоняет конфликт', async () => {
@@ -336,6 +373,9 @@ test('конфликт восстанавливается идемпотентн
     assert.equal(b.state('recovery-source').status, 'conflict');
     const recovered = await b.recover('recovery-source', 'recovery-operation');
     assert.equal(recovered.copy.title, 'Second — восстановленная копия');
+    assert.equal(b.state('recovery-source').base.title, 'First');
+    assert.equal(b.visible('recovery-source').title, 'First');
+    assert.deepEqual(b.state('recovery-source').patch, {});
     const again = await call('/v1/w/pages/recovery-source/recover', { recoveryId: 'recovery-operation', local: {title:'Do not duplicate',content:''} });
     assert.equal(again.copy.id, recovered.copy.id);
     assert.equal((await call('/v1/w/pages/recovery-source')).title, 'First');

@@ -291,5 +291,5 @@ export async function addSpaces(list) {
 // Задачи, поиск, статистика — на сервере: содержимое всех страниц браузер не держит.
 export const search = (q) => api('/v1/w/search?q=' + encodeURIComponent(q)).then((r) => r.hits);
 export const tasks = () => api('/v1/w/tasks').then((r) => r.tasks);
-export const setTask = (t, done) => api('/v1/w/tasks', { pageId: t.pageId, block: t.block, path: t.path, done });
+export const setTask = (t, done) => api('/v1/w/tasks', { pageId: t.pageId, block: t.block, path: t.path, title: t.title, done });
 export const stats = () => api('/v1/w/stats');

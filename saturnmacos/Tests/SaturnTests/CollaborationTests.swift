@@ -93,6 +93,89 @@ final class CollaborationTests: XCTestCase {
         XCTAssertEqual(library.db.scalar("SELECT COUNT(*) FROM sync_outbox WHERE id = ?", [second]), 0)
         XCTAssertEqual(library.content(of: second), content("Offline"))
     }
+
+    @MainActor func testDeferredDeletesSurviveRestartForPagesAndRecords() async throws {
+        let (library, sync, id) = try fixture()
+        let folder = library.createFolder(space: library.spaces[0].id, parent: nil, name: "Deleted folder")
+        library.deletePage(id)
+        library.deleteFolder(folder)
+        try await sync.apply(["deleted": [["kind": "page", "id": id], ["kind": "folder", "id": folder]]], token: "test")
+        XCTAssertEqual(library.db.scalar("SELECT COUNT(*) FROM sync_deleted"), 2)
+
+        let reopened = try Library(directory: library.directory), next = SyncCenter()
+        next.attach(library: reopened, profile: "test", auth: { nil })
+        reopened.db.run("DELETE FROM sync_outbox")
+        try await next.apply([:], token: "test")
+        XCTAssertEqual(reopened.db.scalar("SELECT COUNT(*) FROM sync_deleted"), 0)
+        XCTAssertEqual(reopened.db.scalar("SELECT COUNT(*) FROM pages WHERE id = ?", [id]), 0)
+        XCTAssertEqual(reopened.db.scalar("SELECT COUNT(*) FROM folders WHERE id = ?", [folder]), 0)
+    }
+
+    @MainActor func testOlderPageEventCannotRollbackBaseOrDeferredRemote() async throws {
+        let (library, sync, id) = try fixture()
+        var newest = remote(library, id, "Newest")
+        newest["changed"] = 200.0
+        try await sync.apply(["pages": [newest]], token: "test")
+        var oldest = remote(library, id, "Oldest")
+        oldest["changed"] = 100.0
+        try await sync.apply(["pages": [oldest]], token: "test")
+        XCTAssertEqual(library.content(of: id), content("Newest"))
+
+        library.prepareRemoteEditors[id] = { false }
+        var deferred = remote(library, id, "Deferred")
+        deferred["changed"] = 300.0
+        try await sync.apply(["pages": [deferred]], token: "test")
+        try await sync.apply(["pages": [oldest]], token: "test")
+        let raw = library.db.query("SELECT data FROM sync_page_remote WHERE id = ?", [id]) { $0.text(0) }.first
+        XCTAssertTrue(raw?.contains("Deferred") == true)
+        XCTAssertEqual(library.content(of: id), content("Newest"))
+    }
+
+    @MainActor func testFirstSyncRestoresWholeSnapshotAndUsesRemoteBase() async throws {
+        let (library, sync, id) = try fixture()
+        let deleted = library.createPage(space: library.spaces[0].id, folder: nil, title: "Deleted", content: content("Deleted"))
+        library.saveContent(id, content("Local edit"))
+        library.deletePage(deleted)
+        sync.attach(library: library, profile: "test", auth: { SyncCenter.Auth(token: "token", user: "user") }, startAutomatically: false)
+        var incoming = remote(library, id, "Server base")
+        incoming["changed"] = 200.0
+        sync.transport = { method, path, _ in
+            if method == "GET", path == "v1/w/changes?since=0" {
+                return ["pages": [incoming], "deleted": [["kind": "page", "id": deleted]], "now": 200.0]
+            }
+            throw AccountAPI.Failure(message: "Stop after first merge", status: 0)
+        }
+        sync.tick(force: true)
+        try await waitUntil { library.setting("sync.scope") != nil }
+        XCTAssertEqual(library.content(of: id), content("Local edit"))
+        XCTAssertEqual(library.db.scalar("SELECT COUNT(*) FROM sync_outbox WHERE kind = 'page' AND id = ?", [id]), 1)
+        XCTAssertEqual(library.db.scalar("SELECT COUNT(*) FROM sync_outbox WHERE kind = 'page' AND id = ?", [deleted]), 1)
+        let base = library.db.query("SELECT data FROM sync_page_base WHERE id = ?", [id]) { $0.text(0) }.first
+        XCTAssertTrue(base?.contains("Server base") == true)
+        XCTAssertFalse(base?.contains("Local edit") == true)
+    }
+
+    @MainActor func testMergeNotFoundRestoresSamePageWithoutLosingEdit() async throws {
+        let (library, sync, id) = try fixture()
+        try await sync.apply(["pages": [remote(library, id, "Base")]], token: "test")
+        library.saveContent(id, content("Local after delete"))
+        var restored = false
+        sync.transport = { method, path, body in
+            if path == "v1/w/pages/\(id)/merge" { throw AccountAPI.Failure(message: "Deleted", status: 404) }
+            if method == "POST", path == "v1/w/pages/\(id)" {
+                restored = true
+                var page = body!
+                page["id"] = id
+                page["changed"] = 300.0
+                return page
+            }
+            throw AccountAPI.Failure(message: "Unexpected \(method) \(path)", status: 500)
+        }
+        try await sync.push("test")
+        XCTAssertTrue(restored)
+        XCTAssertEqual(library.content(of: id), content("Local after delete"))
+        XCTAssertEqual(library.db.scalar("SELECT COUNT(*) FROM sync_outbox WHERE kind = 'page' AND id = ?", [id]), 0)
+    }
 }
 
 extension CollaborationTests {
@@ -124,11 +207,31 @@ extension CollaborationTests {
         let id = "native-shared"
         try await sa.apply(request(0, "GET", "v1/w/changes?since=0"), token: tokens[0])
         try await sb.apply(request(1, "GET", "v1/w/changes?since=0"), token: tokens[1])
+        func binary(_ client: Int, _ method: String, _ path: String, _ body: Data?, _ mime: String?) async throws -> (data: Data, mime: String) {
+            var req = URLRequest(url: URL(string: path, relativeTo: url)!, timeoutInterval: 10)
+            req.httpMethod = method
+            req.httpBody = body
+            req.setValue("Bearer \(tokens[client])", forHTTPHeaderField: "Authorization")
+            req.setValue("macos", forHTTPHeaderField: "X-Saturn-Platform")
+            if let mime { req.setValue(mime, forHTTPHeaderField: "Content-Type") }
+            let (data, response) = try await URLSession.shared.data(for: req)
+            let http = response as! HTTPURLResponse
+            guard (200..<300).contains(http.statusCode) else {
+                let result = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+                throw AccountAPI.Failure(message: result?["error"] as? String ?? "HTTP", status: http.statusCode)
+            }
+            return (data, http.value(forHTTPHeaderField: "Content-Type")?.split(separator: ";").first?.trimmingCharacters(in: .whitespaces) ?? "")
+        }
         var offline = false
         sa.transport = { method, path, body in try await request(0, method, path, body) }
         sb.transport = { method, path, body in
             if offline { throw AccountAPI.Failure(message: "Offline", status: 0) }
             return try await request(1, method, path, body)
+        }
+        sa.fileTransport = { method, path, body, mime in try await binary(0, method, path, body, mime) }
+        sb.fileTransport = { method, path, body, mime in
+            if offline { throw AccountAPI.Failure(message: "Offline", status: 0) }
+            return try await binary(1, method, path, body, mime)
         }
         let a = EditorController(), b = EditorController()
         for (editor, library) in [(a, la), (b, lb)] {

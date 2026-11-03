@@ -132,18 +132,18 @@ export const setting = (userId: string, key: string): string | undefined => reco
 
 interface PageRow {
     id: string; space_id: string; folder_id: string | null; title: string; icon: string; cover: string;
-    content: string; sort: number; created_at: number; updated_at: number;
+    content: string; sort: number; created_at: number; updated_at: number; changed_at: number;
 }
 const pageMeta = (p: PageRow) => ({
     id: p.id, spaceId: p.space_id, folderId: p.folder_id, title: p.title, icon: p.icon, cover: p.cover,
-    sort: p.sort, created: p.created_at, updated: p.updated_at,
+    sort: p.sort, created: p.created_at, updated: p.updated_at, changed: p.changed_at,
 });
 
 export const pageRow = (userId: string, id: string) =>
     one<PageRow>('SELECT * FROM w_pages WHERE user_id = ? AND id = ?', userId, id);
 
 export function pageList(userId: string) {
-    return all<PageRow>('SELECT id, space_id, folder_id, title, icon, cover, sort, created_at, updated_at FROM w_pages WHERE user_id = ? ORDER BY sort, created_at', userId).map(pageMeta);
+    return all<PageRow>('SELECT id, space_id, folder_id, title, icon, cover, sort, created_at, updated_at, changed_at FROM w_pages WHERE user_id = ? ORDER BY sort, created_at', userId).map(pageMeta);
 }
 
 // Старые клиенты не должны обходить объединение и заменять общую страницу целиком.
@@ -293,7 +293,7 @@ export function tasks(userId: string) {
     return list.sort((a, b) => Number(a.done) - Number(b.done));
 }
 
-function setTask(userId: string, pageId: string, block: number, path: number[], done: boolean) {
+function setTask(userId: string, pageId: string, block: number, path: number[], expectedTitle: string, done: boolean) {
     const p = pageRow(userId, pageId);
     if (!p) throw new HttpError(404, 'Страница не найдена');
     const list = blocks(p.content);
@@ -303,8 +303,14 @@ function setTask(userId: string, pageId: string, block: number, path: number[], 
         let item = items[path[i]];
         if (item == null) throw new HttpError(409, 'Задача уже изменилась — обновите список');
         if (typeof item !== 'object') item = items[path[i]] = { content: item, meta: {}, items: [] };
-        if (i === path.length - 1) item.meta = { ...item.meta, checked: done };
-        else items = item.items ?? (item.items = []);
+        if (i === path.length - 1) {
+            const title = plain(toJson([{ type: 'paragraph', data: { text: item.content ?? '' } }]));
+            if (title !== expectedTitle) throw new HttpError(409, 'Задача уже изменилась — обновите список');
+            item.meta = { ...item.meta, checked: done };
+        } else {
+            items = item.items ?? (item.items = []);
+            if (!Array.isArray(items)) throw new HttpError(409, 'Задача уже изменилась — обновите список');
+        }
     }
     savePage(userId, pageId, { content: toJson(list) });
 }
@@ -434,8 +440,23 @@ ws.on('POST', '/v1/w/batch', (c) => {
     const ops = Array.isArray(c.body.ops) ? (c.body.ops as Record<string, unknown>[]).slice(0, 500) : [];
     tx(() => {
         for (const op of ops) {
-            if (op.page) { requireMergeForShared(user.id, idOf(op.id)); savePage(user.id, idOf(op.id), op.page as Record<string, unknown>); }
-            else putRecord(user.id, kindOf(op.kind), idOf(op.id), (op.data ?? {}) as Record<string, unknown>, typeof op.sort === 'number' ? op.sort : undefined);
+            const id = idOf(op.id);
+            if (op.page) {
+                const data = op.page as Record<string, unknown>;
+                let owner: string;
+                try { owner = itemOwner(user.id, 'page', id); } catch { owner = spaceOwner(user.id, idOf(data.spaceId)); }
+                if (pageRow(owner, id)) requireMergeForShared(owner, id);
+                savePage(owner, id, data);
+            } else {
+                const kind = kindOf(op.kind), data = (op.data ?? {}) as Record<string, unknown>;
+                let owner = user.id;
+                if (kind === 'space') { try { owner = spaceOwner(user.id, id); } catch { /* новое пространство */ } }
+                if (kind === 'folder') {
+                    try { owner = itemOwner(user.id, 'folder', id); } catch { owner = spaceOwner(user.id, idOf(data.spaceId)); }
+                }
+                const { shared: _shared, ...clean } = data;
+                putRecord(owner, kind, id, clean, typeof op.sort === 'number' ? op.sort : undefined);
+            }
         }
     });
     json(c.res, 200, { ok: true });
@@ -475,22 +496,42 @@ ws.on('GET', '/v1/w/pages/:id', (c) => {
 
 /** Трёхстороннее объединение страницы: база, локальные изменения и актуальная серверная версия. */
 ws.on('POST', '/v1/w/pages/:id/recover', c => {
-    const user = member(c), id = idOf(c.params.id), owner = itemOwner(user.id, 'page', id);
-    const source = pageRow(owner, id)!;
-    const recoveryId = idOf(c.body.recoveryId);
+    const user = member(c), id = idOf(c.params.id), recoveryId = idOf(c.body.recoveryId);
     const local = c.body.local;
     if (!local || typeof local !== 'object' || Array.isArray(local)) throw new HttpError(400, 'Нужна локальная версия');
-    let copyId = one<{ copy_id: string }>('SELECT copy_id FROM w_page_recovery WHERE user_id = ? AND source_id = ? AND recovery_id = ?', user.id, id, recoveryId)?.copy_id;
-    if (!copyId) {
-        copyId = randomBytes(16).toString('hex');
-        const value = local as Record<string, unknown>;
-        tx(() => {
-            savePage(owner, copyId!, { content: value.content, title: `${str(value.title, 450)} — восстановленная копия`, icon: value.icon || '', cover: value.cover || '', spaceId: source.space_id, folderId: source.folder_id });
-            run('INSERT INTO w_page_recovery(user_id, source_id, recovery_id, copy_id) VALUES(?, ?, ?, ?)', user.id, id, recoveryId, copyId!);
-        });
+    const value = local as Record<string, unknown>;
+    let owner: string, source: PageRow | undefined;
+    try {
+        owner = itemOwner(user.id, 'page', id);
+        source = pageRow(owner, id)!;
+    } catch {
+        if (one('SELECT 1 FROM w_deleted WHERE user_id=? AND kind=\'page\' AND id=?', user.id, id)) owner = user.id;
+        else {
+            const deleted = one<{ owner_id: string }>(`SELECT m.owner_id FROM w_space_members m
+                JOIN w_deleted d ON d.user_id=m.owner_id AND d.kind='page' AND d.id=?
+                WHERE m.user_id=? LIMIT 1`, id, user.id);
+            if (!deleted) throw new HttpError(404, 'Страница не найдена');
+            owner = deleted.owner_id;
+        }
+        const spaceId = str(value.spaceId, 200);
+        if (!spaceId || spaceOwner(user.id, spaceId) !== owner) throw new HttpError(404, 'Страница не найдена');
     }
+    let copyId = one<{ copy_id: string }>('SELECT copy_id FROM w_page_recovery WHERE user_id = ? AND source_id = ? AND recovery_id = ?', user.id, id, recoveryId)?.copy_id;
+    if (!copyId) copyId = randomBytes(16).toString('hex');
+    tx(() => {
+        // delete/edit: исходный id тоже восстанавливаем, иначе клиент снова получит 404 при следующей отправке.
+        if (!source) {
+            savePage(owner, id, { content: value.content, title: value.title, icon: value.icon || '', cover: value.cover || '', spaceId: value.spaceId, folderId: value.folderId, sort: value.sort, created: value.created });
+            source = pageRow(owner, id)!;
+        }
+        if (!one('SELECT 1 FROM w_page_recovery WHERE user_id=? AND source_id=? AND recovery_id=?', user.id, id, recoveryId)) {
+            savePage(owner, copyId!, { content: value.content, title: `${str(value.title, 450)} — восстановленная копия`, icon: value.icon || '', cover: value.cover || '', spaceId: source!.space_id, folderId: source!.folder_id });
+            run('INSERT INTO w_page_recovery(user_id, source_id, recovery_id, copy_id) VALUES(?, ?, ?, ?)', user.id, id, recoveryId, copyId!);
+        }
+    });
+    source = pageRow(owner, id);
     const copy = pageRow(owner, copyId);
-    if (!copy) throw new HttpError(409, 'Восстановленная копия была удалена');
+    if (!source || !copy) throw new HttpError(409, 'Восстановленная копия была удалена');
     json(c.res, 200, { copy: { ...pageMeta(copy), content: copy.content }, page: { ...pageMeta(source), content: source.content } });
 });
 
@@ -547,7 +588,7 @@ ws.on('GET', '/v1/w/tasks', (c) => json(c.res, 200, { tasks: (() => { const id =
 ws.on('POST', '/v1/w/tasks', (c) => {
     const user = member(c);
     const path = Array.isArray(c.body.path) ? (c.body.path as unknown[]).map(Number).filter(Number.isInteger) : [];
-    setTask(itemOwner(user.id, 'page', idOf(c.body.pageId)), idOf(c.body.pageId), Number(c.body.block), path, c.body.done === true);
+    setTask(itemOwner(user.id, 'page', idOf(c.body.pageId)), idOf(c.body.pageId), Number(c.body.block), path, str(c.body.title, 100_000), c.body.done === true);
     json(c.res, 200, { ok: true });
 });
 

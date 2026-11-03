@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 /// Синхронизация базы профиля с сервером Saturn — тем же, где живут данные веб-версии (saturnadmin/src/workspace.ts):
 /// пространства, папки, страницы, почтовые ящики, календари и модели.
@@ -30,6 +31,8 @@ final class SyncCenter: ObservableObject {
     var onApplied: ((Applied) -> Void)?
 
     var transport: ((String, String, [String: Any]?) async throws -> [String: Any])?
+    /// Бинарные запросы вынесены отдельно: тесты используют настоящий HTTP, не подменяя файловую логику.
+    var fileTransport: ((String, String, Data?, String?) async throws -> (data: Data, mime: String))?
     private var library: Library?
     private var profileID = ""
     private var auth: () -> Auth? = { nil }
@@ -119,7 +122,12 @@ final class SyncCenter: ObservableObject {
             }
             // Если запись успели поменять, пока шёл запрос, её seq вырос — она уйдёт следующей пачкой.
             db.transaction {
-                for (kind, id, seq) in sent { db.run("DELETE FROM sync_outbox WHERE kind = ? AND id = ? AND seq = ?", [kind, id, seq]) }
+                for (kind, id, seq) in sent {
+                    db.run("DELETE FROM sync_outbox WHERE kind = ? AND id = ? AND seq = ?", [kind, id, seq])
+                    if db.scalar("SELECT COUNT(*) FROM sync_outbox WHERE kind = ? AND id = ?", [kind, id]) == 0 {
+                        db.run("DELETE FROM sync_deleted WHERE kind = ? AND id = ?", [kind, id])
+                    }
+                }
             }
         }
     }
@@ -129,8 +137,92 @@ final class SyncCenter: ObservableObject {
         db.run("INSERT OR REPLACE INTO sync_page_base(id, data) VALUES(?, ?)", [id, String(decoding: bytes, as: UTF8.self)])
     }
 
+    private static func pageStamp(_ page: [String: Any]) -> Double {
+        (page["changed"] as? NSNumber)?.doubleValue ?? (page["updated"] as? NSNumber)?.doubleValue ?? 0
+    }
+
+    private struct FileRef { let name: String; let cover: Bool }
+
+    private static func collectFiles(_ value: Any, into result: inout [String: FileRef]) {
+        if let object = value as? [String: Any] {
+            for (key, child) in object {
+                if key == "file", let name = child as? String, !name.isEmpty, !name.contains("/"), !name.contains("\\"), name != "." && name != ".." {
+                    result[name] = FileRef(name: name, cover: false)
+                } else {
+                    collectFiles(child, into: &result)
+                }
+            }
+        } else if let array = value as? [Any] {
+            for child in array { collectFiles(child, into: &result) }
+        }
+    }
+
+    private func fileRefs(_ page: [String: Any]) -> [FileRef] {
+        var result: [String: FileRef] = [:]
+        if let content = page["content"] as? String, let data = content.data(using: .utf8),
+           let json = try? JSONSerialization.jsonObject(with: data) {
+            Self.collectFiles(json, into: &result)
+        }
+        if let name = Library.coverFile(page["cover"] as? String ?? "") { result[name] = FileRef(name: name, cover: true) }
+        return result.values.sorted { $0.name < $1.name }
+    }
+
+    private func fileMIME(_ name: String) -> String {
+        if let mime = UTType(filenameExtension: URL(fileURLWithPath: name).pathExtension)?.preferredMIMEType { return mime }
+        let known = library?.db.query("SELECT mime FROM sync_files WHERE id = ?", [name]) { $0.text(0) }.first
+        return known.flatMap { $0.isEmpty ? nil : $0 } ?? "application/octet-stream"
+    }
+
+    private func rememberFile(_ ref: FileRef, size: Int64, modified: Double, mime: String, uploaded: Bool) {
+        library?.db.run("INSERT OR REPLACE INTO sync_files(id, size, modified, mime, uploaded) VALUES(?, ?, ?, ?, ?)",
+                        [ref.name, size, modified, mime, uploaded ? 1 : 0])
+    }
+
+    private func uploadFiles(_ page: [String: Any], token: String) async throws {
+        guard let library else { return }
+        for ref in fileRefs(page) {
+            let url = (ref.cover ? library.coversDirectory : library.mediaDirectory).appendingPathComponent(ref.name)
+            guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
+                  let size = values.fileSize, let modified = values.contentModificationDate else {
+                throw AccountAPI.Failure(message: "Локальный файл \(ref.name) не найден", status: 0)
+            }
+            let mime = fileMIME(ref.name), stamp = modified.timeIntervalSince1970
+            let known = library.db.query("SELECT size, modified, mime, uploaded FROM sync_files WHERE id = ?", [ref.name]) {
+                (size: $0.int(0), modified: $0.double(1), mime: $0.text(2), uploaded: $0.int(3) == 1)
+            }.first
+            if let known, known.uploaded, known.size == Int64(size), known.modified == stamp, known.mime == mime { continue }
+            let data = try Data(contentsOf: url)
+            var query = "v1/w/files?id=\(ref.name)&name=\(ref.name)"
+            if let escaped = ref.name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+                query = "v1/w/files?id=\(escaped)&name=\(escaped)"
+            }
+            _ = try await binaryRequest("POST", query, data: data, mime: mime, token: token)
+            rememberFile(ref, size: Int64(data.count), modified: stamp, mime: mime, uploaded: true)
+        }
+    }
+
+    private func downloadFiles(_ page: [String: Any], token: String) async throws {
+        guard let library else { return }
+        for ref in fileRefs(page) {
+            let directory = ref.cover ? library.coversDirectory : library.mediaDirectory
+            let url = directory.appendingPathComponent(ref.name)
+            if let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]), let size = values.fileSize {
+                let stamp = values.contentModificationDate?.timeIntervalSince1970 ?? 0
+                rememberFile(ref, size: Int64(size), modified: stamp, mime: fileMIME(ref.name), uploaded: true)
+                continue
+            }
+            let result = try await binaryRequest("GET", "v1/f/\(ref.name)", data: nil, mime: nil, token: token)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try result.data.write(to: url, options: .atomic)
+            let stamp = Date().timeIntervalSince1970
+            let mime = result.mime.isEmpty ? fileMIME(ref.name) : result.mime
+            rememberFile(ref, size: Int64(result.data.count), modified: stamp, mime: mime, uploaded: true)
+        }
+    }
+
     private func pushPage(_ id: String, seq: Int64, data: [String: Any], token: String) async throws {
         guard let db = library?.db else { return }
+        try await uploadFiles(data, token: token)
         let raw = db.query("SELECT data FROM sync_page_base WHERE id = ?", [id]) { $0.text(0) }.first
         var base = raw.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
         if base == nil {
@@ -145,9 +237,17 @@ final class SyncCenter: ObservableObject {
         guard let original = base else { return }
         let fields = ["content", "title", "icon", "cover", "spaceId", "folderId", "sort"]
         let patch = data.filter { fields.contains($0.key) }
-        let response = try await request("POST", "v1/w/pages/\(id)/merge", ["base": original, "patch": patch], token: token)
+        var response: [String: Any]
+        do {
+            response = try await request("POST", "v1/w/pages/\(id)/merge", ["base": original, "patch": patch], token: token)
+        } catch let failure as AccountAPI.Failure where failure.status == 404 {
+            // delete/edit: страница удалена на сервере, пока здесь шла локальная правка. Восстанавливаем тот же id.
+            response = try await request("POST", "v1/w/pages/\(id)", data, token: token)
+            response["content"] = data["content"]
+        }
         // Если пользователь продолжил ввод, его текущая версия основана на отправленной, а не на ответе сервера.
         let same = db.scalar("SELECT COUNT(*) FROM sync_outbox WHERE kind = 'page' AND id = ? AND seq = ?", [id, seq]) > 0
+        db.run("DELETE FROM sync_deleted WHERE kind = 'page' AND id = ?", [id])
         if same {
             db.run("DELETE FROM sync_outbox WHERE kind = 'page' AND id = ? AND seq = ?", [id, seq])
             saveBase(id, data)
@@ -238,15 +338,26 @@ final class SyncCenter: ObservableObject {
             guard let p = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] else { return nil }
             return (id, p)
         })
-        for p in r["pages"] as? [[String: Any]] ?? [] { if let id = p["id"] as? String { incoming[id] = p } }
+        for p in r["pages"] as? [[String: Any]] ?? [] {
+            guard let id = p["id"] as? String else { continue }
+            if let old = incoming[id], Self.pageStamp(old) > Self.pageStamp(p) { continue }
+            incoming[id] = p
+        }
         let pages = Array(incoming.values)
+        // Не показываем страницу с битыми ссылками: сначала получаем все её локальные вложения.
+        for page in pages { try await downloadFiles(page, token: token) }
         var locked = Set<String>(), deferred = Set<String>()
         for p in pages {
             guard let id = p["id"] as? String, let prepare = library.prepareRemoteEditors[id] else { continue }
             if await prepare() { locked.insert(id) } else { deferred.insert(id) }
         }
         defer { for id in locked { library.finishRemoteEditors[id]?(false) } }
-        let deleted = r["deleted"] as? [[String: Any]] ?? []
+        var pendingDeleted = Dictionary(uniqueKeysWithValues: db.query("SELECT kind, id FROM sync_deleted") { ("\($0.text(0))/\($0.text(1))", (kind: $0.text(0), id: $0.text(1))) })
+        for d in r["deleted"] as? [[String: Any]] ?? [] {
+            guard let kind = d["kind"] as? String, let id = d["id"] as? String else { continue }
+            pendingDeleted["\(kind)/\(id)"] = (kind, id)
+        }
+        let deleted = Array(pendingDeleted.values).map { ["kind": $0.kind, "id": $0.id] }
         // Командные пространства (кого-то пригласили) сервер присылает списком каждый раз: приглашение не меняет саму запись.
         if let team = r["team"] as? [String] {
             let value = team.sorted().joined(separator: ",")
@@ -264,9 +375,14 @@ final class SyncCenter: ObservableObject {
 
             for d in deleted {
                 guard let kind = d["kind"] as? String, let id = d["id"] as? String else { continue }
-                if kind == "page" && outbox.contains("page/\(id)") { continue }
+                if outbox.contains("\(kind)/\(id)") {
+                    db.run("INSERT OR IGNORE INTO sync_deleted(kind, id) VALUES(?, ?)", [kind, id])
+                    continue
+                }
                 switch kind {
-                case "page": db.run("DELETE FROM pages WHERE id = ?", [id]); db.run("DELETE FROM sync_page_base WHERE id = ?", [id])
+                case "page":
+                    db.run("DELETE FROM pages WHERE id = ?", [id]); db.run("DELETE FROM sync_page_base WHERE id = ?", [id])
+                    db.run("DELETE FROM sync_page_remote WHERE id = ?", [id])
                 case "space": db.run("DELETE FROM spaces WHERE id = ?", [id]); db.run("DELETE FROM settings WHERE key = ?", ["sync.shared.\(id)"])
                 case "folder": db.run("DELETE FROM folders WHERE id = ?", [id])
                 case "mailAccount":
@@ -280,6 +396,7 @@ final class SyncCenter: ObservableObject {
                 }
                 if ["mailAccount", "calAccount", "model"].contains(kind) { Keychain.delete(secretName(kind, id)) }
                 db.run("DELETE FROM sync_outbox WHERE kind = ? AND id = ?", [kind, id])
+                db.run("DELETE FROM sync_deleted WHERE kind = ? AND id = ?", [kind, id])
             }
 
             // Свои неотправленные правки записей важнее пришедших: они уйдут на сервер следующими.
@@ -369,6 +486,13 @@ final class SyncCenter: ObservableObject {
             for p in pages {
                 guard let id = p["id"] as? String else { continue }
                 seen.insert("page/\(id)")
+                if let raw = db.query("SELECT data FROM sync_page_base WHERE id = ?", [id], { $0.text(0) }).first,
+                   let base = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
+                   Self.pageStamp(base) > Self.pageStamp(p) {
+                    // Ответ старого запроса не должен откатить более новую подтверждённую версию.
+                    db.run("DELETE FROM sync_page_remote WHERE id = ?", [id])
+                    continue
+                }
                 let updated = sec(p["updated"])
                 let local = db.query("SELECT title, icon, cover, content, space_id, folder_id, sort, updated FROM pages WHERE id = ?", [id]) {
                     (title: $0.text(0), icon: $0.text(1), cover: $0.text(2), content: $0.text(3), space: $0.text(4), folder: $0.optText(5),
@@ -429,11 +553,21 @@ final class SyncCenter: ObservableObject {
     private func firstSync(_ token: String, scope: String) async throws {
         guard let library else { return }
         let db = library.db
+        // Снимок делается до применения ответа: apply только откладывает конфликтующие операции, не восстанавливает очередь.
+        let pending = db.query("SELECT kind, id, seq FROM sync_outbox") {
+            (kind: $0.text(0), id: $0.text(1), seq: $0.int(2))
+        }
+        let pendingKeys = Set(pending.map { "\($0.kind)/\($0.id)" })
         db.run("DELETE FROM sync_page_base")
         let r = try await request("GET", "v1/w/changes?since=0", nil, token: token)
         lastPull = Date()
         let server = try await apply(r, token: token)
-        let pendingPages = db.query("SELECT id, seq FROM sync_outbox WHERE kind = 'page'") { ($0.text(0), $0.int(1)) }
+        // Локальная правка существующей страницы должна объединяться с серверной версией, а не с самой собой.
+        for op in pending where op.kind == "page" {
+            guard let raw = db.query("SELECT data FROM sync_page_remote WHERE id = ?", [op.id], { $0.text(0) }).first,
+                  let remote = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] else { continue }
+            saveBase(op.id, remote)
+        }
         let fromServer = { (kind: String, id: String) in server.contains("\(kind)/\(id)") }
         let sharedSpaces = Set((r["records"] as? [[String: Any]] ?? []).compactMap { record -> String? in
             guard record["kind"] as? String == "space", record["shared"] as? Bool == true else { return nil }
@@ -446,7 +580,7 @@ final class SyncCenter: ObservableObject {
 
             // Пространства с тем же названием — одно и то же: содержимое своего переезжает в серверное.
             let spaces = db.query("SELECT id, name FROM spaces") { (id: $0.text(0), name: $0.text(1).lowercased()) }
-            for local in spaces where !fromServer("space", local.id) {
+            for local in spaces where !fromServer("space", local.id) && !pendingKeys.contains("space/\(local.id)") {
                 guard let twin = spaces.first(where: { fromServer("space", $0.id) && !sharedSpaces.contains($0.id) && $0.name == local.name }) else { continue }
                 db.run("UPDATE folders SET space_id = ? WHERE space_id = ?", [twin.id, local.id])
                 db.run("UPDATE pages SET space_id = ? WHERE space_id = ?", [twin.id, local.id])
@@ -459,7 +593,7 @@ final class SyncCenter: ObservableObject {
                 let folders = db.query("SELECT id, space_id, parent_id, name FROM folders") {
                     (id: $0.text(0), space: $0.text(1), parent: $0.optText(2), name: $0.text(3).lowercased())
                 }
-                for local in folders where !fromServer("folder", local.id) {
+                for local in folders where !fromServer("folder", local.id) && !pendingKeys.contains("folder/\(local.id)") {
                     guard let twin = folders.first(where: {
                         fromServer("folder", $0.id) && $0.space == local.space && $0.parent == local.parent && $0.name == local.name
                     }) else { continue }
@@ -475,7 +609,7 @@ final class SyncCenter: ObservableObject {
                 (id: $0.text(0), space: $0.text(1), folder: $0.optText(2), title: $0.text(3), content: $0.text(4),
                  untouched: $0.double(6) - $0.double(5) < 2)
             }
-            for local in pages where !fromServer("page", local.id) {
+            for local in pages where !fromServer("page", local.id) && !pendingKeys.contains("page/\(local.id)") {
                 guard pages.contains(where: {
                     fromServer("page", $0.id) && $0.space == local.space && $0.folder == local.folder && $0.title == local.title
                         && (local.untouched || $0.content == local.content)
@@ -484,7 +618,7 @@ final class SyncCenter: ObservableObject {
             }
             // Тот же ящик (по адресу), подключённый и здесь, и в вебе: письма и пароль переходят к серверному.
             let mail = db.query("SELECT id, lower(email), last_sync, last_uid FROM mail_accounts") { ($0.text(0), $0.text(1), $0.double(2), $0.int(3)) }
-            for local in mail where !fromServer("mailAccount", local.0) {
+            for local in mail where !fromServer("mailAccount", local.0) && !pendingKeys.contains("mailAccount/\(local.0)") {
                 guard let twin = mail.first(where: { fromServer("mailAccount", $0.0) && $0.1 == local.1 }) else { continue }
                 db.run("UPDATE mail_messages SET account_id = ? WHERE account_id = ?", [twin.0, local.0])
                 db.run("UPDATE mail_accounts SET last_sync = ?, last_uid = ? WHERE id = ?", [local.2, local.3, twin.0])
@@ -492,28 +626,28 @@ final class SyncCenter: ObservableObject {
                 adoptSecret("mailAccount", from: local.0, to: twin.0)
             }
             let cals = db.query("SELECT id, lower(email) FROM cal_accounts") { ($0.text(0), $0.text(1)) }
-            for local in cals where !fromServer("calAccount", local.0) {
+            for local in cals where !fromServer("calAccount", local.0) && !pendingKeys.contains("calAccount/\(local.0)") {
                 guard let twin = cals.first(where: { fromServer("calAccount", $0.0) && $0.1 == local.1 }) else { continue }
                 db.run("UPDATE local_events SET remote_account = ? WHERE remote_account = ?", [twin.0, local.0])
                 db.run("DELETE FROM cal_accounts WHERE id = ?", [local.0])
                 adoptSecret("calAccount", from: local.0, to: twin.0)
             }
             let models = db.query("SELECT id, kind, config FROM integrations WHERE kind LIKE 'model:%'") { ($0.text(0), $0.text(1) + $0.text(2)) }
-            for local in models where !fromServer("model", local.0) {
+            for local in models where !fromServer("model", local.0) && !pendingKeys.contains("model/\(local.0)") {
                 guard let twin = models.first(where: { fromServer("model", $0.0) && $0.1 == local.1 }) else { continue }
                 db.run("DELETE FROM integrations WHERE id = ?", [local.0])
                 if library.setting("ai.default") == local.0 { db.run("UPDATE settings SET value = ? WHERE key = 'ai.default'", [twin.0]) }
                 adoptSecret("model", from: local.0, to: twin.0)
             }
 
-            // Сохраняем локальные правки страниц, которые ещё не дошли до сервера.
-            for (id, seq) in pendingPages where db.query("SELECT id FROM pages WHERE id = ?", [id], { $0.text(0) }).first != nil {
-                db.run("INSERT OR REPLACE INTO sync_outbox(kind, id, seq) VALUES('page', ?, ?)", [id, seq])
+            // Восстанавливаем исходный снимок целиком, включая удаления без локального payload.
+            for op in pending {
+                db.run("INSERT OR REPLACE INTO sync_outbox(kind, id, seq) VALUES(?, ?, ?)", [op.kind, op.id, op.seq])
             }
-            // Всё остальное своё — на сервер.
+            // Всё остальное своё — на сервер, не затирая сохранённые seq.
             for t in Self.tracked {
                 let ids = db.query("SELECT id FROM \(t.table)" + (t.filter.map { " WHERE \($0)" } ?? "")) { $0.text(0) }
-                for id in ids where !fromServer(t.kind, id) {
+                for id in ids where !fromServer(t.kind, id) && !pendingKeys.contains("\(t.kind)/\(id)") {
                     db.run("INSERT OR REPLACE INTO sync_outbox(kind, id, seq) VALUES(?, ?, 0)", [t.kind, id])
                 }
             }
@@ -546,12 +680,40 @@ final class SyncCenter: ObservableObject {
         library.setSetting(key, recoveryID)
         let result = try await request("POST", "v1/w/pages/\(id)/recover", ["recoveryId": recoveryID, "local": local], token: auth.token)
         if let seq { db.run("DELETE FROM sync_outbox WHERE kind = 'page' AND id = ? AND seq = ?", [id, seq]) }
+        db.run("DELETE FROM sync_deleted WHERE kind = 'page' AND id = ?", [id])
         pageErrors.removeValue(forKey: id)
         let pages = [result["copy"], result["page"]].compactMap { $0 as? [String: Any] }
         try await apply(["pages": pages], token: auth.token)
     }
 
     // MARK: - Сеть
+
+    private func binaryRequest(_ method: String, _ path: String, data: Data?, mime: String?, token: String) async throws -> (data: Data, mime: String) {
+        if let fileTransport { return try await fileTransport(method, path, data, mime) }
+        guard let url = URL(string: path, relativeTo: AccountAPI.server) else { throw AccountAPI.Failure(message: "Неверный адрес", status: 0) }
+        var req = URLRequest(url: url, timeoutInterval: 120)
+        req.httpMethod = method
+        req.setValue("macos", forHTTPHeaderField: "X-Saturn-Platform")
+        req.setValue(AccountAPI.appVersion, forHTTPHeaderField: "X-Saturn-Version")
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.httpBody = data
+        if let mime { req.setValue(mime, forHTTPHeaderField: "Content-Type") }
+        let responseData: Data, response: URLResponse
+        do {
+            (responseData, response) = try await URLSession.shared.data(for: req)
+        } catch {
+            throw AccountAPI.Failure(message: "Нет связи с сервером Saturn", status: 0)
+        }
+        let http = response as? HTTPURLResponse
+        let status = http?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            let json = (try? JSONSerialization.jsonObject(with: responseData)) as? [String: Any] ?? [:]
+            throw AccountAPI.Failure(message: json["error"] as? String ?? "Сервер ответил \(status)", status: status)
+        }
+        let contentType = http?.value(forHTTPHeaderField: "Content-Type")?.split(separator: ";").first?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return (responseData, contentType)
+    }
 
     private func request(_ method: String, _ path: String, _ body: [String: Any]?, token: String) async throws -> [String: Any] {
         if let transport { return try await transport(method, path, body) }

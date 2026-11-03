@@ -66,6 +66,9 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
         if let integrations { self.integrations = integrations }
         pageID = page
         media.directory = library.mediaDirectory
+        media.mime = { [weak library] name in
+            library?.db.query("SELECT mime FROM sync_files WHERE id = ? AND mime != ''", [name]) { $0.text(0) }.first
+        }
         let info = library.page(page)
         sentIndex = pageIndex(library)
         let doc: [String: Any] = [
@@ -401,17 +404,18 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
 final class MediaSchemeHandler: NSObject, WKURLSchemeHandler {
     static let scheme = "saturn-media"
     var directory: URL?
+    var mime: ((String) -> String?)?
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         guard let url = task.request.url, let dir = directory else { return task.didFailWithError(URLError(.badURL)) }
         let name = url.lastPathComponent
         let file = dir.appendingPathComponent(name)
-        guard !name.contains("/"), name != "..", let data = try? Data(contentsOf: file, options: .mappedIfSafe) else {
+        guard !name.contains("/"), !name.contains("\\"), name != ".", name != "..", let data = try? Data(contentsOf: file, options: .mappedIfSafe) else {
             return task.didFailWithError(URLError(.fileDoesNotExist))
         }
         var body = data, status = 200
         var headers = [
-            "Content-Type": UTType(filenameExtension: file.pathExtension)?.preferredMIMEType ?? "application/octet-stream",
+            "Content-Type": UTType(filenameExtension: file.pathExtension)?.preferredMIMEType ?? mime?(name) ?? "application/octet-stream",
             "Accept-Ranges": "bytes",
         ]
         if let range = task.request.value(forHTTPHeaderField: "Range"), let (lo, hi) = Self.bytes(range, count: data.count) {

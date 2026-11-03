@@ -11,6 +11,56 @@ function edit(base: string, value: string) {
     while (end > from && endValue > from && base[end - 1] === value[endValue - 1]) { end--; endValue--; }
     return { from, end, insert: value.slice(from, endValue) };
 }
+function arrayEdit(base: any[], value: any[]) {
+    let from = 0;
+    while (from < base.length && from < value.length && equal(base[from], value[from])) from++;
+    let end = base.length, endValue = value.length;
+    while (end > from && endValue > from && equal(base[end - 1], value[endValue - 1])) { end--; endValue--; }
+    return { from, end, insert: value.slice(from, endValue) };
+}
+
+/** Строки базы данных и другие списки со стабильными id объединяются так же, как блоки страницы. */
+function mergeKeyed(base: any[], local: any[], remote: any[]) {
+    const docs = [base, local, remote];
+    if (!docs.every(doc => doc.length && doc.every(item => item && typeof item === 'object' && typeof item.id === 'string' && item.id))) return null;
+    const maps = docs.map(doc => new Map<string, any>(doc.map(item => [item.id, item])));
+    if (maps.some((map, i) => map.size !== docs[i].length)) return conflict();
+    const baseIds = base.map(item => item.id);
+    const surviving = baseIds.filter(id => maps[1].has(id) && maps[2].has(id));
+    const commonOrder = (doc: any[]) => doc.map(item => item.id).filter(id => maps[0].has(id) && surviving.includes(id));
+    for (const doc of [local, remote]) if (!equal(commonOrder(doc), surviving)) return conflict();
+    const result = new Map<string, any>();
+    for (const id of new Set([...maps[0].keys(), ...maps[1].keys(), ...maps[2].keys()])) {
+        const value = mergeValue(maps[0].get(id), maps[1].get(id), maps[2].get(id));
+        if (value !== undefined) result.set(id, value);
+    }
+    const order: string[] = [];
+    for (const doc of [remote, local]) {
+        let last = -1;
+        for (const item of doc) {
+            const id = item.id;
+            if (!result.has(id)) continue;
+            const at = order.indexOf(id);
+            if (at >= 0) last = at;
+            else { order.splice(last + 1, 0, id); last++; }
+        }
+    }
+    return order.map(id => result.get(id));
+}
+
+function mergeArray(base: any[], local: any[], remote: any[]): any[] {
+    const keyed = mergeKeyed(base, local, remote);
+    if (keyed) return keyed;
+    // Пока длина не менялась, адреса элементов однозначны: чек-листы и ячейки таблиц можно объединять рекурсивно.
+    if (base.length === local.length && base.length === remote.length) return base.map((_, i) => mergeValue(base[i], local[i], remote[i]));
+    // Одна вставка/удаление/замена на каждой стороне. Непересекающиеся интервалы и две вставки в одной точке сохраняют обе правки.
+    const a = arrayEdit(base, local), b = arrayEdit(base, remote);
+    if (a.from === b.from && a.from === a.end && b.from === b.end) return [...base.slice(0, a.from), ...b.insert, ...a.insert, ...base.slice(a.from)];
+    if (!(a.end <= b.from || b.end <= a.from)) return conflict();
+    const [first, second] = [a, b].sort((x, y) => x.from - y.from);
+    return [...base.slice(0, first.from), ...first.insert, ...base.slice(first.end, second.from), ...second.insert, ...base.slice(second.end)];
+}
+
 function mergeValue(base: any, local: any, remote: any): any {
     if (equal(local, base)) return remote;
     if (equal(remote, base) || equal(local, remote)) return local;
@@ -20,6 +70,7 @@ function mergeValue(base: any, local: any, remote: any): any {
         const [first, second] = [a, b].sort((x, y) => x.from - y.from);
         return base.slice(0, first.from) + first.insert + base.slice(first.end, second.from) + second.insert + base.slice(second.end);
     }
+    if (Array.isArray(base) && Array.isArray(local) && Array.isArray(remote)) return mergeArray(base, local, remote);
     if (base && local && remote && typeof base === 'object' && typeof local === 'object' && typeof remote === 'object' && !Array.isArray(base) && !Array.isArray(local) && !Array.isArray(remote)) {
         const out: Record<string, unknown> = {};
         for (const key of new Set([...Object.keys(base), ...Object.keys(local), ...Object.keys(remote)])) {
