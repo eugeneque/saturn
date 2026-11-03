@@ -13,7 +13,7 @@ export const KINDS = {
   calendar: ['Календарь', 'Месяц, сегодняшняя дата и встречи дня', 'calendar', 'knowledge', '#FF453A', 1],
   saturn: ['Saturn', 'Состояние агента и текущий этап работы', 'sparkles', 'saturn', '#30D5C8', 1],
   stats: ['Статистика', 'Объём страниц, папок, слов и писем', 'chart-column', 'knowledge', '#30D158', 1],
-  tasks: ['Задачи', 'Открытые чек-листы со всех страниц', 'list-checks', 'productivity', '#63E6BE', 2],
+  tasks: ['Задачи', 'Отдельные задачи с дедлайнами и чек-листы со всех страниц', 'list-checks', 'productivity', '#63E6BE', 2],
   search: ['Поиск по базе', 'Полнотекстовый поиск по вашей базе', 'search', 'knowledge', '#8E9BFF', 2],
   dailyNote: ['Ежедневная заметка', 'План и дневник на сегодня в один клик', 'book-open', 'knowledge', '#FFD60A', 1],
   focus: ['Фокус-таймер', 'Таймер на 15, 25 или 50 минут', 'timer', 'productivity', '#FF375F', 1],

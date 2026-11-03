@@ -212,22 +212,67 @@ function SaturnW({ size }) {
   </div>`;
 }
 
+/** Чип дедлайна для виджета: цвет по срочности. */
+function dueChip(t) {
+  if (!t.due) return null;
+  const now = Date.now(), dayStart = new Date(now); dayStart.setHours(0, 0, 0, 0);
+  const d = new Date(t.due); d.setHours(0, 0, 0, 0);
+  const diff = Math.round((d - dayStart) / 86400000);
+  const color = diff < 0 ? '#FF453A' : diff === 0 ? 'var(--accent)' : diff === 1 ? '#8F80FF' : 'var(--muted)';
+  const label = diff < 0 ? d.toLocaleDateString('ru', { day: 'numeric', month: 'short' })
+    : diff === 0 ? 'Сегодня' : diff === 1 ? 'Завтра' : d.toLocaleDateString('ru', { day: 'numeric', month: 'short' });
+  return html`<span class="task-chip" style=${{ '--tc': color }}><${Icon} name="calendar" size=${10} /> ${label}</span>`;
+}
+
 function Tasks({ size }) {
   const db = S.useData();
   const [list, setList] = useState(null);
+  const [draft, setDraft] = useState('');
+  const [leaving, setLeaving] = useState(() => new Set());
   const load = () => S.tasks().then(setList).catch(() => setList([]));
   useEffect(() => { load(); }, [db.pages.length]);
   useInterval(load, 60_000);
-  const open_ = (list || []).filter((t) => !t.done);
-  const toggle = async (t) => { setList(list.map((x) => (x === t ? { ...x, done: !x.done } : x))); try { await S.setTask(t, !t.done); } catch (e) { toast(e.message, true); load(); } };
+  const toggle = (t) => {
+    if (t.kind === 'check') {
+      setList((l) => l.map((x) => (x === t ? { ...x, done: !x.done } : x)));
+      S.setTask(t, !t.done).catch(() => load());
+      return;
+    }
+    if (leaving.has(t.key) || t.done) { if (t.done) S.updateTask(t.id, { done: false }); return; }
+    setLeaving((s) => new Set(s).add(t.key));
+    setTimeout(() => {
+      S.updateTask(t.id, { done: true });
+      setLeaving((s) => { const n = new Set(s); n.delete(t.key); return n; });
+    }, 380);
+  };
+  const add = () => {
+    const v = draft.trim();
+    if (!v) return;
+    S.createTask({ title: v });
+    setDraft('');
+  };
+  const mine = db.tasks.map((t) => ({ ...t, kind: 'task', key: `t:${t.id}` }));
+  const checks = (list || []).map((t) => ({ ...t, kind: 'check', key: `c:${t.pageId}:${t.block}:${t.path.join('.')}` }));
+  const open_ = [...mine, ...checks].filter((t) => !t.done).sort((a, b) => (a.due ?? Infinity) - (b.due ?? Infinity));
   const shown = open_.slice(0, size === 3 ? 8 : size === 2 ? 5 : 3);
-  return html`<${Head} icon="list-checks" title="Задачи"><span class="acc" style="font:600 11px var(--sans)">${list ? open_.length : ''}</span><//>
-    <div class="w-body wlist" style=${size === 3 ? { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 16px', alignContent: 'start' } : null}>
-      ${list == null ? html`<div class="dim small">…</div>` : shown.map((t) => html`<div class="witem">
-        <button onClick=${() => toggle(t)} style="width:15px;height:15px;border-radius:4px;border:1.5px solid var(--a);background:${t.done ? 'var(--a)' : 'none'};flex:none;padding:0"></button>
-        <span class="grow ellipsis" style="cursor:pointer" onClick=${() => open({ type: 'page', id: t.pageId })}>${t.title}</span>
-        ${size > 1 ? html`<span class="faint ellipsis" style="font-size:11px;max-width:40%">${t.pageTitle}</span>` : null}</div>`)}
-      ${list && !open_.length ? html`<div class="dim small">Открытых задач нет — всё сделано.</div>` : null}</div>`;
+  return html`<${Head} icon="list-checks" title="Задачи">
+      <span class="acc" style="font:600 11px var(--sans)">${list ? open_.length : ''}</span>
+      <button class="wbtn" style="height:20px;font-size:11px" onClick=${() => open({ type: 'tasks' })}>Все</button><//>
+    <div class="w-body col" style="gap:6px">
+      ${size > 1 ? html`<div class="row" style="gap:8px">
+        <input class="winput grow" placeholder="Добавить задачу…" aria-label="Добавить задачу" value=${draft}
+          onInput=${(e) => setDraft(e.target.value)} onKeyDown=${(e) => { if (e.key === 'Enter') add(); }} /></div>` : null}
+      <div class="wlist" style=${{ display: 'grid', gridTemplateColumns: size === 3 ? '1fr 1fr' : '1fr', gap: '0 16px', alignContent: 'start' }}>
+        ${list == null ? html`<div class="dim small">…</div>` : shown.map((t) => {
+          const page = t.pageId ? S.page(t.pageId) : null;
+          return html`<div key=${t.key} class=${'witem wt-task' + (leaving.has(t.key) ? ' completing' : '')}>
+            <button class=${'task-check' + (t.done ? ' on' : '')} style="--s:.85" onClick=${() => toggle(t)} aria-pressed=${t.done} title=${t.done ? 'Вернуть в работу' : 'Отметить готовой'}>
+              <span class="box"><${Icon} name="check" size=${11} /></span></button>
+            <span class="grow ellipsis" style="cursor:pointer" title=${t.title}
+              onClick=${() => t.pageId && open({ type: 'page', id: t.pageId })}>${t.title}</span>
+            ${dueChip(t)}
+            ${size > 1 && page ? html`<span class="faint ellipsis" style="font-size:11px;max-width:34%">${page.icon || ''} ${S.title(page)}</span>` : null}</div>`; })}
+        ${list && !open_.length ? html`<div class="dim small">Открытых задач нет — всё сделано.</div>` : null}</div></div>`;
 }
 
 const focus = store.get('saturn.focus', null) || { end: 0, total: 25 * 60_000, paused: 0 };

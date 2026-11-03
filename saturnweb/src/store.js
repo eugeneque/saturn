@@ -9,7 +9,7 @@ import { toast } from './ui.js';
 
 export const db = {
   spaces: [], folders: [], pages: [], invitations: [], team: [], widgets: [], settings: {}, events: [], models: [],
-  mailAccounts: [], mailFolders: [], calAccounts: [], meetings: [], secrets: new Set(),
+  mailAccounts: [], mailFolders: [], calAccounts: [], meetings: [], secrets: new Set(), tasks: [],
 };
 
 let version = 0;
@@ -59,6 +59,7 @@ export async function reload() {
   db.calAccounts = b.calAccount;
   db.meetings = b.meeting;
   db.secrets = new Set(b.secrets);
+  db.tasks = b.task || [];
   changed();
   if ([...sync().pages.keys()].some(id => sync().busy(id))) { clearTimeout(flushTimer); flushTimer = setTimeout(flushPages, 1000); }
   if (remote.size) remoteListeners.forEach((fn) => fn(remote));
@@ -238,8 +239,28 @@ export function setAllWidgetsStyle(style) {
   send('/v1/w/batch', { ops: db.widgets.map((w) => { const { id, sort, updated, ...data } = w; return { kind: 'widget', id, data, sort }; }) });
 }
 
+// MARK: - Задачи (отдельные сущности, а не страницы; чек-листы со страниц — S.tasks() на сервере)
+/** data: { title, notes?, done?, due?, priority?, spaceId?, pageId? } — due — метка времени, приоритет: none|low|medium|high. */
+export function createTask(data) {
+  const now = Date.now();
+  const t = { notes: '', done: false, due: null, priority: 'none', spaceId: null, pageId: null, ...data, id: uid(), created: now, sort: now };
+  db.tasks.push(t); changed();
+  putRecord('task', t, t.sort);
+  return t;
+}
+export function updateTask(id, patch) {
+  const t = db.tasks.find((x) => x.id === id); if (!t) return;
+  Object.assign(t, patch); changed();
+  putRecord('task', t, t.sort);
+}
+export function deleteTask(id) {
+  db.tasks = db.tasks.filter((t) => t.id !== id);
+  changed(); deleteRecord('task', id);
+}
+export const taskById = (id) => db.tasks.find((t) => t.id === id);
+
 // Прочие записи (события, модели, ящики, календари, встречи)
-const LISTS = { event: 'events', model: 'models', mailAccount: 'mailAccounts', mailFolder: 'mailFolders', calAccount: 'calAccounts', meeting: 'meetings' };
+const LISTS = { event: 'events', model: 'models', mailAccount: 'mailAccounts', mailFolder: 'mailFolders', calAccount: 'calAccounts', meeting: 'meetings', task: 'tasks' };
 export function put(kind, item) {
   const list = db[LISTS[kind]];
   const i = list.findIndex((x) => x.id === item.id);

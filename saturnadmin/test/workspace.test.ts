@@ -424,3 +424,23 @@ test('публичная ссылка: просмотр без входа, об�
     await call('/v1/w/pages/public-test/delete', {});
     await assert.rejects(call('/v1/w/public/' + next, undefined, ''), { status: 404 });
 });
+
+test('задачи как отдельные записи kind=task: запись, чтение, удаление', async () => {
+    const due = Date.now() + 86400000;
+    await call('/v1/w/records', { kind: 'task', id: 't1', data: { title: 'Купить молоко', notes: '', done: false, due, priority: 'high', spaceId: 's1', pageId: null }, sort: 1 });
+    await call('/v1/w/records', { kind: 'task', id: 't2', data: { title: 'Без срока', notes: 'потом', done: false, due: null, priority: 'none', spaceId: 's1', pageId: null }, sort: 2 });
+    let boot = await call('/v1/w/bootstrap');
+    assert.equal(boot.task.length, 2);
+    assert.equal(boot.task[0].title, 'Купить молоко');
+    assert.equal(boot.task[0].priority, 'high');
+    assert.equal(boot.task[0].due, due);
+
+    await call('/v1/w/records', { kind: 'task', id: 't1', data: { title: 'Купить молоко', notes: '', done: true, due, priority: 'high', spaceId: 's1', pageId: null }, sort: 1 });
+    boot = await call('/v1/w/bootstrap');
+    assert.equal(boot.task.find((t: any) => t.id === 't1').done, true);
+
+    await call('/v1/w/records/delete', { kind: 'task', id: 't1' });
+    boot = await call('/v1/w/bootstrap');
+    assert.equal(boot.task.length, 1);
+    assert.equal(boot.task[0].id, 't2');
+});

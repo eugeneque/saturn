@@ -896,3 +896,95 @@ body { font-size: 15px; }
 .public-share-revoke { border:0; background:none; color:var(--muted); padding:12px 0 0; cursor:pointer; font:inherit; font-size:12px; }
 .public-share-revoke:hover { color:var(--danger); }
 .public-share-card .public-share-error { color:var(--danger); margin:12px 0 0; }
+
+
+/* MARK: - Задачи (раздел и виджет) */
+/* Тёплые поверхности платформы + цветные чипы из референсов; анимации на --spring/--ease. */
+.tasks-view { max-width: 1060px; margin: 0 auto; padding: 28px 30px 80px; display: flex; flex-direction: column; gap: 16px; }
+
+/* Композер: страница не создаётся — задача становится отдельной сущностью. */
+.task-composer { display: flex; align-items: center; gap: 10px; padding: 9px 10px 9px 14px; background: var(--surface);
+  border: 1px solid var(--line); border-radius: var(--card-r);
+  transition: border-color .16s, box-shadow .16s, transform .16s var(--ease); }
+.task-composer:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent), var(--shadow); }
+.task-composer input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 13.5px; color: var(--ink); }
+
+/* Пилюли-фильтры со счётчиками, как в референсе offers. */
+.task-pills { display: flex; gap: 8px; flex-wrap: wrap; }
+.task-pill { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 13px; border-radius: 16px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--muted); font-size: 12.5px; font-weight: 600;
+  transition: background .16s, color .16s, border-color .16s, transform .12s var(--spring); }
+.task-pill:hover { background: var(--hover); color: var(--ink); }
+.task-pill:active { transform: scale(.95); }
+.task-pill.on { background: color-mix(in srgb, var(--pc, var(--accent)) 11%, transparent);
+  border-color: color-mix(in srgb, var(--pc, var(--accent)) 32%, transparent); color: var(--pc, var(--accent)); }
+.task-pill .n { font: 700 10.5px var(--mono); padding: 1px 6px; border-radius: 8px; background: color-mix(in srgb, currentColor 14%, transparent); }
+
+/* Заголовок группы по дедлайнам. */
+.task-group-h { display: flex; align-items: center; gap: 7px; margin: 20px 0 10px; font-size: 11.5px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+.task-group-h.as-toggle { cursor: pointer; }
+.task-group-h.as-toggle:hover { color: var(--ink); }
+
+/* Карточка задачи. */
+.task-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; align-items: start; }
+.task-card { display: flex; flex-direction: column; gap: 8px; max-height: 420px; max-width: 480px; width: 100%; padding: 12px 14px; overflow: hidden;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--card-r); position: relative;
+  transition: transform .16s var(--ease), box-shadow .16s var(--ease), border-color .16s, opacity .3s, max-height .34s var(--ease), padding .34s var(--ease), margin .34s var(--ease); }
+.task-card.task-in { animation: task-in .4s var(--ease) backwards; animation-delay: var(--d, 0ms); }
+@keyframes task-in { from { opacity: 0; transform: translateY(12px) scale(.97); } }
+.task-card:hover { transform: translateY(-2px); box-shadow: var(--shadow); border-color: color-mix(in srgb, var(--ink) 14%, var(--line)); }
+.task-card:active { transform: translateY(0) scale(.985); }
+.task-card.completing { opacity: 0; transform: scale(.94); max-height: 0; padding-top: 0; padding-bottom: 0; margin-top: -10px; border-color: transparent; pointer-events: none; }
+.task-card.is-done .task-title { color: var(--faint); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--faint) 70%, transparent); }
+.task-card.is-done { opacity: .82; }
+.task-card.is-done:hover { opacity: 1; }
+
+.task-title { font-size: 13.5px; font-weight: 550; line-height: 1.35; overflow-wrap: anywhere; transition: color .2s; }
+.task-title.editable { cursor: text; border-radius: 6px; }
+.task-title.editable:hover { background: var(--hover); }
+.task-title.linked { cursor: pointer; }
+.task-title.linked:hover { color: var(--accent); }
+.task-title-input { flex: 1; min-width: 0; border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line)); outline: 0; border-radius: 7px;
+  background: var(--surface); color: var(--ink); font-size: 13.5px; font-weight: 550; padding: 2px 7px; }
+.task-notes { font-size: 12px; line-height: 1.45; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.task-more { width: 22px; height: 22px; font-size: 13px; opacity: 0; transition: opacity .15s, background .12s; }
+.task-card:hover .task-more, .task-more:focus-visible { opacity: 1; }
+.task-chips { flex-wrap: wrap; }
+
+/* Цветные чипы: приоритет, срок, страница-источник. */
+.task-chip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border-radius: 11px;
+  font-size: 11.5px; font-weight: 600; white-space: nowrap; color: var(--tc, var(--muted));
+  background: color-mix(in srgb, var(--tc, var(--muted)) 11%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tc, var(--muted)) 22%, transparent);
+  transition: transform .12s var(--spring), background .15s, border-color .15s; }
+.task-chip.as-btn { cursor: pointer; }
+.task-chip.as-btn:hover { background: color-mix(in srgb, var(--tc, var(--muted)) 19%, transparent); }
+.task-chip.as-btn:active { transform: scale(.93); }
+.task-chip.page-chip { color: var(--muted); max-width: 100%; }
+.task-chip.faint-chip { opacity: .75; }
+
+/* Анимированный чекбокс — общий для раздела и виджета. */
+.task-check { border: 0; background: none; padding: 3px; margin: -3px; flex: none; cursor: pointer; border-radius: 9px; }
+.task-check .box { width: calc(20px * var(--s, 1)); height: calc(20px * var(--s, 1)); border-radius: calc(7px * var(--s, 1));
+  border: 1.5px solid var(--faint); display: flex; align-items: center; justify-content: center; color: #fff;
+  transition: background .18s var(--spring), border-color .18s, transform .18s var(--spring); }
+.task-check .box .svg-i { opacity: 0; transform: scale(.3) rotate(-14deg); transition: opacity .14s, transform .24s var(--spring); }
+.task-check:hover .box { border-color: var(--accent); }
+.task-check:hover .box .svg-i { color: var(--accent); opacity: .6; transform: scale(.8); }
+.task-check:active .box { transform: scale(.85); }
+.task-check.on .box { background: var(--accent); border-color: var(--accent); }
+.task-check.on .box .svg-i { opacity: 1; transform: scale(1) rotate(0); color: #fff; }
+.task-check.on:active .box { transform: scale(1.12); }
+
+/* Строка задачи в виджете дашборда. */
+.wt-task { border-radius: 9px; padding-left: 4px; }
+.wt-task.completing { opacity: 0; transform: translateX(12px); transition: opacity .3s, transform .3s var(--ease); }
+.wt-task .task-chip { height: 20px; font-size: 10.5px; padding: 0 7px; flex: none; }
+
+.tasks-empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 44px 0 20px; font-size: 13px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .task-card, .task-card *, .task-check .box, .task-check .box .svg-i, .task-pill, .task-chip { animation: none !important; transition: none !important; }
+}

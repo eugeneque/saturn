@@ -78,7 +78,7 @@ db.exec('CREATE INDEX IF NOT EXISTS w_pages_changed ON w_pages(user_id, changed_
 
 export const ws = new Router();
 
-const KINDS = new Set(['space', 'folder', 'widget', 'setting', 'event', 'model', 'mailAccount', 'mailFolder', 'calAccount', 'meeting', 'mcpLog']);
+const KINDS = new Set(['space', 'folder', 'widget', 'setting', 'event', 'model', 'mailAccount', 'mailFolder', 'calAccount', 'meeting', 'mcpLog', 'task']);
 const kindOf = (v: unknown) => {
     const k = str(v, 40);
     if (!KINDS.has(k)) throw new HttpError(400, 'Неизвестный вид данных');

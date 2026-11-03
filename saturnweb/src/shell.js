@@ -13,6 +13,7 @@ import { PageView } from './page.js';
 import { ProView } from './pro.js';
 import { openSettings } from './settings.js';
 import { Sidebar } from './sidebar.js';
+import { TasksView } from './tasks.js';
 import { UserButton } from './usermenu.js';
 import { WhatsNewView } from './whatsnew.js';
 import * as S from './store.js';
@@ -68,6 +69,7 @@ function Content() {
     case 'calendar': return html`<${CalendarView} />`;
     case 'news': return html`<${NewsView} />`;
     case 'meetings': return html`<${MeetingsView} id=${r.id} />`;
+    case 'tasks': return html`<${TasksView} />`;
     case 'apps': return html`<${AppsView} />`;
     case 'mcp': return html`<${MCPView} />`;
     case 'pro': return html`<${ProView} />`;

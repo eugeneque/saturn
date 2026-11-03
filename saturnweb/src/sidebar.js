@@ -26,6 +26,7 @@ const ITEMS = [
   { id: 'dashboard', group: 'main', icon: 'house', title: 'Главная' },
   { id: 'mail', group: 'main', icon: 'mail', title: 'Почта' },
   { id: 'calendar', group: 'main', icon: 'calendar', title: 'Календарь' },
+  { id: 'tasks', group: 'main', icon: 'list-checks', title: 'Задачи' },
   { id: 'news', group: 'main', icon: 'newspaper', title: 'Новости' },
   { id: 'events', group: 'events', icon: 'calendar', title: 'Ближайшие события' },
   { id: 'team', group: 'team', icon: 'users', title: 'Командные пространства' },
@@ -94,7 +95,7 @@ const Fold = ({ open: isOpen, children }) => html`<div class=${'fold' + (isOpen 
 function Dock({ items, route, go }) {
   if (!items.length) return null;
   return html`<nav class="dock">
-    ${items.map((i) => { const on = isOn(route, i.id); const unread = i.id === 'mail' ? mail.unread() : 0; return html`
+    ${items.map((i) => { const on = isOn(route, i.id); const unread = i.id === 'mail' ? mail.unread() : i.id === 'tasks' ? S.db.tasks.filter((t) => !t.done).length : 0; return html`
       <button key=${i.id} class=${'dock-btn' + (on ? ' on' : '')} title=${i.title} aria-current=${on ? 'page' : null} onClick=${() => go({ type: i.id })}
         onContextMenu=${(e) => { e.preventDefault(); menu(e, [{ label: `Скрыть «${i.title}»`, action: () => setVisible([i.id], false) }, { label: 'Настроить сайдбар…', action: customizeSidebar }]); }}>
         <span class="dock-ico"><${Icon} name=${i.icon} />${unread > 0 && !on ? html`<span class="dock-dot"></span>` : null}</span>
@@ -246,6 +247,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
       onContextMenu=${(e) => { e.preventDefault(); menu(e, [{ label: `Скрыть «${i.title}»`, action: () => setVisible([i.id], false) }, { label: 'Настроить сайдбар…', action: customizeSidebar }]); }}>
       <span class="ico"><${Icon} name=${i.icon} /></span><span class="grow ellipsis">${i.title}</span>
       ${i.id === 'mail' && mail.unread() ? html`<span class="count">${mail.unread()}</span>` : null}
+      ${i.id === 'tasks' && db.tasks.some((t) => !t.done) ? html`<span class="count">${db.tasks.filter((t) => !t.done).length}</span>` : null}
     </button>`;
 
   // «Настроить сайдбар» — всплывающее окно у кнопки внизу; открывается и ссылкой из «Что нового?».
