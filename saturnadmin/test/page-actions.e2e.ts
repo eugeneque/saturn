@@ -65,7 +65,7 @@ test('page actions preserve edits, preferences, and lock state', { timeout: 90_0
         await expect(publicLink).toHaveValue(new RegExp('/app/public\\.html#.+'));
         await page.getByRole('button', { name: 'Копировать', exact: true }).click();
         await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(await publicLink.inputValue());
-        await page.locator('.public-share').getByRole('button', { name: 'Закрыть', exact: true }).click();
+        await page.locator('.modal').getByRole('button', { name: 'Закрыть', exact: true }).click();
         await page.getByRole('button', { name: 'Избранное', exact: true }).click();
         await expect(page.getByRole('button', { name: 'Избранное', exact: true })).toHaveAttribute('aria-pressed', 'true');
         await menu();

@@ -1,10 +1,12 @@
-// Раздел «Задачи»: отдельные сущности (не страницы) с дедлайнами и приоритетами рядом с чек-листами
-// со всех страниц. Карточки по референсам: цветные чипы-пилюли, сетка карточек, анимации появления
-// и выполнения. Любую задачу можно «Превратить в страницу».
+// Раздел «Задачи»: канбан командного пространства — колонки «К выполнению / В работе / Готово»,
+// карточки с тегами, исполнителем, сроком и подзадачами, перетаскивание между колонками и drawer
+// деталей справа. В личном пространстве раздел скрыт из инструментов (сайдбар), по прямой ссылке —
+// предложение переключиться на командное. Любую задачу можно «Превратить в страницу».
 import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
 import { fromMarkdown, toJson } from './blocks.js';
+import { newSpaceDialog } from './sidebar.js';
 import * as S from './store.js';
-import { confirmBox, html, Icon, menu, modal, popover, SaturnMascot, SectionHead, toast, useInterval } from './ui.js';
+import { confirmBox, html, Icon, menu, popover, SaturnMascot, SectionHead, toast, useInterval } from './ui.js';
 import { open } from './workspace.js';
 
 // MARK: - Модель
@@ -29,30 +31,47 @@ function dueInfo(t) {
   if (diff < 0) return { key: 'overdue', label: date, color: '#FF453A', overdue: true };
   if (diff === 0) return { key: 'today', label: 'Сегодня', color: 'var(--accent)' };
   if (diff === 1) return { key: 'tomorrow', label: 'Завтра', color: '#8F80FF' };
-  if (diff < 7) return { key: 'week', label: date, color: 'var(--muted)' };
-  return { key: 'later', label: date, color: 'var(--muted)' };
+  return { key: 'week', label: date, color: 'var(--muted)' };
 }
 
-const GROUP_TITLES = { overdue: 'Просрочено', today: 'Сегодня', tomorrow: 'Завтра', week: 'На этой неделе', later: 'Позже', nodate: 'Без срока' };
-const GROUP_KEYS = ['overdue', 'today', 'tomorrow', 'week', 'later', 'nodate'];
-
-const FILTERS = [
-  { id: 'active', title: 'Активные', icon: 'zap', color: 'var(--accent)' },
-  { id: 'today', title: 'Сегодня', icon: 'sun', color: '#FF9F0A' },
-  { id: 'overdue', title: 'Просрочено', icon: 'clock', color: '#FF453A' },
-  { id: 'nodate', title: 'Без срока', icon: 'calendar', color: '#8F80FF' },
-  { id: 'done', title: 'Готово', icon: 'circle-check', color: '#30D158' },
-  { id: 'all', title: 'Все', icon: 'list-checks', color: 'var(--ink)' },
+/** Колонки доски. status задачи: todo | progress | done (done дублируется флагом t.done). */
+const COLUMNS = [
+  { id: 'todo', title: 'К выполнению', color: 'var(--muted)' },
+  { id: 'progress', title: 'В работе', color: '#E0A21B' },
+  { id: 'done', title: 'Готово', color: '#30D158' },
 ];
+const statusOf = (t) => t.status || (t.done ? 'done' : 'todo');
 
 const byDue = (a, b) => (a.due ?? Infinity) - (b.due ?? Infinity) || (a.created ?? 0) - (b.created ?? 0);
+
+// MARK: - Участники и теги
+
+const AVATAR_COLORS = ['#1F8A8A', '#4DA8FF', '#8F80FF', '#D9751B', '#C94F7C', '#5B8C5A'];
+const avatarColor = (id) => {
+  let h = 0;
+  for (const c of String(id || '')) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return AVATAR_COLORS[h % AVATAR_COLORS.length];
+};
+const initialsOf = (u) => (u?.name || u?.email || '?').trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
+
+/** Аватар участника: инициалы из имени на цветной плашке; пустой — с иконкой пользователя. */
+const MemberAvatar = ({ user, size = 22 }) => user
+  ? html`<span class="avatar" style=${{ width: size + 'px', height: size + 'px', background: avatarColor(user.id), fontSize: Math.round(size * 0.42) + 'px' }} title=${user.name || user.email}>${initialsOf(user)}</span>`
+  : html`<span class="avatar none" style=${{ width: size + 'px', height: size + 'px' }} title="Исполнитель не назначен"><${Icon} name="user" size=${Math.round(size * 0.6)} /></span>`;
+
+const TAG_COLORS = ['#1F8A8A', '#8F80FF', '#D9751B', '#4D7CDB', '#C94F7C'];
+const tagColor = (tag) => {
+  let h = 0;
+  for (const c of String(tag)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return TAG_COLORS[h % TAG_COLORS.length];
+};
 
 // MARK: - Части карточек
 
 /** Анимированный чекбокс: пружинный чек, подсветка акцентом. */
-const Check = ({ done, onToggle }) => html`
+const Check = ({ done, onToggle, size }) => html`
   <button class=${'task-check' + (done ? ' on' : '')} onClick=${onToggle} aria-pressed=${done}
-    title=${done ? 'Вернуть в работу' : 'Отметить готовой'} tabindex="0">
+    title=${done ? 'Вернуть в работу' : 'Отметить готовой'} tabindex="0" style=${size ? { '--s': size } : null}>
     <span class="box"><${Icon} name="check" size=${11} /></span>
   </button>`;
 
@@ -76,82 +95,167 @@ const pickPriority = (anchor, current, onPick) => menu(anchor, [
   current !== 'none' ? { label: 'Без приоритета', action: () => onPick('none') } : null,
 ]);
 
-// MARK: - Карточка
+/** Меню выбора исполнителя: участники пространства + «Никто». */
+const pickAssignee = (anchor, space, current, onPick) => {
+  const members = S.db.members[space.id] || [];
+  menu(anchor, [
+    { label: 'Никто', icon: 'user', action: () => onPick(null) },
+    ...(members.length ? ['-'] : []),
+    ...members.map((m) => ({ label: m.name || m.email, icon: html`<${MemberAvatar} user=${m} size=${18} />`, action: () => onPick(m.id) })),
+  ]);
+};
 
-function TaskCard({ t, index, fresh, completing, onToggle, onConvert, onDelete }) {
-  const [editing, setEditing] = useState(false);
+// MARK: - Карточка на доске
+
+function BoardCard({ t, index, fresh, members, onOpen }) {
   const pri = PRIORITY[t.priority];
   const due = dueInfo(t);
-  const page = t.pageId ? S.page(t.pageId) : null;
-  const own = t.kind === 'task';
-  const patch = (p) => own && S.updateTask(t.id, p);
-  const done = !!t.done;
+  const assignee = t.assignee ? members.find((m) => m.id === t.assignee) : null;
+  const subs = t.subtasks || [];
+  const subsDone = subs.filter((s) => s.done).length;
+  const mine = t.assignee && t.assignee === S.me()?.id;
+  return html`<div class=${'board-card' + (t.done ? ' is-done' : '') + (fresh ? ' task-in' : '') + (mine ? ' mine' : '')}
+      style=${{ '--d': Math.min(index, 12) * 30 + 'ms' }}
+      draggable=${true}
+      onDragStart=${(e) => { e.dataTransfer.setData('text/saturn-task', t.id); e.dataTransfer.effectAllowed = 'move'; e.stopPropagation(); }}
+      onClick=${() => onOpen(t)} tabindex="0"
+      onKeyDown=${(e) => { if (e.key === 'Enter') onOpen(t); }}>
+    ${t.tags?.length ? html`<div class="board-tags">${t.tags.map((tag) => html`<span key=${tag} class="tag-chip" style=${{ '--tc': tagColor(tag) }}>${tag}</span>`)}</div>` : null}
+    <div class="board-title">${t.title}</div>
+    ${t.notes ? html`<div class="board-notes">${t.notes}</div>` : null}
+    <div class="row board-foot">
+      <${MemberAvatar} user=${assignee} size=${20} />
+      ${t.due ? html`<span class="task-chip" style=${{ '--tc': due.color }} title=${due.overdue ? 'Просрочено' : 'Срок'}>
+        <${Icon} name="calendar" size=${10} /> ${due.label}</span>` : null}
+      ${pri ? html`<span class="task-chip" style=${{ '--tc': pri.color }} title="Приоритет">
+        <${Icon} name="flag" size=${10} /> ${pri.title}</span>` : null}
+      ${subs.length ? html`<span class="task-chip" title="Подзадачи"><${Icon} name="list-checks" size=${10} /> ${subsDone}/${subs.length}</span>` : null}
+      <span class="grow"></span>
+      <button class="icon-btn board-open" title="Подробнее" onClick=${(e) => { e.stopPropagation(); onOpen(t); }}><${Icon} name="ellipsis" size=${14} /></button>
+    </div>
+  </div>`;
+}
 
-  const editNotes = () => modal((close) => {
-    let v = t.notes || '';
-    return html`
-      <div class="modal-head"><div style="font-weight:600;font-size:15px">Заметка к задаче</div>
-        <div class="muted small ellipsis" style="max-width:360px">${t.title}</div></div>
-      <div class="modal-body"><textarea class="textarea" style="min-height:110px" onInput=${(e) => (v = e.target.value)}>${t.notes || ''}</textarea></div>
-      <div class="modal-foot"><button class="btn" onClick=${() => close()}>Отмена</button>
-        <button class="btn primary" onClick=${() => { patch({ notes: v.trim() }); close(); }}>Сохранить</button></div>`;
-  });
+// MARK: - Drawer деталей задачи
 
-  const showMenu = (e) => {
-    e.stopPropagation?.();
-    menu(e, [
-      { label: 'Превратить в страницу', icon: 'file-plus', action: () => onConvert(t) },
-      page ? { label: 'Открыть страницу', icon: 'file-text', action: () => open({ type: 'page', id: page.id }) } : null,
-      own ? '-' : null,
-      own ? { label: 'Срок', icon: 'calendar', items: [
-        { label: 'Сегодня', action: () => patch({ due: dueDate(0) }) },
-        { label: 'Завтра', action: () => patch({ due: dueDate(1) }) },
-        { label: 'Через неделю', action: () => patch({ due: dueDate(7) }) },
-        { label: 'Без срока', action: () => patch({ due: null }) },
-      ] } : null,
-      own ? { label: 'Приоритет', icon: 'flag', items: [
-        ...PRIORITY_ORDER.map((p) => ({ label: PRIORITY[p].title, action: () => patch({ priority: p }) })),
-        t.priority !== 'none' ? { label: 'Без приоритета', action: () => patch({ priority: 'none' }) } : null,
-      ] } : null,
-      own ? { label: t.notes ? 'Изменить заметку…' : 'Добавить заметку…', icon: 'pencil', action: editNotes } : null,
-      '-',
-      { label: 'Удалить', icon: 'trash-2', danger: true, action: async () => {
-        if (await confirmBox('Удалить задачу?', `«${t.title}» будет удалена без возможности восстановления.`)) onDelete(t);
-      } },
-    ]);
+function Drawer({ t, space, close, onConvert }) {
+  const db = S.useData();
+  const members = db.members[space.id] || [];
+  const [tagInput, setTagInput] = useState('');
+  const [subInput, setSubInput] = useState('');
+  const patch = (p) => S.updateTask(t.id, p);
+  const pri = PRIORITY[t.priority];
+  const due = dueInfo(t);
+  const subs = t.subtasks || [];
+  const subsDone = subs.filter((s) => s.done).length;
+  const assignee = t.assignee ? members.find((m) => m.id === t.assignee) : null;
+
+  const addTag = () => {
+    const v = tagInput.trim().replace(/[,\s]+$/, '');
+    if (!v) return;
+    if (!t.tags.includes(v)) patch({ tags: [...t.tags, v] });
+    setTagInput('');
+  };
+  const toggleSub = (i) => patch({ subtasks: subs.map((s, j) => (j === i ? { ...s, done: !s.done } : s)) });
+  const addSub = () => {
+    const v = subInput.trim();
+    if (!v) return;
+    patch({ subtasks: [...subs, { title: v, done: false }] });
+    setSubInput('');
   };
 
-  const commitTitle = (v) => { const val = v.trim(); if (val && val !== t.title) patch({ title: val }); setEditing(false); };
+  return html`<div class="task-drawer-back" onMouseDown=${(e) => { if (e.target === e.currentTarget) close(); }}>
+    <div class="task-drawer" role="dialog" aria-label="Детали задачи">
+      <div class="row" style="gap:8px">
+        <input class="drawer-title grow" defaultValue=${t.title} aria-label="Название задачи"
+          onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); }}
+          onBlur=${(e) => { const v = e.target.value.trim(); if (v && v !== t.title) patch({ title: v }); else e.target.value = t.title; }} />
+        <button class="icon-btn" onClick=${close} title="Закрыть"><${Icon} name="x" size=${16} /></button>
+      </div>
 
-  return html`<div class=${'task-card' + (done ? ' is-done' : '') + (completing ? ' completing' : '') + (fresh ? ' task-in' : '')}
-      style=${{ '--d': Math.min(index, 14) * 25 + 'ms' }}
-      onContextMenu=${(e) => { e.preventDefault(); showMenu(e); }}>
-    <div class="row" style="gap:10px">
-      <${Check} done=${done} onToggle=${() => onToggle(t)} />
-      ${editing ? html`<input class="task-title-input" value=${t.title} autofocus onBlur=${(e) => commitTitle(e.target.value)}
-          onKeyDown=${(e) => { if (e.key === 'Enter') commitTitle(e.target.value); if (e.key === 'Escape') setEditing(false); e.stopPropagation(); }} />`
-        : html`<span class=${'grow task-title' + (own ? ' editable' : ' linked')} title=${own ? 'Двойной клик — переименовать' : t.pageTitle || ''}
-            onDblClick=${() => own && setEditing(true)}
-            onClick=${() => !own && t.pageId && open({ type: 'page', id: t.pageId })}>${t.title}</span>`}
-      <button class="icon-btn task-more" onClick=${showMenu} title="Действия"><${Icon} name="ellipsis" size=${15} /></button>
-    </div>
-    ${t.notes ? html`<div class="task-notes">${t.notes}</div>` : null}
-    <div class="row task-chips">
-      ${pri ? html`<button class="task-chip as-btn" style=${{ '--tc': pri.color }} onClick=${(e) => own && pickPriority(e.currentTarget, t.priority, (p) => patch({ priority: p }))} title="Приоритет">
-        <${Icon} name="flag" size=${11} /> ${pri.title}</button>` : null}
-      ${t.due ? html`<button class="task-chip as-btn" style=${{ '--tc': due.color }} onClick=${(e) => own && pickDue(e.currentTarget, t, patch)} title=${due.overdue ? 'Просрочено' : 'Срок'}>
-        <${Icon} name="calendar" size=${11} /> ${due.label}</button>` : null}
-      ${page ? html`<button class="task-chip as-btn page-chip" onClick=${(e) => { e.stopPropagation(); open({ type: 'page', id: page.id }); }} title="Открыть страницу">
-        <span style="font-size:11px">${page.icon || '📄'}</span><span class="ellipsis" style="max-width:150px">${S.title(page)}</span></button>` : null}
-      <span class="grow"></span>
-      ${own ? null : html`<span class="faint" style="font-size:10.5px">чек-лист</span>`}
+      <div class="drawer-sec">
+        <span class="drawer-label">Статус</span>
+        <div class="seg">
+          ${COLUMNS.map((c) => html`<button key=${c.id} class=${'seg-btn' + (statusOf(t) === c.id ? ' on' : '')}
+            onClick=${() => patch({ status: c.id })}><span class="board-dot" style=${{ background: c.color }}></span>${c.title}</button>`)}
+        </div>
+      </div>
+
+      <div class="drawer-sec">
+        <span class="drawer-label">Исполнитель</span>
+        <button class="drawer-row as-btn" onClick=${(e) => pickAssignee(e.currentTarget, space, t.assignee, (id) => patch({ assignee: id }))}>
+          <${MemberAvatar} user=${assignee} size=${22} />
+          <span class="grow ellipsis">${assignee ? (assignee.name || assignee.email) : 'Никто'}</span>
+          <${Icon} name="chevron-down" size=${13} style=${{ color: 'var(--muted)' }} />
+        </button>
+      </div>
+
+      <div class="drawer-sec">
+        <span class="drawer-label">Срок</span>
+        <button class="drawer-row as-btn" onClick=${(e) => pickDue(e.currentTarget, t, patch)}>
+          ${t.due ? html`<span class="task-chip" style=${{ '--tc': due.color }}><${Icon} name="calendar" size=${11} /> ${due.label}</span>`
+            : html`<span class="faint" style="font-size:12.5px">Не установлен</span>`}
+          <span class="grow"></span>
+          <${Icon} name="chevron-down" size=${13} style=${{ color: 'var(--muted)' }} />
+        </button>
+      </div>
+
+      <div class="drawer-sec">
+        <span class="drawer-label">Приоритет</span>
+        <button class="drawer-row as-btn" onClick=${(e) => pickPriority(e.currentTarget, t.priority, (p) => patch({ priority: p }))}>
+          ${pri ? html`<span class="task-chip" style=${{ '--tc': pri.color }}><${Icon} name="flag" size=${11} /> ${pri.title}</span>`
+            : html`<span class="faint" style="font-size:12.5px">Без приоритета</span>`}
+          <span class="grow"></span>
+          <${Icon} name="chevron-down" size=${13} style=${{ color: 'var(--muted)' }} />
+        </button>
+      </div>
+
+      <div class="drawer-sec">
+        <span class="drawer-label">Теги</span>
+        <div class="drawer-tags">
+          ${t.tags.map((tag) => html`<span key=${tag} class="tag-chip as-btn" style=${{ '--tc': tagColor(tag) }} onClick=${() => patch({ tags: t.tags.filter((x) => x !== tag) })} title="Убрать тег">
+            ${tag}<${Icon} name="x" size=${9} /></span>`)}
+          <input class="drawer-tag-input" value=${tagInput} placeholder=${t.tags.length ? 'Ещё тег…' : 'Добавить тег…'}
+            aria-label="Новый тег" onInput=${(e) => setTagInput(e.target.value)}
+            onKeyDown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); addTag(); } if (e.key === 'Backspace' && !tagInput && t.tags.length) patch({ tags: t.tags.slice(0, -1) }); }} />
+        </div>
+      </div>
+
+      <div class="drawer-sec">
+        <span class="drawer-label">Описание</span>
+        <textarea class="textarea drawer-notes" placeholder="О чём эта задача?" defaultValue=${t.notes || ''}
+          onBlur=${(e) => { const v = e.target.value.trim(); if (v !== (t.notes || '')) patch({ notes: v }); }}></textarea>
+      </div>
+
+      <div class="drawer-sec">
+        <span class="drawer-label">Подзадачи${subs.length ? html` · ${subsDone}/${subs.length}` : ''}</span>
+        ${subs.length ? html`
+          <div class="drawer-progress"><span style=${{ width: (subsDone / subs.length) * 100 + '%' }}></span></div>
+          <div class="drawer-subs">
+            ${subs.map((s, i) => html`<div key=${i} class="drawer-sub">
+              <${Check} done=${s.done} size=${0.85} onToggle=${() => toggleSub(i)} />
+              <span class=${'grow' + (s.done ? ' sub-done' : '')}>${s.title}</span>
+              <button class="icon-btn sub-del" title="Удалить" onClick=${() => patch({ subtasks: subs.filter((_, j) => j !== i) })}><${Icon} name="x" size=${11} /></button>
+            </div>`)}
+          </div>` : null}
+        <input class="input drawer-sub-input" value=${subInput} placeholder="Добавить подзадачу…" aria-label="Новая подзадача"
+          onInput=${(e) => setSubInput(e.target.value)} onKeyDown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); addSub(); } }} />
+      </div>
+
+      <div class="drawer-foot">
+        <button class="btn" onClick=${() => onConvert(t)}><${Icon} name="file-plus" size=${14} /> Превратить в страницу</button>
+        <span class="grow"></span>
+        <button class="btn danger-ghost" onClick=${async () => {
+          if (await confirmBox('Удалить задачу?', `«${t.title}» будет удалена без возможности восстановления.`)) { S.deleteTask(t.id); close(); }
+        }}><${Icon} name="trash-2" size=${14} /></button>
+      </div>
     </div>
   </div>`;
 }
 
 // MARK: - Композер
 
-function Composer({ onAdd }) {
+function Composer({ spaceId, onAdd, inputRef }) {
   const [title, setTitle] = useState('');
   const [priority, setPriority] = useState('none');
   const [due, setDue] = useState(null);
@@ -159,12 +263,12 @@ function Composer({ onAdd }) {
   const submit = () => {
     const v = title.trim();
     if (!v) return;
-    onAdd({ title: v, priority, due });
+    onAdd({ title: v, priority, due, status: 'todo', spaceId });
     setTitle(''); setPriority('none'); setDue(null);
   };
   return html`<div class="task-composer">
     <span class="faint" style="display:flex"><${Icon} name="circle-plus" size=${16} /></span>
-    <input value=${title} placeholder="Новая задача…" aria-label="Новая задача" onInput=${(e) => setTitle(e.target.value)}
+    <input ref=${inputRef} value=${title} placeholder="Новая задача…" aria-label="Новая задача" onInput=${(e) => setTitle(e.target.value)}
       onKeyDown=${(e) => { if (e.key === 'Enter') submit(); }} />
     ${pri ? html`<button class="task-chip as-btn" style=${{ '--tc': pri.color }} onClick=${(e) => pickPriority(e.currentTarget, priority, setPriority)}>
         <${Icon} name="flag" size=${11} /> ${pri.title}</button>`
@@ -176,27 +280,17 @@ function Composer({ onAdd }) {
   </div>`;
 }
 
-// MARK: - Раздел
+// MARK: - Доска
 
-const EMPTY_TEXT = {
-  active: 'Активных задач нет — всё сделано.',
-  today: 'На сегодня задач с дедлайном нет.',
-  overdue: 'Просроченных задач нет. Так держать.',
-  nodate: 'Свободных задач без срока нет.',
-  done: 'Выполненных задач пока нет.',
-  all: 'Задач пока нет — добавьте первую выше.',
-};
-
-export function TasksView() {
+function Board({ space }) {
   const db = S.useData();
-  const [list, setList] = useState(null); // чек-листы со страниц — с сервера
-  const [filter, setFilter] = useState('active');
-  const [showDone, setShowDone] = useState(false);
-  const [completing, setCompleting] = useState(() => new Set());
+  const [openId, setOpenId] = useState(null);
+  const [doneOpen, setDoneOpen] = useState(false);
+  const [overCol, setOverCol] = useState(null);
+  const [quick, setQuick] = useState(null); // колонка быстрого добавления через «+»
+  const [quickTitle, setQuickTitle] = useState('');
+  const composerRef = useRef();
   const entered = useRef(new Map());
-  const load = () => S.tasks().then(setList).catch(() => setList([]));
-  useEffect(() => { load(); }, [db.pages.length]);
-  useInterval(load, 60_000);
 
   // Карточка «свежая», пока не прошло 700 мс с первого появления: одноразовая анимация входа.
   const isFresh = (key) => {
@@ -205,88 +299,104 @@ export function TasksView() {
     return now - entered.current.get(key) < 700;
   };
 
-  const toggle = (t) => {
-    if (t.kind === 'check') {
-      setList((l) => l.map((x) => (x === t ? { ...x, done: !x.done } : x)));
-      S.setTask(t, !t.done).catch(() => load());
-      return;
-    }
-    if (completing.has(t.key) || t.done) { if (t.done) S.updateTask(t.id, { done: false }); return; }
-    setCompleting((s) => new Set(s).add(t.key));
-    setTimeout(() => {
-      S.updateTask(t.id, { done: true });
-      setCompleting((s) => { const n = new Set(s); n.delete(t.key); return n; });
-    }, 420);
-  };
+  const tasks = db.tasks.filter((t) => t.spaceId === space.id);
+  const members = db.members[space.id] || [];
+  const meId = S.me()?.id;
+  const myCount = tasks.filter((t) => !t.done && t.assignee === meId).length;
 
-  const remove = (t) => { if (t.kind === 'task') S.deleteTask(t.id); };
-
-  /** Задача → страница: содержимое задачи становится страницей, сама задача закрывается. */
+  /** Задача → страница: содержимое задачи становится страницей в этом пространстве, задача закрывается. */
   const convert = (t) => {
-    const spaceId = (t.spaceId && S.space(t.spaceId)) ? t.spaceId : (db.spaces[0]?.id || S.createSpace('Личное', '🪐'));
     const content = t.notes ? toJson(fromMarkdown(t.notes)) : '';
-    const id = S.createPage(spaceId, null, t.title, content);
-    if (t.kind === 'check') { S.setTask(t, true).catch(() => {}); } else { S.deleteTask(t.id); }
+    const id = S.createPage(t.spaceId || space.id, null, t.title, content);
+    S.deleteTask(t.id);
+    setOpenId(null);
     open({ type: 'page', id });
     toast('Задача превращена в страницу');
   };
 
-  const clearDone = async () => {
-    const n = db.tasks.filter((t) => t.done).length;
-    if (!n) return;
-    if (!await confirmBox('Очистить выполненные?', `Будет удалено задач: ${n}. Страницы и чек-листы не затрагиваются.`, { ok: 'Очистить' })) return;
-    db.tasks.filter((t) => t.done).forEach((t) => S.deleteTask(t.id));
+  const colTasks = (c) => tasks.filter((t) => statusOf(t) === c.id).sort(byDue);
+  const dropProps = (c) => ({
+    onDragOver: (e) => { if (e.dataTransfer.types.includes('text/saturn-task')) { e.preventDefault(); setOverCol(c.id); } },
+    onDragLeave: () => setOverCol((x) => (x === c.id ? null : x)),
+    onDrop: (e) => {
+      const id = e.dataTransfer.getData('text/saturn-task');
+      setOverCol(null);
+      if (id) S.updateTask(id, { status: c.id });
+    },
+  });
+
+  const startQuick = (c) => { setQuick(c.id); setQuickTitle(''); };
+  const submitQuick = () => {
+    const v = quickTitle.trim();
+    if (!v) { setQuick(null); return; }
+    const t = S.createTask({ title: v, status: quick, spaceId: space.id });
+    setQuick(null); setOpenId(t.id);
   };
 
-  const mine = db.tasks.map((t) => ({ ...t, kind: 'task', key: `t:${t.id}` }));
-  const checks = (list || []).map((t) => ({ ...t, kind: 'check', key: `c:${t.pageId}:${t.block}:${t.path.join('.')}` }));
-  const all = [...mine, ...checks];
-  const open_ = all.filter((t) => !t.done).sort(byDue);
-  const done = all.filter((t) => t.done).sort((a, b) => (b.due ?? 0) - (a.due ?? 0));
+  const empty = !tasks.length;
+  const openTask = openId ? db.tasks.find((t) => t.id === openId) : null;
 
-  const todayEnd = dayStart(Date.now()) + DAY;
-  const nowStart = dayStart(Date.now());
-  const counts = {
-    all: all.length, active: open_.length, done: done.length,
-    today: open_.filter((t) => t.due && t.due <= todayEnd).length,
-    overdue: open_.filter((t) => t.due && t.due < nowStart).length,
-    nodate: open_.filter((t) => !t.due).length,
-  };
-  const shown = filter === 'done' ? done
-    : filter === 'all' || filter === 'active' ? open_
-    : filter === 'today' ? open_.filter((t) => t.due && t.due <= todayEnd)
-    : filter === 'overdue' ? open_.filter((t) => t.due && t.due < nowStart)
-    : open_.filter((t) => !t.due);
-  const grouped = filter === 'active' || filter === 'all';
-  const groups = grouped ? GROUP_KEYS.map((k) => [k, shown.filter((t) => dueInfo(t).key === k)]).filter(([, l]) => l.length) : [['flat', shown]];
-
-  const card = (t, i) => html`<${TaskCard} key=${t.key} t=${t} index=${i} fresh=${isFresh(t.key)}
-    completing=${completing.has(t.key)} onToggle=${toggle} onConvert=${convert} onDelete=${remove} />`;
-
-  return html`<div class="scroll"><div class="tasks-view">
-    <${SectionHead} label="Продуктивность" title="Задачи" italic="под контролем"
-      subtitle="Отдельные задачи со сроками и приоритетами — рядом с чек-листами со всех страниц. Любую задачу можно превратить в страницу.">
-      ${done.length && grouped ? html`<button class="btn small" onClick=${clearDone}>Очистить выполненные</button>` : null}<//>
-    <${Composer} onAdd=${(data) => S.createTask(data)} />
-    <div class="task-pills">
-      ${FILTERS.map((f) => html`<button key=${f.id} class=${'task-pill' + (filter === f.id ? ' on' : '')} style=${{ '--pc': f.color }}
-        aria-pressed=${filter === f.id} onClick=${() => setFilter(f.id)}>
-        <${Icon} name=${f.icon} size=${13} /> ${f.title} <span class="n">${counts[f.id]}</span></button>`)}
+  return html`<div class="scroll"><div class="tasks-view board-view">
+    <${SectionHead} label="Командная работа" title="Задачи" italic=${space.name}
+      subtitle="Канбан пространства: перетаскивайте карточки между колонками, назначайте исполнителей, сроки и теги. Нажмите на карточку, чтобы открыть детали.">
+      ${myCount ? html`<span class="task-chip" title="Назначено на вас"><${Icon} name="user" size=${11} /> На мне: ${myCount}</span>` : null}<//>
+    <${Composer} spaceId=${space.id} inputRef=${composerRef} onAdd=${(data) => S.createTask(data)} />
+    <div class="board">
+        ${COLUMNS.map((c) => {
+          const list = colTasks(c);
+          const folded = c.id === 'done' && !doneOpen;
+          return html`<div key=${c.id} class=${'board-col' + (overCol === c.id ? ' over' : '')} ...${dropProps(c)}>
+            <div class="board-col-h">
+              <span class="board-dot" style=${{ background: c.color }}></span>
+              <span class="board-col-t">${c.title}</span>
+              <span class="board-col-n">${list.length}</span>
+              <span class="grow"></span>
+              ${c.id === 'done'
+                ? html`<button class="icon-btn" style="width:22px;height:22px" title=${folded ? 'Развернуть' : 'Свернуть'} onClick=${() => setDoneOpen(!doneOpen)}>
+                    <${Icon} name=${folded ? 'chevron-right' : 'chevron-down'} size=${13} /></button>`
+                : html`<button class="icon-btn" style="width:22px;height:22px" title="Быстрая задача" onClick=${() => startQuick(c)}>
+                    <${Icon} name="plus" size=${13} /></button>`}
+            </div>
+            ${folded ? null : html`<div class="board-list">
+              ${c.id === quick ? html`<div class="board-quick">
+                  <input value=${quickTitle} placeholder="Название задачи…" aria-label="Быстрая задача" autofocus
+                    onInput=${(e) => setQuickTitle(e.target.value)}
+                    onKeyDown=${(e) => { if (e.key === 'Enter') submitQuick(); if (e.key === 'Escape') setQuick(null); }}
+                    onBlur=${submitQuick} />
+                </div>` : null}
+              ${list.map((t, i) => html`<${BoardCard} key=${t.id} t=${t} index=${i} fresh=${isFresh(t.id)} members=${members} onOpen=${(x) => setOpenId(x.id)} />`)}
+              ${!list.length && c.id !== quick ? html`<div class="board-col-empty">${c.id === 'done' ? 'Готовых пока нет' : 'Перетащите задачу сюда'}</div>` : null}
+            </div>`}
+          </div>`;
+        })}
     </div>
-    ${groups.length ? groups.map(([k, items]) => html`<div key=${k}>
-        ${grouped ? html`<div class="task-group-h"><span style=${k === 'overdue' ? { color: '#FF453A' } : null}>${GROUP_TITLES[k]}</span>
-          <span class="faint" style="font-weight:600;text-transform:none;letter-spacing:0">${items.length}</span></div>` : null}
-        <div class="task-grid">${items.map(card)}</div>
-      </div>`)
-      : html`<div class="tasks-empty">
-          <${SaturnMascot} size=${56} planet=${S.setting('saturn.planet') || 'sky'} ring=${S.setting('saturn.ring') || 'violet'} />
-          <div class="muted">${EMPTY_TEXT[filter]}</div>
-        </div>`}
-    ${grouped && done.length ? html`<div style="margin-top:20px">
-        <button class="task-group-h as-toggle" style="width:100%;border:0;background:none;padding:0;text-align:left" onClick=${() => setShowDone(!showDone)} aria-expanded=${showDone}>
-          <${Icon} name=${showDone ? 'chevron-down' : 'chevron-right'} size=${13} /> Выполнено
-          <span class="faint" style="font-weight:600;text-transform:none;letter-spacing:0">${done.length}</span><//>
-        ${showDone ? html`<div class="task-grid">${done.map(card)}</div>` : null}
-      </div>` : null}
+    ${openTask ? html`<${Drawer} t=${openTask} space=${space} close=${() => setOpenId(null)} onConvert=${convert} />` : null}
   </div></div>`;
+}
+
+// MARK: - Личное пространство: раздел недоступен
+
+function TasksUpsell() {
+  const team = S.db.spaces.filter((s) => S.spaceType(s) === 'team');
+  return html`<div class="scroll"><div class="tasks-view">
+    <div class="tasks-empty">
+      <${SaturnMascot} size=${56} planet=${S.setting('saturn.planet') || 'sky'} ring=${S.setting('saturn.ring') || 'violet'} />
+      <div style="font-weight:600">Задачи — часть командного пространства</div>
+      <div class="muted" style="max-width:360px;text-align:center">Переключитесь на командное пространство внизу сайдбара — там доска с колонками, исполнителями, сроками и тегами.</div>
+      ${team.length
+        ? html`<div class="row" style="gap:8px;flex-wrap:wrap;justify-content:center">
+            ${team.map((s) => html`<button key=${s.id} class="btn" onClick=${() => S.setActiveSpace(s.id)}>${s.icon ? html`<span>${s.icon} </span>` : null}${s.name}</button>`)}</div>`
+        : html`<button class="btn primary" onClick=${() => newSpaceDialog((id) => S.setActiveSpace(id))}>Создать командное пространство</button>`}
+    </div>
+  </div></div>`;
+}
+
+// MARK: - Раздел
+
+export function TasksView() {
+  S.useData();
+  useInterval(() => S.pullChanges(), 60_000);
+  const space = S.activeSpace();
+  if (S.spaceType(space) !== 'team') return html`<${TasksUpsell} />`;
+  return html`<${Board} key=${space.id} space=${space} />`;
 }

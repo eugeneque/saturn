@@ -10,6 +10,7 @@ import { toast } from './ui.js';
 export const db = {
   spaces: [], folders: [], pages: [], invitations: [], team: [], widgets: [], settings: {}, events: [], models: [],
   mailAccounts: [], mailFolders: [], calAccounts: [], meetings: [], secrets: new Set(), tasks: [],
+  sharedPages: [], members: {},
 };
 
 let version = 0;
@@ -60,6 +61,11 @@ export async function reload() {
   db.meetings = b.meeting;
   db.secrets = new Set(b.secrets);
   db.tasks = b.task || [];
+  db.sharedPages = b.sharedPages || [];
+  db.members = b.members || {};
+  // Чужие страницы, открытые мне по приглашению: живут в списке «Сторонние», но открываются как обычные.
+  // spaceId у них — чужое пространство, поэтому ни в одно дерево не попадут.
+  db.pages = [...db.pages, ...db.sharedPages.filter((sp) => !db.pages.some((p) => p.id === sp.id))];
   changed();
   if ([...sync().pages.keys()].some(id => sync().busy(id))) { clearTimeout(flushTimer); flushTimer = setTimeout(flushPages, 1000); }
   if (remote.size) remoteListeners.forEach((fn) => fn(remote));
@@ -105,8 +111,21 @@ export function pageCount(folderId) {
 }
 
 // Пространства
-export function createSpace(name, icon = '') {
-  const s = { id: uid(), name, icon, sort: (db.spaces.at(-1)?.sort ?? 0) + 1 };
+/** Тип: личное (только вы) или командное (раздел «Задачи», приглашения). Явное поле type, иначе — по участникам. */
+export const spaceType = (s) => (s ? (s.type || ((s.shared || db.team.includes(s.id)) ? 'team' : 'personal')) : 'personal');
+/** Пространство, выбранное в переключателе внизу сайдбара. */
+export const activeSpaceId = () => {
+  const id = setting('space.active');
+  return db.spaces.some((s) => s.id === id) ? id : (db.spaces[0]?.id ?? null);
+};
+export const activeSpace = () => space(activeSpaceId());
+export function setActiveSpace(id) { if (space(id)) setSetting('space.active', id); }
+
+/** Я: {id, name, email} текущего пользователя (для исполнителей задач и фильтров). */
+export const me = () => store.get('saturn.me')?.user || null;
+
+export function createSpace(name, icon = '', type = 'personal') {
+  const s = { id: uid(), name, icon, type, sort: (db.spaces.at(-1)?.sort ?? 0) + 1 };
   db.spaces.push(s); changed();
   putRecord('space', s, s.sort);
   return s.id;
@@ -124,8 +143,9 @@ export function deleteSpace(id) {
 }
 
 // Папки
-export function createFolder(spaceId, parentId = null, name = 'Новая папка') {
-  const f = { id: uid(), spaceId, parentId, name, sort: Date.now() };
+/** type: 'folder' (может быть вложена в проект) или 'project' (только корень пространства). */
+export function createFolder(spaceId, parentId = null, name = 'Новая папка', type = 'folder') {
+  const f = { id: uid(), spaceId, parentId, name, type: type === 'project' ? 'project' : 'folder', sort: Date.now() };
   db.folders.push(f); changed(); putRecord('folder', f, f.sort);
   return f.id;
 }
@@ -240,17 +260,22 @@ export function setAllWidgetsStyle(style) {
 }
 
 // MARK: - Задачи (отдельные сущности, а не страницы; чек-листы со страниц — S.tasks() на сервере)
-/** data: { title, notes?, done?, due?, priority?, spaceId?, pageId? } — due — метка времени, приоритет: none|low|medium|high. */
+/** data: { title, notes?, done?, status?, due?, priority?, spaceId?, pageId?, assignee?, tags?, subtasks? }.
+ * status: todo | progress | done; done дублирует status == 'done' для обратной совместимости (виджет, фильтры). */
 export function createTask(data) {
   const now = Date.now();
-  const t = { notes: '', done: false, due: null, priority: 'none', spaceId: null, pageId: null, ...data, id: uid(), created: now, sort: now };
+  const status = data.status || (data.done ? 'done' : 'todo');
+  const t = { notes: '', done: false, due: null, priority: 'none', spaceId: null, pageId: null, assignee: null, tags: [], subtasks: [], ...data, status, done: status === 'done', id: uid(), created: now, sort: now };
   db.tasks.push(t); changed();
   putRecord('task', t, t.sort);
   return t;
 }
 export function updateTask(id, patch) {
   const t = db.tasks.find((x) => x.id === id); if (!t) return;
-  Object.assign(t, patch); changed();
+  Object.assign(t, patch);
+  if ('status' in patch) t.done = t.status === 'done';
+  if ('done' in patch && !('status' in patch)) t.status = t.done ? 'done' : (t.status === 'done' ? 'todo' : t.status);
+  changed();
   putRecord('task', t, t.sort);
 }
 export function deleteTask(id) {
@@ -258,6 +283,11 @@ export function deleteTask(id) {
   changed(); deleteRecord('task', id);
 }
 export const taskById = (id) => db.tasks.find((t) => t.id === id);
+
+// MARK: - Доступ к странице по приглашению («Сторонние»)
+export const pageShares = (id) => api(`/v1/w/pages/${encodeURIComponent(id)}/shares`).then((r) => r.shares);
+export const sharePage = (id, email) => api(`/v1/w/pages/${encodeURIComponent(id)}/share`, { email }).then(() => reload());
+export const unsharePage = (id, email) => api(`/v1/w/pages/${encodeURIComponent(id)}/share/delete`, { email }).then(() => reload());
 
 // Прочие записи (события, модели, ящики, календари, встречи)
 const LISTS = { event: 'events', model: 'models', mailAccount: 'mailAccounts', mailFolder: 'mailFolders', calAccount: 'calAccounts', meeting: 'meetings', task: 'tasks' };
@@ -286,12 +316,12 @@ export const DEFAULT_WIDGETS = ['weather', 'mail', 'calendar', 'news'];
 /** Пустой аккаунт: пространства из онбординга (или «Личное» и «Работа»), приветствие и виджеты — как seed() в macOS. */
 export async function seed(spaces) {
   const { defaultSize } = await import('./widgets/kinds.js');
-  const list = spaces?.length ? spaces : [{ name: 'Личное', icon: '🪐' }, { name: 'Работа', icon: '💼' }];
+  const list = spaces?.length ? spaces : [{ name: 'Личное', icon: '🪐', type: 'personal' }, { name: 'Работа', icon: '💼', type: 'team' }];
   const ops = [];
   const now = Date.now();
   const ids = list.map((s, i) => {
     const id = uid();
-    ops.push({ kind: 'space', id, data: { name: s.name, icon: s.icon }, sort: i + 1 });
+    ops.push({ kind: 'space', id, data: { name: s.name, icon: s.icon, type: s.type || 'personal' }, sort: i + 1 });
     return id;
   });
   const ideas = uid();

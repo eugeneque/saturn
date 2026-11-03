@@ -67,6 +67,8 @@ CREATE TABLE IF NOT EXISTS w_public_pages (
 );
 CREATE TABLE IF NOT EXISTS w_page_recovery(user_id TEXT NOT NULL, source_id TEXT NOT NULL, recovery_id TEXT NOT NULL, copy_id TEXT NOT NULL, PRIMARY KEY(user_id, source_id, recovery_id));
 CREATE TABLE IF NOT EXISTS w_space_members (owner_id TEXT NOT NULL, space_id TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY(owner_id, space_id, user_id));
+-- Доступ к отдельной странице: страница остаётся в «Личном» пространстве владельца, у приглашённого висит в «Сторонних».
+CREATE TABLE IF NOT EXISTS w_page_shares (owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, page_id TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, PRIMARY KEY(owner_id, page_id, user_id));
 CREATE TABLE IF NOT EXISTS w_space_invites (token_hash TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, space_id TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS w_space_email_invites (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, space_id TEXT NOT NULL, sender_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, email TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL, decided_at INTEGER);
 CREATE UNIQUE INDEX IF NOT EXISTS w_invite_pending ON w_space_email_invites(owner_id, space_id, email) WHERE status='pending';
@@ -149,7 +151,9 @@ export function pageList(userId: string) {
 // Старые клиенты не должны обходить объединение и заменять общую страницу целиком.
 function requireMergeForShared(owner: string, id: string) {
     const page = pageRow(owner, id);
-    if (page && one('SELECT 1 FROM w_space_members WHERE owner_id = ? AND space_id = ? LIMIT 1', owner, page.space_id)) {
+    const sharedSpace = page && one('SELECT 1 FROM w_space_members WHERE owner_id = ? AND space_id = ? LIMIT 1', owner, page.space_id);
+    const sharedPage = one('SELECT 1 FROM w_page_shares WHERE owner_id = ? AND page_id = ? LIMIT 1', owner, id);
+    if (sharedSpace || sharedPage) {
         throw new HttpError(409, 'Обновите приложение: общие страницы сохраняются с объединением изменений', 'merge_required');
     }
 }
@@ -210,6 +214,7 @@ export function deletePage(userId: string, id: string) {
     const old = pageRow(userId, id);
     if (old) notifyDeleted(userId, old.space_id, 'page', id);
     run('DELETE FROM w_pages WHERE user_id = ? AND id = ?', userId, id);
+    run('DELETE FROM w_page_shares WHERE owner_id = ? AND page_id = ?', userId, id);
     tombstone(userId, 'page', id);
 }
 
@@ -333,10 +338,27 @@ function itemOwner(userId: string, kind: 'page' | 'folder', id: string): string 
         const item = kind === 'page' ? pageRow(m.owner_id, id) : record(m.owner_id, kind, id);
         if (item && (kind === 'page' ? (item as PageRow).space_id : (item as any).spaceId) === m.space_id && record(m.owner_id, 'space', m.space_id)) return m.owner_id;
     }
+    if (kind === 'page') {
+        // Доступ по приглашению на страницу: страница лежит у владельца в его пространстве.
+        const sh = one<{owner_id: string}>('SELECT owner_id FROM w_page_shares WHERE user_id=? AND page_id=?', userId, id);
+        if (sh && pageRow(sh.owner_id, id)) return sh.owner_id;
+    }
     throw new HttpError(404, 'Объект не найден');
 }
+/** Доступ к странице: владелец, участник пространства или приглашённый на страницу. Приглашённый редактирует содержимое, но не управляет страницей. */
+function pageAccess(userId: string, id: string): { owner: string; via: 'own' | 'space' | 'share' } {
+    if (pageRow(userId, id)) return { owner: userId, via: 'own' };
+    const members = all<{owner_id: string; space_id: string}>('SELECT owner_id, space_id FROM w_space_members WHERE user_id=?', userId);
+    for (const m of members) {
+        const p = pageRow(m.owner_id, id);
+        if (p && p.space_id === m.space_id && record(m.owner_id, 'space', m.space_id)) return { owner: m.owner_id, via: 'space' };
+    }
+    const sh = one<{owner_id: string}>('SELECT owner_id FROM w_page_shares WHERE user_id=? AND page_id=?', userId, id);
+    if (sh && pageRow(sh.owner_id, id)) return { owner: sh.owner_id, via: 'share' };
+    throw new HttpError(404, 'Страница не найдена');
+}
 function shared(userId: string) {
-    return all<{owner_id: string; space_id: string}>(`SELECT m.owner_id, m.space_id FROM w_space_members m JOIN w_records r ON r.user_id=m.owner_id AND r.kind='space' AND r.id=m.space_id WHERE m.user_id=?`, userId);
+    return all<{owner_id: string; space_id: string}>(`SELECT m.owner_id, m.space_id FROM w_space_members m JOIN w_records r ON r.user_id=m.owner_id AND r.kind='space' AND r.id=m.space_id WHERE m.user_id=? AND m.owner_id<>m.user_id`, userId);
 }
 /** Командные пространства (Teamspaces в сайдбаре): свои, куда кого-то пригласили, и чужие, куда пригласили нас. Остальные — личные. */
 function teamSpaces(userId: string) {
@@ -403,6 +425,25 @@ ws.on('GET', '/v1/w/bootstrap', (c) => {
         (out.folder as any[]).push(...records(m.owner_id, 'folder').filter(f => f.spaceId === m.space_id));
         (out.pages as any[]).push(...pageList(m.owner_id).filter(p => p.spaceId === m.space_id));
     }
+    // Страницы, куда пригласили напрямую: остаются у владельца в его пространстве, у приглашённого — в «Сторонних».
+    out.sharedPages = all<{owner_id: string; page_id: string}>(
+        'SELECT s.owner_id, s.page_id FROM w_page_shares s JOIN w_pages p ON p.user_id = s.owner_id AND p.id = s.page_id WHERE s.user_id = ?', user.id)
+        .map((s) => {
+            const p = pageRow(s.owner_id, s.page_id)!;
+            const o = one<{name: string | null; email: string}>('SELECT name, email FROM users WHERE id = ?', s.owner_id)!;
+            return { ...pageMeta(p), owner: { id: s.owner_id, name: o.name || '', email: o.email } };
+        });
+    // Участники командных пространств (для назначения задач): владелец + члены.
+    const members: Record<string, {id: string; name: string; email: string}[]> = {};
+    for (const sid of out.team as string[]) {
+        const owner = spaceOwner(user.id, sid);
+        const ids = [...new Set([owner, ...all<{user_id: string}>('SELECT user_id FROM w_space_members WHERE owner_id = ? AND space_id = ?', owner, sid).map(r => r.user_id)])];
+        members[sid] = ids.map((id) => {
+            const u = one<{name: string | null; email: string}>('SELECT name, email FROM users WHERE id = ?', id)!;
+            return { id, name: u.name || '', email: u.email };
+        });
+    }
+    out.members = members;
     json(c.res, 200, out);
 });
 
@@ -417,11 +458,14 @@ ws.on('POST', '/v1/w/records', (c) => {
         owner = spaceOwner(user.id, idOf(data.spaceId));
         if (!existing && record(owner, 'folder', id)) throw new HttpError(409, 'Идентификатор уже занят');
         if (data.parentId) { const parent = record(owner, 'folder', idOf(data.parentId)); if (!parent || parent.spaceId !== data.spaceId || parent.id === id) throw new HttpError(400, 'Неверная родительская папка'); }
+        if (data.type === 'project' && data.parentId) throw new HttpError(400, 'Проект создаётся только в корне пространства');
         if (existing && record(existing, 'folder', id)?.spaceId !== data.spaceId) throw new HttpError(400, 'Перенос папки между пространствами невозможен');
         if (existing && existing !== owner) throw new HttpError(400, 'Перенос между владельцами невозможен');
     }
     const { shared: _shared, ...clean } = data;
     putRecord(owner, kind, id, clean, typeof c.body.sort === 'number' ? c.body.sort : undefined);
+    // Владелец командного пространства — его участник: нужно для bootstrap.members и инвайтов.
+    if (kind === 'space' && clean.type === 'team') run('INSERT OR IGNORE INTO w_space_members VALUES (?, ?, ?)', owner, id, user.id);
     json(c.res, 200, record(owner, kind, id));
 });
 
@@ -464,12 +508,14 @@ ws.on('POST', '/v1/w/batch', (c) => {
 
 // Публиковать можно собственные страницы и страницы общих пространств, где пользователь участник; токен не раскрывает владельца.
 ws.on('GET', '/v1/w/pages/:id/public', c => {
-    const user = member(c), id = idOf(c.params.id), owner = itemOwner(user.id, 'page', id);
+    const user = member(c), id = idOf(c.params.id), { owner, via } = pageAccess(user.id, id);
+    if (via === 'share') throw new HttpError(403, 'Публиковать страницу может владелец');
     const link = one<{token: string}>('SELECT token FROM w_public_pages WHERE user_id=? AND page_id=?', owner, id);
     json(c.res, 200, { token: link?.token ?? null });
 });
 ws.on('POST', '/v1/w/pages/:id/public', c => {
-    const user = member(c), id = idOf(c.params.id), owner = itemOwner(user.id, 'page', id);
+    const user = member(c), id = idOf(c.params.id), { owner, via } = pageAccess(user.id, id);
+    if (via === 'share') throw new HttpError(403, 'Публиковать страницу может владелец');
     if (c.body.revoke === true) {
         run('DELETE FROM w_public_pages WHERE user_id=? AND page_id=?', owner, id);
         return json(c.res, 200, { token: null });
@@ -492,6 +538,39 @@ ws.on('GET', '/v1/w/pages/:id', (c) => {
     const p = pageRow(itemOwner(user.id, 'page', c.params.id), c.params.id);
     if (!p) throw new HttpError(404, 'Страница не найдена');
     json(c.res, 200, { ...pageMeta(p), content: p.content });
+});
+
+// MARK: - Доступ к странице по приглашению («Сторонние» у приглашённого)
+
+/** Кто имеет доступ к странице по приглашению. Видит владелец и участники пространства. */
+ws.on('GET', '/v1/w/pages/:id/shares', c => {
+    const user = member(c), id = idOf(c.params.id), { owner, via } = pageAccess(user.id, id);
+    if (via === 'share') throw new HttpError(403, 'Управлять доступом может владелец страницы');
+    const shares = all<{user_id: string; name: string | null; email: string}>(
+        'SELECT s.user_id, u.name, u.email FROM w_page_shares s JOIN users u ON u.id = s.user_id WHERE s.owner_id = ? AND s.page_id = ? ORDER BY s.created_at', owner, id)
+        .map(s => ({ userId: s.user_id, name: s.name || '', email: s.email }));
+    json(c.res, 200, { shares });
+});
+ws.on('POST', '/v1/w/pages/:id/share', c => {
+    const user = member(c), id = idOf(c.params.id), { owner, via } = pageAccess(user.id, id);
+    if (via === 'share') throw new HttpError(403, 'Управлять доступом может владелец страницы');
+    const email = str(c.body.email, 320).trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'Укажите корректную почту');
+    if (email === user.email.toLowerCase()) throw new HttpError(400, 'Это ваша страница');
+    const target = one<{id: string}>('SELECT id FROM users WHERE lower(email) = ?', email);
+    if (!target) throw new HttpError(404, 'Пользователь с такой почтой не зарегистрирован в Saturn');
+    if (target.id === owner) throw new HttpError(400, 'Это ваша страница');
+    run('INSERT OR IGNORE INTO w_page_shares (owner_id, page_id, user_id, created_at) VALUES (?, ?, ?, ?)', owner, id, target.id, Date.now());
+    json(c.res, 200, { ok: true });
+});
+ws.on('POST', '/v1/w/pages/:id/share/delete', c => {
+    const user = member(c), id = idOf(c.params.id), { owner, via } = pageAccess(user.id, id);
+    if (via === 'share') throw new HttpError(403, 'Управлять доступом может владелец страницы');
+    const email = str(c.body.email, 320).trim().toLowerCase();
+    const target = one<{id: string}>('SELECT id FROM users WHERE lower(email) = ?', email);
+    if (!target) throw new HttpError(404, 'Пользователь не найден');
+    run('DELETE FROM w_page_shares WHERE owner_id = ? AND page_id = ? AND user_id = ?', owner, id, target.id);
+    json(c.res, 200, { ok: true });
 });
 
 /** Трёхстороннее объединение страницы: база, локальные изменения и актуальная серверная версия. */
@@ -559,7 +638,11 @@ ws.on('POST', '/v1/w/pages/:id', (c) => {
     const id = idOf(c.params.id);
     let owner: string;
     try { owner = itemOwner(user.id, 'page', id); } catch { owner = spaceOwner(user.id, idOf(c.body.spaceId)); }
-    if (owner !== user.id && pageRow(owner, id)) { const existing = pageRow(owner, id)!; if (spaceOwner(user.id, existing.space_id) !== owner) throw new HttpError(404, 'Страница не найдена'); }
+    if (owner !== user.id && pageRow(owner, id)) {
+        const existing = pageRow(owner, id)!;
+        const viaShare = !!one('SELECT 1 FROM w_page_shares WHERE owner_id=? AND page_id=? AND user_id=?', owner, id, user.id);
+        if (!viaShare && spaceOwner(user.id, existing.space_id) !== owner) throw new HttpError(404, 'Страница не найдена');
+    }
     const targetSpace = String(c.body.spaceId || pageRow(owner, id)?.space_id || '');
     if (c.body.folderId) { const folder = record(owner, 'folder', idOf(c.body.folderId)); if (!folder || folder.spaceId !== targetSpace) throw new HttpError(400, 'Неверная папка'); }
     if (c.body.spaceId && spaceOwner(user.id, idOf(c.body.spaceId)) !== owner) throw new HttpError(400, 'Перенос между владельцами невозможен');
@@ -704,6 +787,7 @@ ws.on('POST', '/v1/w/sync', (c) => {
                 if (!existing && record(owner, kind, id)) throw new HttpError(409, 'Идентификатор уже занят');
                 if (existing && (existing !== owner || record(existing, kind, id)?.spaceId !== data.spaceId)) throw new HttpError(400, 'Перенос папки между пространствами невозможен');
                 if (data.parentId) { const parent = record(owner, kind, idOf(data.parentId)); if (!parent || parent.spaceId !== data.spaceId || parent.id === id) throw new HttpError(400, 'Неверная родительская папка'); }
+                if (data.type === 'project' && data.parentId) throw new HttpError(400, 'Проект создаётся только в корне пространства');
             }
             if (op.deleted) {
                 removeRecord(owner, kind, id);

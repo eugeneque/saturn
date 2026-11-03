@@ -193,15 +193,38 @@ export function PageView({ id }) {
     setProcessing(null);
   }
 
-  const shared = S.db.team.includes(p.spaceId) || S.space(p.spaceId)?.shared;
+  /** Страница, открытая мне по приглашению («Сторонние»): делиться ей может только владелец. */
+  const foreign = S.db.sharedPages.some((sp) => sp.id === id);
+  const shared = foreign || S.db.team.includes(p.spaceId) || S.space(p.spaceId)?.shared;
   const copyLink = () => {
     const ShareDialog = ({ close }) => {
       const [link, setLink] = useState(null);
       const [loading, setLoading] = useState(true);
       const [busy, setBusy] = useState(false);
       const [error, setError] = useState('');
+      const [shares, setShares] = useState(null);
+      const [email, setEmail] = useState('');
       const endpoint = `/v1/w/pages/${encodeURIComponent(id)}/public`;
-      useEffect(() => { S.created(id).then(() => api(endpoint)).then(r => setLink(r.token)).catch(e => setError(e.message)).finally(() => setLoading(false)); }, []);
+      useEffect(() => {
+        S.created(id).then(() => api(endpoint)).then(r => setLink(r.token)).catch(e => setError(e.message)).finally(() => setLoading(false));
+        if (!foreign) S.pageShares(id).then(setShares).catch(() => setShares([]));
+      }, []);
+      const invite = async () => {
+        const v = email.trim();
+        if (!v) return;
+        setBusy(true); setError('');
+        try {
+          await S.created(id);
+          await S.sharePage(id, v);
+          setShares((await S.pageShares(id)).shares);
+          setEmail('');
+          toast('Страница открыта приглашённому');
+        } catch (e) { setError(e.message); } finally { setBusy(false); }
+      };
+      const unshare = async (u) => {
+        try { await S.unsharePage(id, u.email); setShares(shares.filter((x) => x.userId !== u.userId)); }
+        catch (e) { setError(e.message); }
+      };
       const change = async revoke => {
         setBusy(true); setError('');
         try {
@@ -214,14 +237,31 @@ export function PageView({ id }) {
         } catch (e) { setError(e.message); } finally { setBusy(false); }
       };
       const url = link ? new URL(`public.html#${link}`, document.baseURI).href : '';
-      return html`<div class="public-share">
-        <div class="public-share-top"><div class="public-share-icon"><${Icon} name="link" /></div><button class="icon-btn" onClick=${close} aria-label="Закрыть">×</button></div>
-        <h2>Сделать страницу публичной?</h2>
-        <p class="muted">Любой, у кого есть ссылка, сможет открыть страницу без входа. Изменения на странице будут видны по ссылке.</p>
-        <div class="public-share-card"><strong>Публичная ссылка</strong><p class="muted">${link ? 'Доступна для просмотра всем, у кого есть ссылка' : 'Создайте ссылку, чтобы поделиться страницей'}</p>
+      return html`<div class="modal-head"><div style="font-weight:600;font-size:15px">Поделиться страницей</div>
+        <div class="muted small ellipsis grow" style="max-width:340px">${S.title(p)}</div>
+        <button class="icon-btn" onClick=${close} aria-label="Закрыть" title="Закрыть"><${Icon} name="x" size=${16} /></button></div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:16px">
+        ${foreign ? html`<p class="muted" style="font-size:12.5px;margin:0">Страница открыта вам по приглашению — приглашать других может только её владелец.</p>` : html`
+          <div class="share-card">
+            <strong>Люди из Saturn</strong>
+            <p class="muted">Приглашённый увидит страницу в разделе «Сторонние» своего сайдбара. Страница остаётся в вашем пространстве.</p>
+            ${shares === null ? html`<${Spinner} />` : shares.length ? html`<div class="share-list">
+                ${shares.map((u) => html`<div class="row" key=${u.userId} style="gap:8px">
+                  <span class="ellipsis grow" style="font-size:13px">${u.name || u.email}</span>
+                  <button class="btn small" onClick=${() => unshare(u)}>Убрать</button></div>`)}
+              </div>` : html`<p class="muted" style="font-size:12px;margin:0">Пока никого не пригласили.</p>`}
+            <div class="row" style="gap:8px;margin-top:10px">
+              <input class="input grow" type="email" placeholder="email приглашённого" aria-label="Email приглашённого" value=${email}
+                onInput=${(e) => setEmail(e.target.value)}
+                onKeyDown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); invite(); } }} />
+              <button class="btn primary" disabled=${busy || !email.trim()} onClick=${invite}>Пригласить</button>
+            </div>
+          </div>`}
+        <div class="share-card"><strong>Публичная ссылка</strong>
+          <p class="muted">${link ? 'Доступна для просмотра всем, у кого есть ссылка' : 'Создайте ссылку, чтобы поделиться страницей с кем угодно'}</p>
           ${loading ? html`<${Spinner} />` : link ? html`<div class="public-share-link"><input class="winput" value=${url} readOnly aria-label="Публичная ссылка" onFocus=${e => e.target.select()} /><button class="btn primary" onClick=${async () => { try { await navigator.clipboard.writeText(url); toast('Ссылка скопирована'); } catch (e) { setError(e.message); } }}>Копировать</button></div><button class="public-share-revoke" disabled=${busy} onClick=${() => change(true)}>Закрыть доступ</button>` : html`<button class="btn primary" disabled=${busy} onClick=${() => change(false)}>${busy ? 'Создаём…' : 'Создать ссылку'}</button>`}
-          ${error ? html`<p class="public-share-error" role="alert">${error}</p>` : null}
         </div>
+        ${error ? html`<p class="public-share-error" role="alert">${error}</p>` : null}
       </div>`;
     };
     modal(close => html`<${ShareDialog} close=${close} />`);
@@ -296,7 +336,7 @@ export function PageView({ id }) {
         ${S.folderPath(p.folderId).map((f) => html`<span class="faint">/</span><button class="crumb" onClick=${() => open({ type: 'folder', id: f.id })}>${f.name}</button>`)}
         <span class="faint">/</span><span class="ellipsis page-bar-title" style="padding:0 6px">${S.title(p)}</span>
       </div>
-      <button class="page-access" onClick=${shareMenu}><${Icon} name=${shared ? 'users' : 'lock-keyhole'} />${shared ? 'Командная' : 'Личная'}</button>
+      <button class="page-access" onClick=${shareMenu}><${Icon} name=${foreign ? 'user-plus' : shared ? 'users' : 'lock-keyhole'} />${foreign ? 'Сторонняя' : shared ? 'Командная' : 'Личная'}</button>
       ${participants.length ? html`<span class="faint small" title=${participants.map(x => x.name).join(', ')} style="margin-right:6px">${participants.map(x => x.name).join(', ')}</span>` : null}
       <span class="faint small page-edited">Изменено ${relative(p.updated)}</span>
       <button class="btn small page-share-button" onClick=${shareMenu}><${Icon} name="lock-keyhole" /> Поделиться</button>
