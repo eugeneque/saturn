@@ -1,7 +1,7 @@
 # Сайт Saturn
 
 Лендинг закрытой беты: коротко о продукте и в самом низу — анкета на тестирование. Статика без сборки:
-`index.html`, `site.css`, `site.js`, `privacy.html`.
+`index.html`, `downloads.html` (macOS `/download/Saturn.dmg`, Windows `/download/win/Saturn-Setup.exe`, Web `/app/`), `site.css`, `site.js`, `downloads.js`, `privacy.html`.
 
 Анкета отправляет `POST /v1/beta/apply` на сервер `saturnadmin` — сайт сам ничего не хранит. Заявка появляется
 в админке (`/admin/requests`); когда её одобряют, человеку уходит письмо со ссылкой на установщик, и он может войти

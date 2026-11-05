@@ -27,11 +27,12 @@
       <a href="#features">Возможности</a>
       <a href="#meetings">Встречи</a>
       <a href="#privacy">Ваши данные</a>
+      <a href="downloads.html">Скачать</a>
     </nav>
     <div class="nav-actions"><a class="nav-about" href="#roadmap">Платформы</a><a class="btn btn-small btn-outline" href="/app/#/login" data-saturn-login>Войти в бету</a></div>
     <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Открыть меню"><span></span><span></span></button>
   </div>
-  <nav class="mobile-menu" id="mobile-menu" aria-label="Мобильное меню" hidden><a href="#features">Возможности</a><a href="#meetings">Встречи</a><a href="#privacy">Ваши данные</a><a href="#integrations">Интеграции</a><a href="#roadmap">Платформы</a><a href="#beta">Приглашения</a><a href="/app/#/login" data-saturn-login>Войти в бету</a></nav>
+  <nav class="mobile-menu" id="mobile-menu" aria-label="Мобильное меню" hidden><a href="#features">Возможности</a><a href="#meetings">Встречи</a><a href="#privacy">Ваши данные</a><a href="#integrations">Интеграции</a><a href="#roadmap">Платформы</a><a href="downloads.html">Скачать</a><a href="#beta">Приглашения</a><a href="/app/#/login" data-saturn-login>Войти в бету</a></nav>
 </header>
 <main>
   <section class="hero" aria-labelledby="hero-title">
@@ -43,8 +44,67 @@
       <div class="cta"><a class="btn hero-cta" href="#apply">Оставить заявку <span class="cta-orbit"><svg class="arr" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12 12 4M4 4h8v8"/></svg></span></a></div>
 
     </div>
-    <a class="hero-scroll" href="#features" aria-label="Перейти к возможностям"><span class="scroll-stem" aria-hidden="true">↓</span></a>
 
+  </section>
+
+  <section id="collab" class="collab" aria-label="Совместная работа в Saturn">
+    <div class="wrap">
+      <div class="cw-win" data-collab role="img" aria-label="Интерфейс Saturn: команда одновременно редактирует страницу, создаёт вложенные страницы, двигает задачи и записывает встречу">
+        <aside class="cw-side">
+          <div class="cw-logo"><svg viewBox="0 0 40 40" aria-hidden="true"><use href="#saturn-mark"/></svg><span>saturn</span></div>
+          <div class="cw-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><span>Поиск</span><kbd>⌘K</kbd></div>
+          <div class="cw-tabs"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7v8.5h-5.5V14h-5v5.5H4z"/></svg></span><span class="dot"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="17" height="12.5" rx="2.5"/><path d="m4.5 8 7.5 5.5L19.5 8"/></svg></span><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="14" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></svg></span><span class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7.5 6 9l2.5-3M4.5 15.5 6 17l2.5-3M11.5 7.5H20M11.5 15.5H20"/></svg></span><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4.5" width="13" height="15" rx="2"/><path d="M17 8.5h2.5V18a1.5 1.5 0 0 1-3 0M7.5 8.5h6M7.5 12h6M7.5 15.5h4"/></svg></span></div>
+          <p class="cw-cap">Ближайшие события</p>
+          <div class="cw-event"><b>Планёрка</b><span>сегодня, 10:00</span></div>
+          <p class="cw-cap">Страницы</p>
+          <div class="cw-tree">
+            <span class="cw-row kids" data-id="home" data-l="0" style="--l:0"><span class="cw-chev"></span><span class="cw-pi tile">🪐</span><span class="cw-rt">Команда</span></span>
+            <span class="cw-row kids on" data-id="launch" data-l="1" style="--l:1"><span class="cw-chev"></span><span class="cw-pi">🚀</span><span class="cw-rt">Запуск проекта</span><span class="cw-plus">+</span></span>
+            <span class="cw-row" data-id="research" data-l="2" style="--l:2"><span class="cw-chev"></span><span class="cw-pi">🗂</span><span class="cw-rt">Исследование</span><span class="cw-plus">+</span></span>
+            <span class="cw-row" data-id="table" data-l="1" style="--l:1"><span class="cw-chev"></span><span class="cw-pi">🗺</span><span class="cw-rt">Дорожная карта</span></span>
+            <span class="cw-row cw-addrow" data-l="1" style="--l:1"><span class="cw-chev"></span><span class="cw-pi">+</span><span class="cw-rt">Добавить</span></span>
+          </div>
+          <p class="cw-cap">Инструменты</p>
+          <span class="cw-link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></svg>Встречи</span>
+          <span class="cw-link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4.5a2 2 0 0 1 4 0V6h4a1 1 0 0 1 1 1v3h-1.5a2 2 0 0 0 0 4H18v4a1 1 0 0 1-1 1h-4v-1.5a2 2 0 0 0-4 0V19H5a1 1 0 0 1-1-1v-4h1.5a2 2 0 0 0 0-4H4V7a1 1 0 0 1 1-1h4z"/></svg>Приложения</span>
+          <span class="cw-link"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2"/><circle cx="17" cy="6" r="2"/><circle cx="17" cy="18" r="2"/><path d="m8 11 7-4M8 13l7 4"/></svg>Saturn MCP</span>
+          <div class="cw-bottom">
+            <span class="cw-link" data-rec><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></svg>Записать встречу</span>
+            <span class="cw-link"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="9" width="16" height="11" rx="1.5"/><path d="M3 9h18v-3H3zM12 6v14M12 6c-2-3.5-5-3-5-1s3 1 5 1c2 0 5 1 5-1s-3-2.5-5 1"/></svg>Что нового?</span>
+            <span class="cw-space"><span class="cw-pi">🪐</span><b>Команда</b><i></i></span>
+            <span class="cw-link"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M6 18l1.6-1.6M16.4 7.6 18 6"/></svg>Настройки</span>
+          </div>
+        </aside>
+        <div class="cw-main">
+          <div class="cw-top"><span>Команда&nbsp;/&nbsp;Запуск проекта</span><div class="cw-people"><div class="cw-avs"><span class="cw-av" style="--c:#4c8bf5">А</span><span class="cw-av" style="--c:#2fa36b">И</span><span class="cw-av" style="--c:#e8833a">М</span></div><span>3 в сети</span></div></div>
+          <div class="cw-page">
+            <div class="cw-icon"><svg viewBox="0 0 40 40" width="30" height="30"><use href="#saturn-mark"/></svg></div>
+            <h3 class="cw-title">Запуск проекта</h3>
+            <p class="cw-note"><span class="cw-note-base">Цель: проверить концепцию на первых интервью.</span><span class="cw-note-live"></span></p>
+            <div class="cw-views"><span class="on">Доска</span><span>Таблица</span><span>Календарь</span></div>
+            <div class="cw-board">
+              <div class="cw-col" data-col="todo" style="--bg:#f6f4f9;--pill:#e8e0f1"><div class="cw-col-head"><span class="cw-pill">Надо</span><span class="cw-count">3</span></div>
+                <div class="cw-card" data-id="proto"><span class="cw-chk"></span><span class="cw-t">Прототип страницы</span><span class="cw-av" style="--c:#4c8bf5">А</span></div>
+                <div class="cw-card" data-id="story"><span class="cw-chk"></span><span class="cw-t">История проекта</span><span class="cw-av" style="--c:#2fa36b">И</span></div>
+                <div class="cw-card" data-id="scen"><span class="cw-chk"></span><span class="cw-t">Обсудить сценарии</span></div>
+                <div class="cw-add">+ Новая задача</div></div>
+              <div class="cw-col" data-col="doing" style="--bg:#fbf7ec;--pill:#f4e7c3"><div class="cw-col-head"><span class="cw-pill">В работе</span><span class="cw-count">2</span></div>
+                <div class="cw-card" data-id="res"><span class="cw-chk"></span><span class="cw-t">Исследование</span><span class="cw-av" style="--c:#2fa36b">И</span></div>
+                <div class="cw-card" data-id="brand"><span class="cw-chk"></span><span class="cw-t">Гайд по бренду</span><span class="cw-av" style="--c:#e8833a">М</span></div>
+                <div class="cw-add">+ Новая задача</div></div>
+              <div class="cw-col" data-col="done" style="--bg:#eff7f1;--pill:#cfe8d7"><div class="cw-col-head"><span class="cw-pill">Готово</span><span class="cw-count">2</span></div>
+                <div class="cw-card done" data-id="struct"><span class="cw-chk on"></span><span class="cw-t">Структура проекта</span></div>
+                <div class="cw-card done" data-id="concept"><span class="cw-chk on"></span><span class="cw-t">Визуальная концепция</span><span class="cw-av" style="--c:#4c8bf5">А</span></div>
+                <div class="cw-add">+ Новая задача</div></div>
+            </div>
+          </div>
+          <div class="cw-rec" aria-hidden="true"><span class="cw-rec-dot"></span><b class="cw-rec-label">Идёт запись</b><time>00:00</time><span class="cw-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="cw-rec-stop">Стоп</span></div>
+          <span class="cw-cursor" data-who="anya" style="--c:#4c8bf5"><svg viewBox="0 0 20 24"><path d="M2 2v17l4.5-4.7 4 7 3-1.8-4-6.5H16Z"/></svg><b>Аня</b></span>
+          <span class="cw-cursor" data-who="ilya" style="--c:#2fa36b"><svg viewBox="0 0 20 24"><path d="M2 2v17l4.5-4.7 4 7 3-1.8-4-6.5H16Z"/></svg><b>Илья</b></span>
+          <span class="cw-cursor" data-who="maria" style="--c:#e8833a"><svg viewBox="0 0 20 24"><path d="M2 2v17l4.5-4.7 4 7 3-1.8-4-6.5H16Z"/></svg><b>Мария</b></span>
+        </div>
+      </div>
+    </div>
   </section>
 
   <section id="features" class="features section wrap">
@@ -236,11 +296,11 @@
 
     <div class="release-scroll" role="region" aria-label="Шкала релизов Saturn по платформам" tabindex="0">
       <div class="release-timeline">
-        <div class="release-track" role="progressbar" aria-label="Разработка текущего этапа — Web" aria-valuemin="0" aria-valuemax="100" aria-valuenow="60" aria-valuetext="Web готова на 60%. macOS реализована. Остальные платформы в планах."><span class="release-fill"></span><span class="release-front" aria-hidden="true"></span></div>
+        <div class="release-track" role="progressbar" aria-label="Доступные платформы Saturn" aria-valuemin="0" aria-valuemax="100" aria-valuenow="40" aria-valuetext="Реализованы macOS, Web и Windows. Остальные платформы в планах."><span class="release-fill"></span><span class="release-front" aria-hidden="true"></span></div>
         <ol class="release-milestones">
           <li class="milestone-done"><h3>macOS</h3><span class="milestone-dot" aria-hidden="true">✓</span><p>Реализовано</p></li>
-          <li class="milestone-current"><h3>Web</h3><span class="milestone-dot" aria-hidden="true"></span><p>В разработке · 60%</p></li>
-          <li><h3>Windows</h3><span class="milestone-dot" aria-hidden="true"></span><p>В планах</p></li>
+          <li class="milestone-done"><h3>Web</h3><span class="milestone-dot" aria-hidden="true">✓</span><p>Реализовано</p></li>
+          <li class="milestone-done"><h3>Windows</h3><span class="milestone-dot" aria-hidden="true">✓</span><p>Реализовано</p></li>
           <li><h3>iOS / iPadOS</h3><span class="milestone-dot" aria-hidden="true"></span><p>В планах</p></li>
           <li><h3>Android</h3><span class="milestone-dot" aria-hidden="true"></span><p>В планах</p></li>
           <li><h3>Linux</h3><span class="milestone-dot" aria-hidden="true"></span><p>В планах</p></li>
@@ -257,5 +317,5 @@
     <div class="done" role="status" tabindex="-1" hidden><svg viewBox="0 0 40 40" aria-hidden="true"><use href="#saturn-mark"/></svg><h3>Заявка принята.</h3><p>Войдите с почтой <b class="done-email"></b> и подтвердите её кодом или ссылкой из письма. Пока администрация рассматривает заявку, вы увидите экран ожидания. После одобрения Saturn откроется автоматически.</p><a class="btn btn-dark" href="/app/#/login" data-saturn-login>Войти в бету</a></div>
   </div></div></section>
 </main>
-<footer class="footer"><img class="footer-art" src="assets/footer-meadow.png" alt="" aria-hidden="true" loading="lazy" width="2172" height="724"><div class="wrap"><div class="footer-top"><div><a class="brand" href="#top"><svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true"><use href="#saturn-mark"/></svg><span>saturn</span></a></div><nav aria-label="Подвал"><a href="#features">Возможности</a><a href="#integrations">Интеграции</a><a href="#roadmap">Платформы</a><a href="#beta">Приглашения</a><a href="privacy.html">Конфиденциальность</a></nav></div><div class="footer-bottom"><span>© 2026 Saturn</span><a href="#top">Наверх ↑</a></div></div></footer>
+<footer class="footer"><img class="footer-art" src="assets/footer-meadow.png" alt="" aria-hidden="true" loading="lazy" width="2172" height="724"><div class="wrap"><div class="footer-top"><div><a class="brand" href="#top"><svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true"><use href="#saturn-mark"/></svg><span>saturn</span></a></div><nav aria-label="Подвал"><a href="#features">Возможности</a><a href="#integrations">Интеграции</a><a href="#roadmap">Платформы</a><a href="downloads.html">Скачать</a><a href="#beta">Приглашения</a><a href="privacy.html">Конфиденциальность</a></nav></div><div class="footer-bottom"><span>© 2026 Saturn</span><a href="#top">Наверх ↑</a></div></div></footer>
 </body></html>
