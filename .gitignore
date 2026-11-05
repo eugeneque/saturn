@@ -14,3 +14,6 @@ saturnadmin/data*/
 
 # Python release validation
 __pycache__/
+
+# Windows-клиент
+/saturnwin/dist/

@@ -1,0 +1,64 @@
+name: saturnwin
+on:
+  push:
+    branches: [main]
+    paths: ['saturnwin/**', '.github/workflows/saturnwin.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-saturnwin
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: saturnwin
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify deployment credentials
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: '[ -n "$DEPLOY_SSH_KEY" ] || { echo "::error::Missing repository secret: DEPLOY_SSH_KEY"; exit 1; }'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: saturnwin/package-lock.json
+      - run: npm ci
+      - run: npm test
+      # Номер сборки растёт с каждым запуском: electron-updater обновляет только на более новую версию.
+      - name: Version
+        run: npm version --no-git-tag-version "0.1.${{ github.run_number }}"
+      - run: npm run dist
+      - name: Publish installer and update feed
+        env:
+          DEPLOY_HOST: deploy@${{ secrets.DEPLOY_HOST }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_ed25519
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          DL=/opt/saturn/downloads/win
+          ssh "$DEPLOY_HOST" "mkdir -p $DL"
+          # Сначала установщик и blockmap, последним — лента: клиент не увидит версию, файла которой ещё нет.
+          scp dist/Saturn-Setup-*.exe dist/Saturn-Setup-*.exe.blockmap "$DEPLOY_HOST:$DL/"
+          scp dist/Saturn-Setup-*.exe "$DEPLOY_HOST:$DL/Saturn-Setup.exe.part"
+          ssh "$DEPLOY_HOST" "mv -f $DL/Saturn-Setup.exe.part $DL/Saturn-Setup.exe"
+          scp dist/latest.yml "$DEPLOY_HOST:$DL/latest.yml.part"
+          ssh "$DEPLOY_HOST" "mv -f $DL/latest.yml.part $DL/latest.yml"
+      - name: Verify public download
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          curl --fail --silent --show-error "https://139-100-236-186.sslip.io/download/win/latest.yml" -o published.yml
+          cmp dist/latest.yml published.yml
+      - name: Remove credentials
+        if: always()
+        run: rm -f ~/.ssh/id_ed25519

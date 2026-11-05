@@ -8,7 +8,7 @@
 | [`saturnmacos`](saturnmacos) | Приложение для macOS (SwiftUI + AppKit) — всё, что сделано до сих пор |
 | [`saturnios`](saturnios) | Приложение для iOS / iPadOS |
 | [`saturnandroid`](saturnandroid) | Приложение для Android |
-| [`saturnwin`](saturnwin) | Приложение для Windows |
+| [`saturnwin`](saturnwin) | Приложение для Windows (Electron: веб-версия + нативная часть) |
 | [`saturnweb`](saturnweb) | Веб-версия: всё из macOS, кроме Saturn в вырезе камеры (адрес `/app/`) |
 | [`saturnsite`](saturnsite) | Публичный сайт: лендинг, запись на тестирование, скачивание |
 | [`saturnadmin`](saturnadmin) | Сервер аккаунтов и админ-панель: заявки на тест, пользователи, подписки |

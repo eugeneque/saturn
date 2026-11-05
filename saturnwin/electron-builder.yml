@@ -1,0 +1,31 @@
+appId: ru.saturn.app
+productName: Saturn
+copyright: Saturn
+directories:
+  output: dist
+  buildResources: build
+files:
+  - src/**
+  - overlay/**
+  - assets/**
+  - package.json
+asar: true
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: assets/icon.png
+  artifactName: Saturn-Setup-${version}.${ext}
+nsis:
+  oneClick: true
+  perMachine: false
+  allowToChangeInstallationDirectory: false
+  deleteAppDataOnUninstall: false
+  shortcutName: Saturn
+protocols:
+  - name: Saturn
+    schemes: [saturn]
+# Лента обновлений (latest.yml) лежит рядом с установщиком: /download/win/ на сервере.
+publish:
+  - provider: generic
+    url: https://139-100-236-186.sslip.io/download/win/

@@ -1,0 +1,47 @@
+:root { color-scheme: dark; --ink: #f2f0ff; --muted: rgba(242,240,255,.58); --card: rgba(255,255,255,.07); --accent: #4DA8FF; }
+* { box-sizing: border-box; margin: 0; }
+html, body { background: transparent; overflow: hidden; height: 100%; user-select: none; font: 12px/1.35 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; color: var(--ink); }
+#shell { position: absolute; top: 0; left: 50%; transform: translateX(-50%); background: #000; border-radius: 0 0 20px 20px; width: 100%; overflow: hidden;
+  box-shadow: 0 0 0 1px rgba(255,255,255,.06) inset; transition: border-radius .25s; }
+#shell[data-layout=full] { border-radius: 0 0 26px 26px; }
+#bar { height: 38px; display: flex; align-items: center; gap: 8px; padding: 0 12px; }
+#mascot { width: 28px; height: 28px; flex: none; }
+#label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+#mini { display: flex; align-items: center; gap: 6px; flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+#mini img { width: 22px; height: 22px; border-radius: 5px; object-fit: cover; }
+#shell[data-layout=pill] #label, #shell[data-layout=pill] #mini { display: none; }
+#shell[data-layout=pill] #bar { justify-content: center; }
+#body { display: none; padding: 4px 14px 14px; }
+#shell[data-layout=full] #body { display: block; }
+.mood { font-size: 15px; font-weight: 600; margin: 2px 0 10px; }
+.card { background: var(--card); border-radius: 14px; padding: 10px 12px; margin-bottom: 8px; position: relative; overflow: hidden; }
+.card h4 { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin-bottom: 6px; }
+.task { font-size: 13px; font-weight: 600; }
+.sub { color: var(--muted); margin-top: 2px; }
+.comet { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; border: 1.5px solid transparent;
+  background: conic-gradient(from var(--a, 0deg), transparent 0 70%, var(--c, #fff) 100%) border-box; -webkit-mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; animation: spin 2.4s linear infinite; }
+@property --a { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@keyframes spin { to { --a: 360deg; } }
+.player { display: flex; gap: 10px; align-items: center; }
+.cover { width: 52px; height: 52px; border-radius: 10px; background: rgba(255,255,255,.1) center/cover; flex: none; }
+.player .meta { flex: 1; min-width: 0; }
+.player .t { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ctrl { display: flex; gap: 4px; }
+.bar { height: 3px; border-radius: 2px; background: rgba(255,255,255,.14); margin-top: 8px; overflow: hidden; }
+.bar > i { display: block; height: 100%; background: var(--ink); width: 0; transition: width .6s linear; }
+button { all: unset; cursor: pointer; border-radius: 9px; padding: 6px 12px; background: rgba(255,255,255,.1); font-weight: 600; text-align: center; }
+button:hover { background: rgba(255,255,255,.18); }
+button.icon { width: 30px; height: 30px; padding: 0; display: grid; place-items: center; font-size: 13px; }
+button.primary { background: var(--accent); color: #fff; }
+button.danger { background: #ff453a; color: #fff; }
+button.ghost { background: transparent; color: var(--muted); }
+.row { display: flex; gap: 8px; align-items: center; }
+.row .grow { flex: 1; min-width: 0; }
+.actions { display: flex; gap: 8px; margin-top: 4px; }
+.actions button { flex: 1; }
+.eq { display: inline-flex; gap: 2px; align-items: flex-end; height: 12px; }
+.eq i { width: 2px; background: var(--ink); border-radius: 1px; animation: eq .9s ease-in-out infinite; }
+.eq i:nth-child(2) { animation-delay: .2s; } .eq i:nth-child(3) { animation-delay: .4s; }
+@keyframes eq { 0%,100% { height: 3px; } 50% { height: 12px; } }
+.rec { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ff453a; animation: blink 1.2s infinite; margin-right: 6px; }
+@keyframes blink { 50% { opacity: .25; } }
