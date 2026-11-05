@@ -138,6 +138,29 @@ function BoardCard({ t, index, fresh, members, onOpen }) {
 
 // MARK: - Drawer деталей задачи
 
+// Название остаётся целиком видимым при вводе и изменении ширины окна.
+const fitTitle = (el) => {
+  el.style.height = 'auto';
+  el.style.height = el.scrollHeight + 'px';
+};
+function TaskTitleInput({ inputRef, ...props }) {
+  const ownRef = useRef();
+  const ref = inputRef || ownRef;
+  useEffect(() => {
+    const el = ref.current;
+    let width;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth !== width) { width = el.clientWidth; fitTitle(el); }
+    });
+    observer.observe(el);
+    let active = true;
+    document.fonts.ready.then(() => { if (active) fitTitle(el); });
+    return () => { active = false; observer.disconnect(); };
+  }, []);
+  useEffect(() => fitTitle(ref.current), [props.value, props.defaultValue]);
+  return html`<textarea ...${props} ref=${ref} rows="1" onInput=${(e) => { fitTitle(e.currentTarget); props.onInput?.(e); }} />`;
+}
+
 function Drawer({ t, space, close, onConvert }) {
   const db = S.useData();
   const members = db.members[space.id] || [];
@@ -167,15 +190,15 @@ function Drawer({ t, space, close, onConvert }) {
   return html`<div class="task-drawer-back" onMouseDown=${(e) => { if (e.target === e.currentTarget) close(); }}>
     <div class="task-drawer" role="dialog" aria-label="Детали задачи">
       <div class="row" style="gap:8px">
-        <input class="drawer-title grow" defaultValue=${t.title} aria-label="Название задачи"
-          onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); }}
-          onBlur=${(e) => { const v = e.target.value.trim(); if (v && v !== t.title) patch({ title: v }); else e.target.value = t.title; }} />
+        <${TaskTitleInput} class="drawer-title grow" defaultValue=${t.title} aria-label="Название задачи"
+          onKeyDown=${(e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.target.blur(); } }}
+          onBlur=${(e) => { const v = e.target.value.trim(); if (v && v !== t.title) patch({ title: v }); else e.target.value = t.title; fitTitle(e.target); }} />
         <button class="icon-btn" onClick=${close} title="Закрыть"><${Icon} name="x" size=${16} /></button>
       </div>
 
       <div class="drawer-sec">
         <span class="drawer-label">Статус</span>
-        <div class="seg">
+        <div class="seg task-status">
           ${COLUMNS.map((c) => html`<button key=${c.id} class=${'seg-btn' + (statusOf(t) === c.id ? ' on' : '')}
             onClick=${() => patch({ status: c.id })}><span class="board-dot" style=${{ background: c.color }}></span>${c.title}</button>`)}
         </div>
@@ -214,7 +237,7 @@ function Drawer({ t, space, close, onConvert }) {
         <span class="drawer-label">Теги</span>
         <div class="drawer-tags">
           ${t.tags.map((tag) => html`<span key=${tag} class="tag-chip as-btn" style=${{ '--tc': tagColor(tag) }} onClick=${() => patch({ tags: t.tags.filter((x) => x !== tag) })} title="Убрать тег">
-            ${tag}<${Icon} name="x" size=${9} /></span>`)}
+            <span>${tag}</span><${Icon} name="x" size=${9} /></span>`)}
           <input class="drawer-tag-input" value=${tagInput} placeholder=${t.tags.length ? 'Ещё тег…' : 'Добавить тег…'}
             aria-label="Новый тег" onInput=${(e) => setTagInput(e.target.value)}
             onKeyDown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); addTag(); } if (e.key === 'Backspace' && !tagInput && t.tags.length) patch({ tags: t.tags.slice(0, -1) }); }} />
@@ -268,8 +291,8 @@ function Composer({ spaceId, onAdd, inputRef }) {
   };
   return html`<div class="task-composer">
     <span class="faint" style="display:flex"><${Icon} name="circle-plus" size=${16} /></span>
-    <input ref=${inputRef} value=${title} placeholder="Новая задача…" aria-label="Новая задача" onInput=${(e) => setTitle(e.target.value)}
-      onKeyDown=${(e) => { if (e.key === 'Enter') submit(); }} />
+    <${TaskTitleInput} inputRef=${inputRef} value=${title} placeholder="Новая задача…" aria-label="Новая задача" onInput=${(e) => setTitle(e.target.value)}
+      onKeyDown=${(e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submit(); } }} />
     ${pri ? html`<button class="task-chip as-btn" style=${{ '--tc': pri.color }} onClick=${(e) => pickPriority(e.currentTarget, priority, setPriority)}>
         <${Icon} name="flag" size=${11} /> ${pri.title}</button>`
       : html`<button class="icon-btn" style="width:24px;height:24px" title="Приоритет" onClick=${(e) => pickPriority(e.currentTarget, priority, setPriority)}><${Icon} name="flag" size=${13} /></button>`}
