@@ -225,7 +225,7 @@ if (collab) {
     const initialBoard = board.innerHTML;
     const initialTree = tree.innerHTML;
     const rest = { anya: [.78, .36], ilya: [.46, .9], maria: [.9, .64] };
-    const people = { ilya: ['И', '#2fa36b'], maria: ['М', '#e8833a'], anya: ['А', '#4c8bf5'], saturn: ['✦', '#6b6a67'] };
+    const people = { ilya: ['И', '#2fa36b'], maria: ['М', '#e8833a'], anya: ['А', '#4c8bf5'], saturn: ['S', '#6b6a67'] };
     const noteTail = ' Срок — пятница.';
     let generation = 0;
     let onScreen = !('IntersectionObserver' in window);
