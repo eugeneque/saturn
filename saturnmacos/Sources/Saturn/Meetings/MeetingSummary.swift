@@ -74,8 +74,13 @@ enum MeetingSummarizer {
         let schema = object(["topics": array(topic), "decisions": array(string), "tasks": array(task),
                              "questions": array(string), "dates": array(agreed), "notes": string])
         var parts: [MeetingNotes] = []
+        var lastError: Error?
         for (i, (key, group)) in groups.enumerated() {
-            let r = try await LocalLLM.shared.json(
+            // Сбойный ответ на одном куске (обрыв по длине, мусор) не должен ронять всё саммари:
+            // повторяем с запасом токенов, а если и так не вышло — пропускаем кусок.
+            var reply: [String: Any]?
+            for tokens in [2000, 3500] where reply == nil {
+                do { reply = try await LocalLLM.shared.json(
                 system: "Ты ведёшь протокол рабочей встречи на русском. \(note) \(people(owner: owner, attendees: attendees)) "
                     + "Выпиши из фрагмента: темы с таймкодом начала; "
                     + "решения — только то, о чём явно договорились (идеи и предложения — не решения); "
@@ -87,12 +92,15 @@ enum MeetingSummarizer {
                     + "when — дата и время так, как сказано («в пятницу в 15:00», «30 октября»), what — что в этот срок, 3–10 слов; "
                     + "краткий пересказ. "
                     + "Поручение — это задача, а не решение. Ничего не выдумывай и не додумывай.",
-                user: lines(group).joined(separator: "\n"), schema: schema)
+                user: lines(group).joined(separator: "\n"), schema: schema, maxTokens: tokens) } catch { lastError = error }
+            }
+            progress(Double(i + 1) / Double(groups.count + 1))
+            guard let r = reply else { continue }
             parts.append(MeetingNotes(from: TimeInterval(key) * chunk, notes: r["notes"] as? String ?? "",
                                       decisions: strings(r["decisions"]), tasks: decode(r["tasks"]),
                                       questions: strings(r["questions"]), topics: decode(r["topics"]), dates: decode(r["dates"])))
-            progress(Double(i + 1) / Double(groups.count + 1))
         }
+        if parts.isEmpty { throw lastError ?? MeetingError("Модель не смогла разобрать встречу") }
 
         let head = try await LocalLLM.shared.json(
             system: "По заметкам о частях встречи напиши title — короткое название встречи (3–6 слов) и summary — суть встречи "

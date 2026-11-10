@@ -594,7 +594,8 @@ struct PageView: View {
         }
     }
 
-    private var pageLink: String { "saturn://page/\(pageID)" }
+    /// Ссылка на страницу в веб-версии — открывается в браузере на любом устройстве.
+    private var pageLink: String { AccountAPI.server.appendingPathComponent("app/").absoluteString + "#/page/\(pageID)" }
     private func copyLink() {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(pageLink, forType: .string)

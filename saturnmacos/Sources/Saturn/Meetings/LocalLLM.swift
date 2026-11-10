@@ -22,8 +22,8 @@ actor LocalLLM {
     func json(system: String, user: String, schema: [String: Any], maxTokens: Int = 1500) async throws -> [String: Any] {
         let text = try await complete(system: system, user: user, maxTokens: maxTokens,
                                       format: ["type": "json_schema", "json_schema": ["name": "out", "schema": schema]])
-        guard let obj = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
-            throw MeetingError("Модель ответила не по схеме")
+        guard let obj = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] else {
+            throw MeetingError(text.isEmpty ? "Модель вернула пустой ответ" : "Модель не уложилась в ответ или ответила не по схеме")
         }
         return obj
     }
