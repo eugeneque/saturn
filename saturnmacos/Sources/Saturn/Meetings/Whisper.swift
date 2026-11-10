@@ -17,7 +17,9 @@ enum Whisper {
     private static let hallucinations = ["продолжение следует", "субтитры", "dimatorzok", "редактор субтитров", "спасибо за просмотр",
                                          "подписывайтесь на канал"]
 
-    static func transcribe(_ url: URL, speaker: Phrase.Speaker, progress: @escaping (Double) -> Void) async throws -> [Phrase] {
+    /// prompt — начальная подсказка с фамилиями и терминами из словаря: Whisper пишет их так, как в ней.
+    static func transcribe(_ url: URL, speaker: Phrase.Speaker, prompt: String? = nil,
+                           progress: @escaping (Double) -> Void) async throws -> [Phrase] {
         guard let binary, let model, let vad else { throw MeetingError("Whisper не найден в сборке") }
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("saturn-whisper-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
@@ -31,6 +33,8 @@ enum Whisper {
         process.arguments = ["-m", model.path, "-l", "ru", "-f", wav.path, "-oj", "-of", tmp.appendingPathComponent("out").path,
                              "-t", "\(min(ProcessInfo.processInfo.activeProcessorCount, 8))", "-pp", "--suppress-nst",
                              "--vad", "-vm", vad.path]
+        // Подсказка — на каждое окно, а не только на первые 30 секунд: фамилии звучат через час после начала.
+        if let prompt { process.arguments! += ["--prompt", prompt, "--carry-initial-prompt"] }
         let err = Pipe()
         process.standardError = err
         process.standardOutput = FileHandle.nullDevice
@@ -56,14 +60,16 @@ enum Whisper {
         return segments.compactMap { s in
             let text = (s["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let from = ((s["offsets"] as? [String: Any])?["from"] as? NSNumber)?.doubleValue ?? 0
+            let to = ((s["offsets"] as? [String: Any])?["to"] as? NSNumber)?.doubleValue
             let lower = text.lowercased()
-            guard !text.isEmpty, !hallucinations.contains(where: lower.contains) else { return nil }
-            return Phrase(speaker: speaker, start: from / 1000, text: text)
+            // На тишине Whisper иногда повторяет саму подсказку — такие реплики выкидываем.
+            guard !text.isEmpty, !hallucinations.contains(where: lower.contains), !lower.contains("участники и термины") else { return nil }
+            return Phrase(speaker: speaker, start: from / 1000, text: text, end: to.map { $0 / 1000 })
         }
     }
 
     /// Whisper читает WAV 16 кГц моно 16 бит. Ложь — в файле нет звука.
-    private static func convert(_ src: URL, to dst: URL) throws -> Bool {
+    static func convert(_ src: URL, to dst: URL) throws -> Bool {
         guard let input = try? AVAudioFile(forReading: src), input.length > 0 else { return false }
         let target = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true)!
         guard let converter = AVAudioConverter(from: input.processingFormat, to: target) else {

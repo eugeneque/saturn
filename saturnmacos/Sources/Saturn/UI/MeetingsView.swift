@@ -45,8 +45,12 @@ struct MeetingsView: View {
             Rectangle().fill(Theme.line).frame(width: 1)
             Group {
                 if let current {
-                    PageView(pageID: current).id(current)
-                        .transition(.opacity)
+                    VStack(spacing: 0) {
+                        MeetingVoicesBar(page: current)
+                        PageView(pageID: current)
+                    }
+                    .id(current)
+                    .transition(.opacity)
                 } else {
                     VStack(spacing: 12) {
                         badge(size: 52)

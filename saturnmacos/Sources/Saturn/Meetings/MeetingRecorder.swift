@@ -34,6 +34,8 @@ final class MeetingRecorder: ObservableObject {
     var calendarEvent: () -> (title: String, attendees: [String])? = { nil }
     /// Имя владельца профиля — он «Я» в расшифровке.
     var ownerName: () -> String = { "" }
+    /// Чем разбирать встречи: встроенная модель или подключённая, выбранная в Настройках → «Автоматизация и ИИ».
+    var meetingModel: () -> MeetingModel = { .local }
     var openPage: (String) -> Void = { _ in }
 
     private let detector = MeetingDetector()
@@ -218,8 +220,21 @@ final class MeetingRecorder: ObservableObject {
         hideLater(after: 30)
     }
 
-    /// Модели можно читать встречи: она активирована и это разрешено в Настройках → «Автоматизация и ИИ».
-    private var analyze: Bool { AIPolicy(library()).analyzeMeetings }
+    /// Модели можно читать встречи: это разрешено в Настройках → «Автоматизация и ИИ», и есть чем — встроенная
+    /// модель активирована или выбрана подключённая.
+    private var analyze: Bool {
+        AIPolicy(library()).meetings && (LocalLLM.available || !meetingModel().isLocal)
+    }
+
+    /// Словарь из настроек и участники из календаря.
+    private func glossary(_ meta: MeetingMeta?) -> Glossary {
+        Glossary(text: library()?.setting(Glossary.key) ?? "", attendees: meta?.attendees ?? [])
+    }
+
+    private func context(_ dir: URL) -> MeetingContext {
+        let meta = MeetingMeta.load(dir)
+        return MeetingContext(owner: ownerName(), attendees: meta?.attendees ?? [], glossary: glossary(meta))
+    }
 
     /// Доля прогресса на расшифровку; остальное — саммари.
     private var transcribeShare: Double { analyze ? 0.6 : 1 }
@@ -230,17 +245,27 @@ final class MeetingRecorder: ObservableObject {
         var phrases: [Phrase] = []
         var note: String?
         stage = "Расшифровываю встречу"
+        let glossary = glossary(MeetingMeta.load(dir))
         if await Transcriber.authorize() {
             let meLen = Transcriber.duration(meURL), othersLen = Transcriber.duration(othersURL)
             let total = max(meLen + othersLen, 1) / transcribeShare
             do {
-                let me = try await Transcriber.transcribe(meURL, speaker: .me) { p in
+                let me = try await Transcriber.transcribe(meURL, speaker: .me, prompt: glossary.whisperPrompt) { p in
                     Task { @MainActor in self.progress = p * meLen / total }
                 }
-                let others = try await Transcriber.transcribe(othersURL, speaker: .others) { p in
+                var others = try await Transcriber.transcribe(othersURL, speaker: .others, prompt: glossary.whisperPrompt) { p in
                     Task { @MainActor in self.progress = (meLen + p * othersLen) / total }
                 }
-                phrases = Transcriber.merge(me: me, others: others)
+                // Собеседники — одна дорожка на всех: делим её по голосам, чтобы модель понимала, кто что сказал.
+                if Diarizer.available, !others.isEmpty {
+                    stage = "Различаю голоса"
+                    do { others = Diarizer.assign(others, turns: try await Diarizer.turns(othersURL)) } catch {
+                        NSLog("Saturn: diarization failed: \(error.localizedDescription)")
+                    }
+                    stage = "Расшифровываю встречу"
+                }
+                // Фамилии и термины — как в словаре: «Гардюкова» → «Кордюкова».
+                phrases = Transcriber.merge(me: me, others: others).map { var p = $0; p.text = glossary.fix(p.text); return p }
                 if phrases.isEmpty { note = "Речь не распознана." }
             } catch {
                 note = "Расшифровка не удалась: \(error.localizedDescription)"
@@ -252,14 +277,33 @@ final class MeetingRecorder: ObservableObject {
         return (phrases, note)
     }
 
-    /// Саммари встроенной моделью → summary.json, notes.json и раздел «Саммари» на странице.
-    private func summarize(dir: URL, page: String, phrases: [Phrase]) async {
+    /// Саммари выбранной моделью → summary.json, notes.json и раздел «Саммари» на странице.
+    private func summarize(dir: URL, page: String, phrases original: [Phrase]) async {
         guard analyze, let lib = library() else { return }
         stage = "Пишу саммари"
         let meta = MeetingMeta.load(dir)
         let share = transcribeShare
+        let model = meetingModel()
+        // Готовую расшифровку тоже прогоняем через словарь: его могли пополнить после записи.
+        let ctx = context(dir)
+        var phrases = original.map { var p = $0; p.text = ctx.glossary.fix(p.text); return p }
+        if zip(phrases, original).contains(where: { $0.text != $1.text }) {
+            if let data = try? JSONEncoder().encode(phrases) { try? data.write(to: dir.appendingPathComponent("transcript.json")) }
+            replaceSection("Расшифровка", in: page, lib: lib, with: Self.transcriptBlocks(phrases, note: nil, dir: dir))
+        }
+        // Голоса → имена (если голоса разделены). Имя, которое модель не смогла подтвердить, остаётся «Собеседник N».
+        if phrases.contains(where: { $0.voice != nil }), !phrases.contains(where: { $0.name != nil }) {
+            stage = "Узнаю, кто говорит"
+            let names = await MeetingSummarizer.names(phrases, context: ctx, model: model)
+            if !names.isEmpty {
+                phrases = phrases.map { var p = $0; if let v = p.voice { p.name = names[v] }; return p }
+                if let data = try? JSONEncoder().encode(phrases) { try? data.write(to: dir.appendingPathComponent("transcript.json")) }
+                replaceSection("Расшифровка", in: page, lib: lib, with: Self.transcriptBlocks(phrases, note: nil, dir: dir))
+            }
+            stage = "Пишу саммари"
+        }
         do {
-            var (summary, notes) = try await MeetingSummarizer.summarize(phrases, owner: ownerName(), attendees: meta?.attendees ?? []) { p in
+            var (summary, notes) = try await MeetingSummarizer.summarize(phrases, context: ctx, model: model) { p in
                 Task { @MainActor in self.progress = share + (1 - share) * p }
             }
             // «В пятницу», «завтра» — считаем от дня встречи, а не от дня, когда страницу откроют.
@@ -362,6 +406,54 @@ final class MeetingRecorder: ObservableObject {
         return page
     }
 
+    // MARK: - Голоса
+
+    /// Голос собеседников на записи: сколько реплик, как подписан и несколько реплик — чтобы понять, кто это.
+    struct Voice: Identifiable {
+        let id: Int
+        let count: Int
+        let name: String?
+        let samples: [String]
+    }
+
+    private func phrases(of page: String) -> (URL, [Phrase])? {
+        guard let dir = folder(of: page), let data = try? Data(contentsOf: dir.appendingPathComponent("transcript.json")),
+              let phrases = try? JSONDecoder().decode([Phrase].self, from: data) else { return nil }
+        return (dir, phrases)
+    }
+
+    /// Голоса записи по убыванию числа реплик (пусто, если дорожку не делили).
+    func voices(of page: String) -> [Voice] {
+        guard let (_, phrases) = phrases(of: page) else { return [] }
+        let byVoice = Dictionary(grouping: phrases.filter { $0.voice != nil }) { $0.voice! }
+        return byVoice.map { v, list in
+            // Самые длинные реплики — по ним проще узнать человека.
+            let samples = list.sorted { $0.text.count > $1.text.count }.prefix(3).sorted { $0.start < $1.start }
+                .map { "[\(MeetingSummarizer.stamp($0.start))] \($0.text)" }
+            return Voice(id: v, count: list.count, name: list.first?.name, samples: samples)
+        }
+        .sorted { $0.count > $1.count }
+    }
+
+    /// Подписать голос именем (пустое — снять подпись): расшифровка на странице обновляется сразу.
+    func name(voice: Int, as name: String, page: String) {
+        guard let lib = library(), let (dir, phrases) = phrases(of: page) else { return }
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let updated = phrases.map { p -> Phrase in
+            var p = p
+            if p.voice == voice { p.name = clean.isEmpty ? nil : clean }
+            return p
+        }
+        if let data = try? JSONEncoder().encode(updated) { try? data.write(to: dir.appendingPathComponent("transcript.json")) }
+        replaceSection("Расшифровка", in: page, lib: lib, with: Self.transcriptBlocks(updated, note: nil, dir: dir))
+    }
+
+    /// Пересчитать саммари страницы — после того как голоса подписаны.
+    func resummarize(page: String) async {
+        guard let dir = folder(of: page) else { return }
+        _ = await resummarize(dir)
+    }
+
     /// Папка встречи, если страница — запись встречи.
     func folder(of page: String) -> URL? {
         guard let lib = library() else { return nil }
@@ -378,14 +470,14 @@ final class MeetingRecorder: ObservableObject {
 
     /// Вопрос о встрече — отвечает встроенная модель по расшифровке.
     func ask(_ question: String, page: String) async throws -> String {
-        guard LocalLLM.available else { throw MeetingError("Модель не активирована — Настройки → «Автоматизация и ИИ»") }
+        let model = meetingModel()
+        guard LocalLLM.available || !model.isLocal else { throw MeetingError("Модель не активирована — Настройки → «Автоматизация и ИИ»") }
         guard analyze else { throw MeetingError("Анализ встреч моделью выключен в Настройках → «Автоматизация и ИИ»") }
         guard let dir = folder(of: page),
               let data = try? Data(contentsOf: dir.appendingPathComponent("transcript.json")),
               let phrases = try? JSONDecoder().decode([Phrase].self, from: data) else { throw MeetingError("Расшифровка встречи не найдена") }
         let summary = (try? Data(contentsOf: dir.appendingPathComponent("summary.json"))).flatMap { try? JSONDecoder().decode(MeetingSummary.self, from: $0) }
-        return try await MeetingSummarizer.answer(question, phrases: phrases, summary: summary, owner: ownerName(),
-                                                  attendees: MeetingMeta.load(dir)?.attendees ?? [])
+        return try await MeetingSummarizer.answer(question, phrases: phrases, summary: summary, context: context(dir), model: model)
     }
 
     private func savePage(_ lib: Library, dir: URL, meta: MeetingMeta, phrases: [Phrase], note: String?) -> String {
@@ -397,7 +489,7 @@ final class MeetingRecorder: ObservableObject {
 
         let pending = phrases.isEmpty ? "Нечего пересказывать."
             : analyze ? "Пишу саммари…"
-            : LocalLLM.available ? "Анализ встреч моделью выключен в Настройках → «Автоматизация и ИИ»."
+            : LocalLLM.available || !meetingModel().isLocal ? "Анализ встреч моделью выключен в Настройках → «Автоматизация и ИИ»."
             : "Саммари пишет локальная модель — загрузите и активируйте её в Настройках → «Автоматизация и ИИ»."
         var blocks: [[String: Any]] = [
             Self.paragraph(info),
@@ -419,9 +511,14 @@ final class MeetingRecorder: ObservableObject {
                                   "items": items.map { ["content": $0, "meta": checklist ? ["checked": false] : [:], "items": []] as [String: Any] }]]
     }
 
-    /// Суть, решения, задачи чек-листом (их подхватит дашборд), вопросы и темы с таймкодами.
+    /// Суть, разделы по темам, решения, задачи чек-листом (их подхватит дашборд), сроки и открытые вопросы.
     private static func summaryBlocks(_ s: MeetingSummary) -> [[String: Any]] {
         var blocks: [[String: Any]] = [paragraph(escape(s.summary))]
+        for sec in s.sections ?? [] where !sec.title.isEmpty {
+            blocks.append(header(escape(sec.title), 3))
+            if !sec.points.isEmpty { blocks.append(list(sec.points.map(labeled))) }
+            if !sec.outcome.isEmpty { blocks.append(paragraph("<b>Вывод:</b> \(escape(sec.outcome))")) }
+        }
         if !s.decisions.isEmpty { blocks += [header("Решения", 3), list(s.decisions.map(escape))] }
         if !s.tasks.isEmpty {
             blocks += [header("Задачи", 3), list(s.tasks.map { t in
@@ -438,11 +535,22 @@ final class MeetingRecorder: ObservableObject {
                 return "<b>\(escape(when))</b> — \(escape(a.what))"
             })]
         }
-        if !s.questions.isEmpty { blocks += [header("Возможно, остались открытыми", 3), list(s.questions.map(escape))] }
-        if !s.topics.isEmpty {
+        let open = s.sections == nil ? "Возможно, остались открытыми" : "Открытые вопросы"
+        if !s.questions.isEmpty { blocks += [header(open, 3), list(s.questions.map(escape))] }
+        // У старых саммари разделов нет — тогда темы с таймкодами.
+        if s.sections == nil, !s.topics.isEmpty {
             blocks += [header("Темы", 3), list(s.topics.map { "<code class=\"inline-code\">\(escape($0.time))</code> \(escape($0.title))" })]
         }
+        if let model = s.model { blocks.append(paragraph("<i>Саммари: \(escape(model))</i>")) }
         return blocks
+    }
+
+    /// «Статус: решение тестируется» — метку до двоеточия выделяем.
+    private static func labeled(_ point: String) -> String {
+        if let r = point.range(of: ": "), point[..<r.lowerBound].split(separator: " ").count <= 3, r.lowerBound > point.startIndex {
+            return "<b>\(escape(String(point[..<r.lowerBound]))):</b> \(escape(String(point[r.upperBound...])))"
+        }
+        return escape(point)
     }
 
     private static func escape(_ s: String) -> String {
@@ -457,12 +565,12 @@ final class MeetingRecorder: ObservableObject {
         if let note { blocks.append(paragraph("<i>\(escape(note))</i>")) }
         var turns: [Phrase] = []
         for p in phrases {
-            if let last = turns.last, last.speaker == p.speaker { turns[turns.count - 1].text += " " + p.text } else { turns.append(p) }
+            if let last = turns.last, last.label == p.label { turns[turns.count - 1].text += " " + p.text } else { turns.append(p) }
         }
         for t in turns {
             let s = Int(t.start)
             let stamp = s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
-            blocks.append(paragraph("<b>\(t.speaker == .me ? "Я" : "Собеседники")</b> <code class=\"inline-code\">\(stamp)</code> \(escape(t.text))"))
+            blocks.append(paragraph("<b>\(escape(t.label))</b> <code class=\"inline-code\">\(stamp)</code> \(escape(t.text))"))
         }
         blocks.append(["type": "delimiter", "data": [:]])
         blocks.append(paragraph("<i>Аудио: \(escape(dir.path))</i>"))

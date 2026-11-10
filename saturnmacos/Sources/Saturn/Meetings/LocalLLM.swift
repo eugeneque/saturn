@@ -23,6 +23,7 @@ actor LocalLLM {
         let text = try await complete(system: system, user: user, maxTokens: maxTokens,
                                       format: ["type": "json_schema", "json_schema": ["name": "out", "schema": schema]])
         guard let obj = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] else {
+            MeetingLog.write("LocalLLM: ответ не по схеме (\(text.count) символов): …\(text.suffix(200))")
             throw MeetingError(text.isEmpty ? "Модель вернула пустой ответ" : "Модель не уложилась в ответ или ответила не по схеме")
         }
         return obj
@@ -56,7 +57,7 @@ actor LocalLLM {
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
         p.arguments = ["-c", #""$0" "$@" & S=$!; trap 'kill $S 2>/dev/null' TERM; while kill -0 $PPID 2>/dev/null && kill -0 $S 2>/dev/null; do sleep 2; done; kill $S 2>/dev/null"#,
                        binary.path, "-m", model.path, "--host", "127.0.0.1", "--port", "\(port)",
-                       "-c", "12288", "-np", "1", "-ngl", "99", "--log-disable"]
+                       "-c", "16384", "-np", "1", "-ngl", "99", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0", "--log-disable"]
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice
         try p.run()

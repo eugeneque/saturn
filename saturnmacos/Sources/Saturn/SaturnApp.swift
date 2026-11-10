@@ -124,6 +124,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
                 .map { ($0.title, $0.attendees) }
         }
         meetings.ownerName = { [weak self] in self?.profiles?.current.name ?? "" }
+        // Подключённая модель для встреч — только если человек сам выбрал её в Настройках: расшифровка уйдёт её провайдеру.
+        meetings.meetingModel = { [weak self] in
+            guard let self, let id = self.profiles?.library.setting(AIPolicy.keys.meetingModel), !id.isEmpty,
+                  let model = self.integrations.models.first(where: { $0.id == id }) else { return .local }
+            let integrations = self.integrations
+            return MeetingModel(title: model.title) { system, user in
+                try await integrations.complete(model: model, system: system, prompt: user)
+            }
+        }
         meetings.openPage = { [weak self] in self?.showMain(.meetings($0)) }
         calendars.openPage = { [weak self] in self?.showMain(.page($0)) }
         // `--retranscribe <папка встречи>` — заново расшифровать записанную встречу (и пересчитать саммари),

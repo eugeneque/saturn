@@ -31,6 +31,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:collaboration
       - run: node --test test/beta-access.e2e.ts
+      - run: node --test test/meeting-voices.e2e.ts
 
   deploy:
     needs: test

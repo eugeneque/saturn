@@ -23,6 +23,9 @@ cp "$(dirname "$BIN")/libMusicBridge.dylib" "$APP/Contents/Resources/libMusicBri
 # BUNDLE_MODELS=1 кладёт их внутрь (для разработки без загрузки) — тогда остаётся только активировать.
 cp vendor/whisper.cpp/build/bin/whisper-cli "$APP/Contents/MacOS/whisper-cli"
 cp vendor/llama.cpp/build/bin/llama-server "$APP/Contents/MacOS/llama-server"
+# Разделение голосов: программа ищет onnxruntime рядом с собой (@loader_path).
+cp vendor/sherpa/bin/sherpa-onnx-offline-speaker-diarization "$APP/Contents/MacOS/sherpa-onnx-offline-speaker-diarization"
+cp vendor/sherpa/lib/libonnxruntime.dylib "$APP/Contents/MacOS/libonnxruntime.dylib"
 if [ "${BUNDLE_MODELS:-0}" = 1 ]; then
     mkdir -p "$APP/Contents/Resources/models"
     cp vendor/models/*.gguf vendor/models/*.bin "$APP/Contents/Resources/models/"
@@ -110,7 +113,9 @@ if [ -z "$SIGN_ID" ]; then
     echo "Нет сертификата Apple Development — подписываю ad-hoc (macOS будет переспрашивать доступ)." >&2
     SIGN_ID=-
 fi
-codesign --force --sign "$SIGN_ID" "$APP/Contents/MacOS/whisper-cli" "$APP/Contents/MacOS/llama-server"
+codesign --force --sign "$SIGN_ID" "$APP/Contents/MacOS/libonnxruntime.dylib"
+codesign --force --sign "$SIGN_ID" "$APP/Contents/MacOS/whisper-cli" "$APP/Contents/MacOS/llama-server" \
+    "$APP/Contents/MacOS/sherpa-onnx-offline-speaker-diarization"
 # Sparkle — изнутри наружу: помощники, потом сам фреймворк (так советует его документация).
 SPK="$APP/Contents/Frameworks/Sparkle.framework/Versions/B"
 codesign --force --sign "$SIGN_ID" -o runtime "$SPK/XPCServices/Installer.xpc" "$SPK/XPCServices/Downloader.xpc" "$SPK/Autoupdate" "$SPK/Updater.app"

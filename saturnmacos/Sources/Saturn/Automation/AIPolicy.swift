@@ -29,7 +29,7 @@ struct AIPolicy {
     var target: String
 
     static let keys = (meetings: "ai.meetings", dates: "ai.dates", todos: "ai.todos", meetingDates: "ai.meetingDates",
-                       push: "cal.push", target: "cal.target")
+                       push: "cal.push", target: "cal.target", meetingModel: "ai.meetingModel")
 
     @MainActor
     init(_ library: Library?) {

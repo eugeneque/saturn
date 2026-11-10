@@ -7,6 +7,23 @@ struct Phrase: Codable {
     let speaker: Speaker
     let start: TimeInterval
     var text: String
+    /// Конец реплики (у старых расшифровок и у Apple — nil).
+    var end: TimeInterval?
+    /// Голос собеседника (0, 1, …), если дорожку собеседников разделили по голосам; иначе nil.
+    var voice: Int?
+    /// Имя, которое человек дал этому голосу (или nil).
+    var name: String?
+
+    init(speaker: Speaker, start: TimeInterval, text: String, end: TimeInterval? = nil, voice: Int? = nil, name: String? = nil) {
+        self.speaker = speaker; self.start = start; self.text = text; self.end = end; self.voice = voice; self.name = name
+    }
+
+    /// Как подписать реплику: «Я», имя, «Собеседник 2» или «Собеседники».
+    var label: String {
+        if speaker == .me { return "Я" }
+        if let name, !name.isEmpty { return name }
+        return voice.map { "Собеседник \($0 + 1)" } ?? "Собеседники"
+    }
 }
 
 /// Расшифровка на устройстве, звук не уходит в сеть: Whisper, если он есть в сборке, иначе Speech от Apple (SFSpeechRecognizer, ru-RU).
@@ -28,8 +45,10 @@ enum Transcriber {
         return Double(f.length) / f.processingFormat.sampleRate
     }
 
-    static func transcribe(_ url: URL, speaker: Phrase.Speaker, progress: @escaping (Double) -> Void) async throws -> [Phrase] {
-        if Whisper.available { return try await Whisper.transcribe(url, speaker: speaker, progress: progress) }
+    /// prompt — подсказка Whisper со словами из словаря (Apple её не принимает).
+    static func transcribe(_ url: URL, speaker: Phrase.Speaker, prompt: String? = nil,
+                           progress: @escaping (Double) -> Void) async throws -> [Phrase] {
+        if Whisper.available { return try await Whisper.transcribe(url, speaker: speaker, prompt: prompt, progress: progress) }
         return try await apple(url, speaker: speaker, progress: progress)
     }
 
@@ -155,6 +174,16 @@ enum Transcriber {
             }
         }
         let mine = me.filter { m in !echo.contains { $0.start == m.start && $0.text == m.text } }
-        return (mine + others).sorted { $0.start < $1.start }
+        return dropLoops((mine + others).sorted { $0.start < $1.start })
+    }
+
+    /// Whisper иногда зацикливается и пишет одну и ту же фразу много раз подряд — оставляем первую.
+    static func dropLoops(_ phrases: [Phrase]) -> [Phrase] {
+        var out: [Phrase] = []
+        for p in phrases {
+            if let prev = out.last(where: { $0.speaker == p.speaker }), prev.text == p.text, p.start - prev.start < 10 { continue }
+            out.append(p)
+        }
+        return out
     }
 }

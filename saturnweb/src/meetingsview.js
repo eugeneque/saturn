@@ -1,7 +1,7 @@
 // Раздел «Встречи»: слева — лента записей по дням, справа — запись целиком (саммари, расшифровка, «Спросить о встрече»).
 // Записи хранятся страницами в служебном пространстве «Встречи», но в дереве сайдбара их нет — только здесь.
 import { useState } from '../vendor/preact-htm.js';
-import { meetingOf, startRecording, stopRecording, useRecorder } from './meetings.js';
+import { MeetingVoicesBar, meetingOf, startRecording, stopRecording, useRecorder } from './meetings.js';
 import { PageView } from './page.js';
 import * as S from './store.js';
 import { confirmBox, html, Icon, menu, Spinner } from './ui.js';
@@ -31,6 +31,7 @@ export function MeetingsView({ id }) {
   S.useData();
   const r = useRecorder();
   const [q, setQ] = useState('');
+  const [rev, setRev] = useState(0);
   const all = meetingList();
   const needle = q.trim().toLowerCase();
   const list = needle ? all.filter((m) => (S.title(S.page(m.pageId)) + ' ' + (m.summary?.summary || '') + ' ' + (m.attendees || []).join(' ')).toLowerCase().includes(needle)) : all;
@@ -77,7 +78,8 @@ export function MeetingsView({ id }) {
     </div>
     <div class="meet-read">
       ${selected ? html`<button class="btn small meet-back" onClick=${() => open({ type: 'meetings' })}><${Icon} name="chevron-left" />Все встречи</button>
-        <${PageView} key=${selected} id=${selected} />`
+        <${MeetingVoicesBar} pageId=${selected} onChanged=${() => setRev((r) => r + 1)} />
+        <${PageView} key=${selected + ':' + rev} id=${selected} />`
         : html`<div class="empty-state meet-placeholder"><div class="meet-empty-ico"><${Icon} name="audio-lines" /></div>
           <div class="muted">${all.length ? 'Выберите запись слева' : 'Здесь появятся записи встреч'}</div></div>`}
     </div>

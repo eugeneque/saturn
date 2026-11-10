@@ -1128,3 +1128,9 @@ body { font-size: 15px; }
 .share-card strong { font-size: 13.5px; }
 .share-card .muted { font-size: 12.5px; margin: 0; line-height: 1.5; }
 .share-list { display: flex; flex-direction: column; gap: 6px; padding: 6px 0 2px; }
+
+/* Голоса собеседников над записью встречи (meetings.js → MeetingVoicesBar). */
+.meet-voices { position: relative; display: flex; align-items: center; gap: 10px; padding: 8px 20px; border-bottom: 1px solid var(--line); }
+.meet-voices-list { display: flex; gap: 6px; overflow-x: auto; flex: 1; padding: 2px 0; }
+.meet-voices-list .btn { white-space: nowrap; }
+.meet-voice-pop { position: absolute; top: calc(100% + 4px); left: 20px; z-index: 30; width: min(380px, 80vw); padding: 12px 14px; }

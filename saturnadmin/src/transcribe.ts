@@ -9,6 +9,7 @@ import { member } from './api.ts';
 import { config } from './config.ts';
 import { one } from './db.ts';
 import { HttpError, json, str } from './http.ts';
+import { assignVoices, parseTurns } from './voices.ts';
 import { ws } from './workspace.ts';
 
 /**
@@ -19,6 +20,10 @@ import { ws } from './workspace.ts';
  *
  * Программы и модели: WHISPER_CLI и FFMPEG (по умолчанию из PATH), WHISPER_MODEL и WHISPER_VAD — иначе модели
  * скачиваются в DATA_DIR/models при запуске сервера и сверяются по sha256 (как scripts/vendor-llm.sh в macOS).
+ *
+ * Дорожку собеседников (diarize) после Whisper делим по голосам тем же sherpa-onnx, что в macOS (Meetings/Diarizer.swift):
+ * сегментация pyannote 3.0 + отпечаток голоса WeSpeaker ResNet34, тот же порог. Программа — SHERPA_DIARIZE
+ * (в образе /opt/sherpa/bin/…); нет программы — реплики приходят без голоса, как раньше.
  */
 
 const env = process.env;
@@ -29,10 +34,16 @@ const FILES = {
         sha256: '394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2' },
     vad: { name: 'ggml-silero-v6.2.0.bin', url: 'https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin',
         sha256: '2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987' },
+    segmentation: { name: 'pyannote-segmentation-3.0.onnx', url: 'https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/main/model.onnx',
+        sha256: '220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079' },
+    embedding: { name: 'wespeaker_en_voxceleb_resnet34_LM.onnx',
+        url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx',
+        sha256: 'e9848563da86f263117134dfd7ad63c92355b37de492b55e325400c9d9c39012' },
 };
 
 const whisperBin = env.WHISPER_CLI ?? 'whisper-cli';
 const ffmpegBin = env.FFMPEG ?? 'ffmpeg';
+const sherpaBin = env.SHERPA_DIARIZE ?? '/opt/sherpa/bin/sherpa-onnx-offline-speaker-diarization';
 const modelPath = env.WHISPER_MODEL ?? join(modelsDir, FILES.model.name);
 const vadPath = env.WHISPER_VAD ?? join(modelsDir, FILES.vad.name);
 
@@ -63,6 +74,10 @@ export function prepareModels() {
         try {
             if (!env.WHISPER_MODEL) await fetchModel(FILES.model, modelPath);
             if (!env.WHISPER_VAD) await fetchModel(FILES.vad, vadPath);
+            if (existsSync(sherpaBin)) {
+                await fetchModel(FILES.segmentation, join(modelsDir, FILES.segmentation.name));
+                await fetchModel(FILES.embedding, join(modelsDir, FILES.embedding.name));
+            }
             prepareError = '';
         } catch (e: any) {
             prepareError = e?.message ?? String(e);
@@ -73,13 +88,17 @@ export function prepareModels() {
     return preparing;
 }
 
-interface Segment { start: number; end: number; text: string }
+type Segment = import("./voices.ts").Segment;
 interface Job {
     id: string;
     userId: string;
     fileId: string;
     lang: string;
-    state: 'queued' | 'preparing' | 'running' | 'done' | 'error';
+    /** Подсказка Whisper: фамилии и термины из словаря встреч. */
+    prompt: string;
+    /** Разделить реплики по голосам (дорожка собеседников). */
+    diarize: boolean;
+    state: 'queued' | 'preparing' | 'running' | 'voices' | 'done' | 'error';
     progress: number;
     segments: Segment[];
     error: string;
@@ -89,6 +108,18 @@ interface Job {
 const jobs = new Map<string, Job>();
 const queue: Job[] = [];
 let busy = false;
+
+/** Запуск с выводом: stdout программы целиком. */
+function capture(bin: string, args: string[]) {
+    return new Promise<string>((resolve, reject) => {
+        const p = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+        let out = '', tail = '';
+        p.stdout.on('data', (d: Buffer) => { out += d.toString(); });
+        p.stderr.on('data', (d: Buffer) => { tail = (tail + d.toString()).slice(-2000); });
+        p.on('error', (e: any) => reject(new Error(e.code === 'ENOENT' ? `${bin} не установлен на сервере` : e.message)));
+        p.on('close', (code) => code === 0 ? resolve(out) : reject(new Error(`${bin} завершился с ошибкой (${code}): ${tail.trim().split('\n').at(-1) ?? ''}`)));
+    });
+}
 
 function run(bin: string, args: string[], onErr?: (text: string) => void) {
     return new Promise<void>((resolve, reject) => {
@@ -109,13 +140,32 @@ async function transcribe(job: Job) {
     try {
         // Whisper читает WAV 16 кГц моно 16 бит; браузер пишет WebM/Opus.
         const wav = join(tmp, 'audio.wav');
-        await run(ffmpegBin, ['-nostdin', '-loglevel', 'error', '-i', join(config.dataDir, 'files', job.fileId), '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', wav]);
+        // Без метаданных: sherpa-onnx читает только простой WAV (RIFF, fmt, data).
+        await run(ffmpegBin, ['-nostdin', '-loglevel', 'error', '-i', join(config.dataDir, 'files', job.fileId), '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le',
+            '-map_metadata', '-1', '-fflags', '+bitexact', '-flags:a', '+bitexact', wav]);
         const threads = String(Math.min(availableParallelism(), 8));
-        await run(whisperBin, ['-m', modelPath, '-l', job.lang, '-f', wav, '-oj', '-of', join(tmp, 'out'), '-t', threads, '-pp', '--suppress-nst', '--vad', '-vm', vadPath],
+        const args = ['-m', modelPath, '-l', job.lang, '-f', wav, '-oj', '-of', join(tmp, 'out'), '-t', threads, '-pp', '--suppress-nst', '--vad', '-vm', vadPath];
+        // Подсказка — на каждое окно, а не только на первые 30 секунд: фамилии звучат и через час.
+        if (job.prompt) args.push('--prompt', job.prompt, '--carry-initial-prompt');
+        await run(whisperBin, args,
             (text) => { const m = /progress\s*=\s*(\d+)%/.exec(text); if (m) job.progress = Number(m[1]) / 100; });
         const out = JSON.parse(readFileSync(join(tmp, 'out.json'), 'utf8'));
         job.segments = (out.transcription ?? []).map((s: any) => ({ start: (s.offsets?.from ?? 0) / 1000, end: (s.offsets?.to ?? 0) / 1000, text: String(s.text ?? '').trim() }))
-            .filter((s: Segment) => s.text && !HALLUCINATIONS.some((h) => s.text.toLowerCase().includes(h)));
+            .filter((s: Segment) => s.text && !HALLUCINATIONS.some((h) => s.text.toLowerCase().includes(h))
+                // На тишине Whisper иногда повторяет саму подсказку.
+                && !s.text.toLowerCase().includes('участники и термины'));
+        if (job.diarize && job.segments.length && existsSync(sherpaBin)) {
+            job.state = 'voices';
+            try {
+                const out = await capture(sherpaBin, [`--segmentation.pyannote-model=${join(modelsDir, FILES.segmentation.name)}`,
+                    `--embedding.model=${join(modelsDir, FILES.embedding.name)}`, '--clustering.cluster-threshold=0.5',
+                    '--min-duration-on=0.3', '--min-duration-off=0.5', `--segmentation.num-threads=${threads}`, `--embedding.num-threads=${threads}`, wav]);
+                job.segments = assignVoices(job.segments, parseTurns(out));
+            } catch (e: any) {
+                // Голоса — улучшение, а не условие: без них реплики остаются общими «Собеседники».
+                console.error('Разделение голосов не удалось:', e?.message ?? e);
+            }
+        }
         job.progress = 1;
     } finally {
         rmSync(tmp, { recursive: true, force: true });
@@ -145,7 +195,7 @@ ws.on('POST', '/v1/w/ai/transcribe', (c) => {
     const user = member(c);
     const fileId = str(c.body.file, 100);
     if (!one('SELECT 1 FROM w_files WHERE id = ? AND user_id = ?', fileId, user.id)) throw new HttpError(404, 'Запись не найдена');
-    const job: Job = { id: randomBytes(12).toString('base64url'), userId: user.id, fileId, lang: str(c.body.lang, 5) || 'ru', state: 'queued', progress: 0, segments: [], error: '', finished: 0 };
+    const job: Job = { id: randomBytes(12).toString('base64url'), userId: user.id, fileId, lang: str(c.body.lang, 5) || 'ru', prompt: str(c.body.prompt, 600), diarize: c.body.diarize === true, state: 'queued', progress: 0, segments: [], error: '', finished: 0 };
     jobs.set(job.id, job);
     queue.push(job);
     void next();
