@@ -227,7 +227,8 @@
     if (doc.editing !== undefined) editing = !!doc.editing && !locked;
     // Только чтение — и закрытая страница, и «запечённая» (не в режиме правки).
     doc = { ...doc, readOnly: locked || !editing };
-    document.body.classList.toggle('editing', editing);
+    // Панель правки показываем, только когда новый редактор готов принимать ввод (класс ставится в конце).
+    document.body.classList.remove('editing');
     $('crumbs').textContent = doc.crumbs || '';
     $('meta').textContent = doc.meta || '';
     $('title').textContent = doc.title || '';
@@ -267,7 +268,7 @@
     }
     window.SaturnDates.configure(doc.dates);
     if (!doc.title) $('title').focus();
-    } finally { loading = false; }
+    } finally { loading = false; document.body.classList.toggle('editing', editing && !locked); }
   }
 
   function importXlsx() {

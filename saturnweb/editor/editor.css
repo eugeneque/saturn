@@ -1347,7 +1347,7 @@ body.wp-growing, body.wp-growing * { cursor: ns-resize !important; user-select: 
 /* ───────── Панель форматирования вверху страницы (как в Google Docs) ───────── */
 .page { zoom: var(--page-zoom, 1); }
 .toolbar { position: sticky; top: 0; z-index: 90; padding: 0; background: var(--bg); }
-.toolbar:empty, body.read-only .toolbar { display: none; }
+.toolbar:empty, body:not(.editing) .toolbar { display: none; }
 /* Во всю ширину окна, без скруглений — на месте прежних хлебных крошек. */
 .fbar.docked { position: relative; left: auto !important; top: auto !important; margin: 0; max-width: none; min-height: 48px;
   display: flex; flex-wrap: nowrap; align-items: center; gap: 12px; padding: 7px 14px; border-radius: 0;

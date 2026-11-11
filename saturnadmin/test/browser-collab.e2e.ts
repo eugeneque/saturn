@@ -47,11 +47,18 @@ test('два открытых веб-редактора: присутствие,
         const fa = a.frameLocator('iframe.editor-frame'), fb = b.frameLocator('iframe.editor-frame');
         await expect(fa.locator('.ce-paragraph').first()).toHaveText('Alpha');
         await expect(fb.locator('.ce-paragraph').first()).toHaveText('Alpha');
+        // Страница открывается для чтения: оба участника включают правку.
+        await expect(fa.locator('.toolbar .fbar')).toBeHidden();
+        for (const [p, f] of [[a, fa], [b, fb]] as const) {
+            await p.getByRole('button', { name: 'Редактировать' }).click();
+            await expect(f.locator('.toolbar .tb-save')).toBeVisible();
+        }
         await Promise.all([fa.locator('.ce-paragraph').nth(0).fill('Alpha from A'), fb.locator('.ce-paragraph').nth(1).fill('Beta from B')]);
         await expect(fa.locator('.ce-paragraph').nth(1)).toHaveText('Beta from B', { timeout: 20_000 });
         await expect(fb.locator('.ce-paragraph').nth(0)).toHaveText('Alpha from A', { timeout: 20_000 });
         await fb.locator('.ce-paragraph').nth(1).click();
         await expect(fa.locator('.saturn-presence-label').first()).toBeVisible({ timeout: 15_000 });
+        await expect(fa.locator('.tb-editors')).toContainText('Редактирует', { timeout: 15_000 });
         await contexts[1].setOffline(true);
         await fb.locator('.ce-paragraph').nth(1).fill('Beta offline');
         await fa.locator('.ce-paragraph').nth(0).fill('Alpha online');

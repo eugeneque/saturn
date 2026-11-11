@@ -567,7 +567,8 @@
 
     currentBlock() {
       const editor = this.currentEditor();
-      if (!editor || !this.range) return null;
+      // Пока редактор пересоздаётся, у него ещё нет API блоков.
+      if (!editor?.blocks || !this.range) return null;
       const node = this.range.startContainer.nodeType === 1 ? this.range.startContainer : this.range.startContainer.parentElement;
       const holder = node && node.closest('.ce-block');
       if (!holder) return null;
