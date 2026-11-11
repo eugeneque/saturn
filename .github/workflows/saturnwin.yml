@@ -35,6 +35,25 @@ jobs:
       - name: Version
         run: npm version --no-git-tag-version "0.1.${{ github.run_number }}"
       - run: npm run dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: saturnwin-dist
+          path: |
+            saturnwin/dist/Saturn-Setup-*.exe
+            saturnwin/dist/Saturn-Setup-*.exe.blockmap
+            saturnwin/dist/latest.yml
+          if-no-files-found: error
+          retention-days: 7
+  # Публикация на Linux: на Windows-раннере Git Bash не может выставить права на ~/.ssh.
+  publish:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: saturnwin-dist
+          path: dist
       - name: Publish installer and update feed
         env:
           DEPLOY_HOST: deploy@${{ secrets.DEPLOY_HOST }}
@@ -54,11 +73,10 @@ jobs:
           scp dist/latest.yml "$DEPLOY_HOST:$DL/latest.yml.part"
           ssh "$DEPLOY_HOST" "mv -f $DL/latest.yml.part $DL/latest.yml"
       - name: Verify public download
-        env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
         run: |
           curl --fail --silent --show-error "https://139-100-236-186.sslip.io/download/win/latest.yml" -o published.yml
           cmp dist/latest.yml published.yml
+          curl --fail --silent --show-error --head "https://139-100-236-186.sslip.io/download/win/Saturn-Setup.exe" -o /dev/null
       - name: Remove credentials
         if: always()
         run: rm -f ~/.ssh/id_ed25519
