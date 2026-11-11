@@ -40,9 +40,9 @@ docker compose up -d
 
 ## Медленные запросы
 
-Caddy пишет журнал запросов в `/opt/saturn/caddy/data/access.log` (JSON, `duration` — секунды, ротация 20 МБ × 5).
+Caddy пишет журнал запросов в `/opt/saturn/caddy/data/access.log` (файл root-only, читать через контейнер) (JSON, `duration` — секунды, ротация 20 МБ × 5).
 Запросы дольше полусекунды среди последних 20 000 строк журнала:
 
 ```bash
-ssh deploy@139.100.236.186 'tail -n 20000 /opt/saturn/caddy/data/access.log | grep -E "\"duration\":([1-9]|0\.[5-9])" | tail -30'
+ssh deploy@139.100.236.186 'cd /opt/saturn/app/deploy && docker compose exec -T caddy tail -n 20000 /data/access.log | grep -E "\"duration\":([1-9]|0\.[5-9])" | tail -30'
 ```
