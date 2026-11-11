@@ -1130,3 +1130,47 @@ body.page-small-text #editor { font-size: 14px; }
   #editor .tc-table--heading .tc-row:first-child .tc-cell { transform: none; box-shadow: none; }
   .sat-table-actions, .sat-table-columns { display: none; }
 }
+
+/* Комментарии к тексту (comments.js): жёлтая подсветка фрагмента и карточка обсуждения справа, как в Confluence. */
+:root { --scm-mark: rgba(255, 196, 0, .26); --scm-line: rgba(214, 160, 0, .9); --scm-active: rgba(255, 196, 0, .55); }
+@media (prefers-color-scheme: dark) { :root { --scm-mark: rgba(255, 196, 0, .16); --scm-line: rgba(255, 196, 0, .6); --scm-active: rgba(255, 196, 0, .34); } }
+ins.saturn-comment { text-decoration: none; border-bottom: 2px solid transparent; border-radius: 2px; transition: background .15s; }
+::highlight(saturn-comment-draft) { background-color: rgba(255, 196, 0, .45); }
+.fbar-comment button span { font-weight: 500; }
+.sp-pop.scm-pop { padding: 0; max-height: min(560px, 80vh); border-left: 3px solid #F2B705; }
+.scm-card { display: flex; flex-direction: column; font: 13.5px/1.45 var(--sans); }
+.scm-nav { display: flex; align-items: center; gap: 2px; padding: 8px 8px 0 10px; color: var(--muted); font-size: 12px; }
+.scm-nav span { margin-left: 4px; }
+.scm-nav button, .scm-btn, .scm-foot button { all: unset; cursor: default; }
+.scm-nav button { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--muted); }
+.scm-nav button svg { width: 15px; height: 15px; }
+.scm-nav button:hover:not([disabled]) { background: var(--hover); color: var(--ink); }
+.scm-nav button[disabled] { opacity: .35; }
+.scm-nav .scm-x { margin-left: auto; }
+.scm-entry { padding: 10px 14px 10px; }
+.scm-entry.scm-sub { padding-left: 24px; border-top: 1px solid var(--line); }
+.scm-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.scm-head b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scm-avatar {
+  flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+  font: 600 10.5px/1 var(--sans); color: #fff; background: hsl(var(--h) 45% 52%);
+}
+.scm-text { margin: 6px 0 0 32px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.scm-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 0 32px; color: var(--muted); font-size: 12px; }
+.scm-foot i { font-style: normal; color: var(--faint); }
+.scm-foot button { color: var(--muted); }
+.scm-foot button:hover { color: var(--accent); text-decoration: underline; }
+.scm-new { padding: 12px 14px; gap: 10px; }
+.scm-card textarea {
+  width: 100%; resize: none; border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; background: var(--bg); color: var(--ink);
+  font: 13.5px/1.45 var(--sans); outline: none; min-height: 34px;
+}
+.scm-card textarea:focus { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+.scm-reply { padding: 10px 14px 12px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.scm-reply:has(textarea:placeholder-shown) .scm-actions { display: none; }
+.scm-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.scm-btn { padding: 5px 12px; border-radius: 7px; font: 500 12.5px/1.3 var(--sans); color: var(--ink); }
+.scm-btn:hover { background: var(--hover); }
+.scm-btn.primary { background: var(--accent); color: #fff; }
+.scm-btn.primary:hover { filter: brightness(1.08); background: var(--accent); }
+.scm-btn[disabled] { opacity: .45; pointer-events: none; }

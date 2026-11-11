@@ -346,7 +346,7 @@ function itemOwner(userId: string, kind: 'page' | 'folder', id: string): string 
     throw new HttpError(404, 'Объект не найден');
 }
 /** Доступ к странице: владелец, участник пространства или приглашённый на страницу. Приглашённый редактирует содержимое, но не управляет страницей. */
-function pageAccess(userId: string, id: string): { owner: string; via: 'own' | 'space' | 'share' } {
+export function pageAccess(userId: string, id: string): { owner: string; via: 'own' | 'space' | 'share' } {
     if (pageRow(userId, id)) return { owner: userId, via: 'own' };
     const members = all<{owner_id: string; space_id: string}>('SELECT owner_id, space_id FROM w_space_members WHERE user_id=?', userId);
     for (const m of members) {
@@ -524,13 +524,22 @@ ws.on('POST', '/v1/w/pages/:id/public', c => {
     const link = one<{token: string}>('SELECT token FROM w_public_pages WHERE user_id=? AND page_id=?', owner, id)!;
     json(c.res, 200, { token: link.token });
 });
+/** Комментарии к тексту — внутреннее обсуждение: по публичной ссылке не отдаются ни ветки, ни метки в тексте. */
+function publicContent(content: string) {
+    try {
+        const doc = JSON.parse(content);
+        if (!doc || typeof doc !== 'object') return content;
+        delete doc.comments;
+        return JSON.stringify(doc).replace(/<ins\b[^>]*>|<\/ins>/g, '');
+    } catch { return content; }
+}
 ws.on('GET', '/v1/w/public/:token', c => {
     const link = one<{user_id: string; page_id: string}>('SELECT user_id, page_id FROM w_public_pages WHERE token=?', c.params.token);
     const p = link && pageRow(link.user_id, link.page_id);
     if (!p) throw new HttpError(404, 'Страница недоступна');
     c.res.setHeader('cache-control', 'no-store');
     const pref = (key: string) => setting(link!.user_id, `page.${link!.page_id}.${key}`) === '1';
-    json(c.res, 200, { title: p.title, icon: p.icon, cover: p.cover, content: p.content, wide: pref('wide'), smallText: pref('smallText') });
+    json(c.res, 200, { title: p.title, icon: p.icon, cover: p.cover, content: publicContent(p.content), wide: pref('wide'), smallText: pref('smallText') });
 });
 
 ws.on('GET', '/v1/w/pages/:id', (c) => {

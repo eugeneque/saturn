@@ -417,6 +417,12 @@ test('публичная ссылка: просмотр без входа, об�
     assert.equal((await call('/v1/w/public/' + link, undefined, '')).wide, true);
     await call('/v1/w/pages/public-test', { title: 'Изменена' });
     assert.equal((await call('/v1/w/public/' + link, undefined, '')).title, 'Изменена');
+    const commented = JSON.stringify({ blocks: [{ id: 'b1', type: 'paragraph', data: { text: 'Итог <ins class="saturn-comment" data-comment="c1">30</ins> задач' } }],
+        comments: [{ id: 'c1', author: { id: 'u', name: 'Анна' }, text: 'Проверьте', at: 1, replies: [] }] });
+    await call('/v1/w/pages/public-test', { content: commented });
+    const shown = JSON.parse((await call('/v1/w/public/' + link, undefined, '')).content);
+    assert.equal(shown.comments, undefined);
+    assert.equal(shown.blocks[0].data.text, 'Итог 30 задач');
     await call('/v1/w/pages/public-test/public', { revoke: true });
     await assert.rejects(call('/v1/w/public/' + link, undefined, ''), { status: 404 });
     const next = (await call('/v1/w/pages/public-test/public', {})).token;

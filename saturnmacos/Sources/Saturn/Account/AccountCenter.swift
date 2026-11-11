@@ -28,6 +28,17 @@ final class AccountCenter: ObservableObject {
         let created: Double
     }
     private struct InvitationList: Decodable { let invitations: [Invitation] }
+    /// Ответ на ваш комментарий в обсуждении страницы (saturnadmin/src/discussion.ts).
+    struct CommentReply: Decodable, Identifiable, Equatable {
+        struct Actor: Decodable, Equatable { let id, name: String }
+        let id, kind, pageId, pageTitle, commentId, preview: String
+        let actor: Actor
+        let created: Double
+        var read: Bool
+    }
+    private struct CommentReplyList: Decodable { let notifications: [CommentReply] }
+    @Published private(set) var commentReplies: [CommentReply] = []
+    private var knownReplies: Set<String>?
     @Published private(set) var invitations: [Invitation] = []
     private var invitationTimer: Timer?
     @Published private(set) var busy = false
@@ -68,6 +79,8 @@ final class AccountCenter: ObservableObject {
         errorCode = nil
         user = nil
         invitations = []
+        commentReplies = []
+        knownReplies = nil
         stopPolling()
         let stored = Keychain.get(licenseKey).flatMap { License(token: $0, server: AccountAPI.server) }
         license = stored
@@ -80,9 +93,9 @@ final class AccountCenter: ObservableObject {
         }
         invitationTimer?.invalidate()
         invitationTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
-            Task { @MainActor in await self?.refreshInvitations() }
+            Task { @MainActor in await self?.refreshInvitations(); await self?.refreshCommentReplies() }
         }
-        Task { await refresh(); await refreshInvitations() }
+        Task { await refresh(); await refreshInvitations(); await refreshCommentReplies() }
     }
 
     func sendCode(to email: String) async {
@@ -201,6 +214,35 @@ final class AccountCenter: ObservableObject {
             guard syncAuth?.user == auth.user, syncAuth?.token == auth.token else { return }
             invitations = result.invitations
         } catch { /* Оставляем последний список до восстановления связи. */ }
+    }
+
+    /// Уведомления об ответах: новые непрочитанные — ещё и системным уведомлением.
+    func refreshCommentReplies() async {
+        guard let auth = syncAuth else { commentReplies = []; return }
+        do {
+            let result: CommentReplyList = try await AccountAPI.call("GET", "v1/w/notifications", token: auth.token)
+            guard syncAuth?.user == auth.user, syncAuth?.token == auth.token else { return }
+            if let known = knownReplies {
+                let fresh = result.notifications.filter { !$0.read && !known.contains($0.id) }
+                SystemNotice.post(fresh.count == 1
+                    ? (fresh[0].actor.name + " ответил(а) на ваш комментарий", "«\(fresh[0].preview)» · \(fresh[0].pageTitle)")
+                    : fresh.isEmpty ? nil : ("Новые ответы на ваши комментарии", "Ответов: \(fresh.count)"))
+            }
+            knownReplies = Set(result.notifications.map(\.id))
+            if result.notifications != commentReplies { commentReplies = result.notifications }
+        } catch { /* Оставляем последний список до восстановления связи. */ }
+    }
+
+    /// Отметить прочитанными: перечисленные или все.
+    func markCommentRepliesRead(_ ids: [String]? = nil) {
+        guard let auth = syncAuth else { return }
+        let targets = commentReplies.filter { !$0.read && (ids?.contains($0.id) ?? true) }.map(\.id)
+        guard !targets.isEmpty else { return }
+        commentReplies = commentReplies.map { var r = $0; if targets.contains(r.id) { r.read = true }; return r }
+        Task {
+            let body: [String: Any] = ids.map { ["ids": $0] } ?? [:]
+            _ = try? await AccountAPI.json("POST", "v1/w/notifications/read", body: body, token: auth.token)
+        }
     }
 
     func respondToInvitation(_ id: String, accept: Bool) async throws {

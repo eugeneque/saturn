@@ -1,6 +1,7 @@
 // Страница: редактор Editor.js во фрейме (editor/, общий код с macOS) и панель над ним — как UI/PageView.swift.
 import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
 import { ACTIONS, actionSystem, complete, defaultModel, modelTitle, permission, snippetSystem } from './ai.js';
+import { account } from './account.js';
 import { api, uid } from './api.js';
 import { markdown } from './blocks.js';
 import { calendars, useCalendars } from './calendar/center.js';
@@ -71,6 +72,7 @@ export function PageView({ id }) {
       accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || accentFor(S.setting('saturn.planet')),
       readOnly: pref('locked'), wide: pref('wide'), smallText: pref('smallText'),
       pages: index, cover: coverObject(doc.cover), dates: S.setting('ai.dates') !== '0',
+      user: { id: account.me?.user?.id || '', name: account.me?.user?.name || account.me?.user?.email || '' },
     });
   }
 
@@ -116,6 +118,14 @@ export function PageView({ id }) {
         }
         case 'dates': reply(rid, datesFor(msg.texts || [], id)); break;
         case 'dateAdd': dateAdd(msg); break;
+        // Обсуждение в конце страницы (editor/discussion.js): только его адреса API.
+        case 'discussion': {
+          const path = String(msg.path || '');
+          if (!DISCUSSION_PATH.test(path)) return reply(rid, { error: 'Недопустимый запрос' });
+          try { reply(rid, { data: await api('/v1/w/' + path, msg.method === 'POST' ? (msg.body || {}) : undefined) }); }
+          catch (err) { reply(rid, { error: err.message, status: err.status }); }
+          break;
+        }
       }
     };
     addEventListener('message', onMessage);
@@ -367,6 +377,8 @@ export function PageView({ id }) {
 }
 
 /** Даты в полях страницы и что на них в календаре — ответ на запрос dates.js редактора. */
+const DISCUSSION_PATH = /^(pages\/[^/?#]+\/comments|comments\/[^/?#]+(\/react|\/delete)?)$/;
+
 function datesFor(texts, pageId) {
   if (S.setting('ai.dates') === '0') return [];
   const ai = S.setting('ai.todos') !== '0' && S.db.models.length > 0;

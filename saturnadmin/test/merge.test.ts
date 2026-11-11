@@ -46,3 +46,19 @@ test('массивы с id: разные элементы объединяютс
 test('пересекающиеся изменения массива по-прежнему требуют восстановления', () => {
     assert.throws(() => merged({items: ['a', 'b']}, {items: ['A', 'b']}, {items: ['B', 'b']}), {status: 409});
 });
+
+test('комментарии к тексту: новые обсуждения, ответы и решение с двух сторон объединяются', () => {
+    const page = (comments: object[]) => JSON.stringify({ blocks: [{ id: 'b', type: 'paragraph', data: { text: 'x' } }], comments });
+    const c1 = { id: 'c1', author: { id: 'a', name: 'А' }, text: 'Первый', at: 1, replies: [] as object[] };
+    const base = page([c1]);
+    const local = page([{ ...c1, replies: [{ id: 'r1', author: { id: 'b', name: 'Б' }, text: 'Ответ', at: 2 }] }, { id: 'c2', author: { id: 'b', name: 'Б' }, text: 'Второй', at: 3, replies: [] }]);
+    const remote = page([{ ...c1, resolved: { by: { id: 'a', name: 'А' }, at: 4 } }]);
+    const out = JSON.parse(mergeContent(base, local, remote)).comments;
+    assert.deepEqual(out.map((c: any) => c.id), ['c1', 'c2']);
+    assert.equal(out[0].replies.length, 1);
+    assert.equal(out[0].resolved.at, 4);
+    // Первое обсуждение на странице без комментариев у другой стороны не теряется.
+    const first = JSON.parse(mergeContent(page([]).replace(',"comments":[]', ''), page([c1]), JSON.stringify({ blocks: [{ id: 'b', type: 'paragraph', data: { text: 'y' } }] })));
+    assert.equal(first.comments.length, 1);
+    assert.equal(first.blocks[0].data.text, 'y');
+});

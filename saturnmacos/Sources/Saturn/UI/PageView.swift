@@ -33,6 +33,18 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
     weak var calendars: CalendarCenter?
     var onDateAdd: ((EventDraft) -> Void)?
     var onOpenCalendar: (() -> Void)?
+    /// Комментарий, к которому нужно перейти при открытии страницы (из «Входящих»).
+    private static var pendingFocus: (page: String, comment: String)?
+    static func focusComment(page: String, comment: String) {
+        pendingFocus = (page, comment)
+        NotificationCenter.default.post(name: .saturnFocusComment, object: nil)
+    }
+    private var focusObserver: NSObjectProtocol?
+
+    /// Токен аккаунта для обсуждения страницы (`Resources/editor/discussion.js`); без входа — nil.
+    var discussionToken: (() -> String?)?
+    /// Автор комментариев к тексту (`Resources/editor/comments.js`): `{id, name}` аккаунта, без входа — пусто.
+    var author: [String: String] = [:]
 
     override init() {
         let config = WKWebViewConfiguration()
@@ -44,6 +56,15 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
         super.init()
         config.userContentController.add(WeakHandler(self), name: "saturn")
         webView.navigationDelegate = self
+        // Страница уже открыта — переходим к комментарию сразу.
+        focusObserver = NotificationCenter.default.addObserver(forName: .saturnFocusComment, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.ready, let f = Self.pendingFocus, f.page == self.pageID,
+                      let data = try? JSONSerialization.data(withJSONObject: [f.comment]) else { return }
+                Self.pendingFocus = nil
+                self.webView.evaluateJavaScript("window.SaturnDiscussion && window.SaturnDiscussion.focus(\(String(decoding: data, as: UTF8.self).dropFirst().dropLast()))")
+            }
+        }
         let dir = EditorBundle.directory
         webView.loadFileURL(dir.appendingPathComponent("index.html"), allowingReadAccessTo: dir)
     }
@@ -84,6 +105,7 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
             "readOnly": library.setting("page.\(page).locked") == "1",
             "wide": library.setting("page.\(page).wide") == "1",
             "smallText": library.setting("page.\(page).smallText") == "1",
+            "user": author,
         ]
         if ready { send(doc) } else { pending = doc }
     }
@@ -275,6 +297,32 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
         }
     }
 
+    /// Обсуждение в конце страницы: редактор просит адрес API, ответ — `{data}` или `{error}`.
+    /// Пропускаем только адреса комментариев, чтобы страница не могла ходить в остальной API от имени аккаунта.
+    private func discussion(_ body: [String: Any]) {
+        let id = body["requestId"] as? String ?? ""
+        let path = body["path"] as? String ?? ""
+        let method = body["method"] as? String == "POST" ? "POST" : "GET"
+        guard path.range(of: #"^(pages/[^/?#]+/comments|comments/[^/?#]+(/react|/delete)?)$"#, options: .regularExpression) != nil else {
+            return reply(id, ["error": "Недопустимый запрос"])
+        }
+        guard let token = discussionToken?() else {
+            return reply(id, ["error": "Войдите в аккаунт Saturn и включите синхронизацию, чтобы обсуждать страницы с участниками", "status": 401])
+        }
+        let payload = method == "POST" ? (body["body"] as? [String: Any] ?? [:]) : nil
+        Task {
+            var base = AccountAPI.server.absoluteString
+            while base.hasSuffix("/") { base.removeLast() }
+            do {
+                let data = try await AccountAPI.json(method, "v1/w/" + path, body: payload, token: token)
+                reply(id, ["data": data, "base": base])
+            } catch {
+                let failure = error as? AccountAPI.Failure
+                reply(id, ["error": failure?.message ?? error.localizedDescription, "status": failure?.status ?? 0])
+            }
+        }
+    }
+
     /// Ответ на запрос редактора (Bridge.request в ui.js).
     private func reply(_ id: String, _ value: Any) {
         call("window.saturn.reply", [id, value])
@@ -302,6 +350,9 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
     }
 
     private func send(_ doc: [String: Any]) {
+        var doc = doc
+        // Открыли из уведомления об ответе — обсуждение прокрутится к комментарию (discussion.js).
+        if let f = Self.pendingFocus, f.page == doc["id"] as? String { doc["focusComment"] = f.comment; Self.pendingFocus = nil }
         guard let data = try? JSONSerialization.data(withJSONObject: doc) else { return }
         webView.evaluateJavaScript("window.saturn.\(remoteLoad ? "loadRemote" : "load")(\(String(decoding: data, as: UTF8.self)))")
     }
@@ -343,6 +394,7 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
             case "dates": dates(body["texts"] as? [String] ?? [], id: body["requestId"] as? String ?? "")
             case "dateAdd": dateAdd(body)
             case "openCalendar": onOpenCalendar?()
+            case "discussion": discussion(body)
             case "jsError": NSLog("Saturn: editor \(text)")
             case "open": if let url = URL(string: body["url"] as? String ?? ""), url.scheme != "file" { NSWorkspace.shared.open(url) }
             default: break
@@ -510,6 +562,8 @@ struct PageView: View {
                 editor.calendars = calendars
                 editor.onDateAdd = { eventDraft = $0 }
                 editor.onOpenCalendar = { [workspace] in workspace.open(.calendar) }
+                editor.discussionToken = { [account] in account.syncAuth?.token }
+                editor.author = ["id": account.user?.id ?? "", "name": account.user.map { $0.name.isEmpty ? $0.email : $0.name } ?? ""]
                 editor.open(pageID, library: library, integrations: integrations, accent: Theme.accent(planet))
             }
             .task(id: pageID) {

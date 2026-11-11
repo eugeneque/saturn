@@ -14,6 +14,7 @@ import { mcp } from './mcp.ts';
 import './services.ts';
 import './transcribe.ts';
 import { ws } from './workspace.ts';
+import './discussion.ts';
 
 const ASSETS: Record<string, [string, string]> = {
     'admin.css': ['text/css; charset=utf-8', readFileSync(new URL('../public/admin.css', import.meta.url), 'utf8')],

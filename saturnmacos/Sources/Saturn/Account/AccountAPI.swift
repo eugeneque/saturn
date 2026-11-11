@@ -79,6 +79,33 @@ enum AccountAPI {
         return try JSONDecoder().decode(T.self, from: data)
     }
 
+    /// Запрос с произвольным JSON в теле и ответе — для данных, которые приложение передаёт редактору как есть.
+    static func json(_ method: String, _ path: String, body: [String: Any]? = nil, token: String? = nil) async throws -> Any {
+        var req = URLRequest(url: server.appendingPathComponent(path), timeoutInterval: 20)
+        req.httpMethod = method
+        req.setValue("macos", forHTTPHeaderField: "X-Saturn-Platform")
+        req.setValue(appVersion, forHTTPHeaderField: "X-Saturn-Version")
+        req.setValue(osVersion, forHTTPHeaderField: "X-Saturn-OS")
+        if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        if let body {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let data: Data, response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: req)
+        } catch {
+            throw Failure(message: "Нет связи с сервером Saturn", status: 0)
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let object = try? JSONSerialization.jsonObject(with: data)
+        guard (200..<300).contains(status) else {
+            let err = object as? [String: Any]
+            throw Failure(message: err?["error"] as? String ?? "Сервер ответил \(status)", status: status, code: err?["code"] as? String)
+        }
+        return object ?? [:]
+    }
+
     static var appVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev" }
     static var osVersion: String {
         let v = ProcessInfo.processInfo.operatingSystemVersion

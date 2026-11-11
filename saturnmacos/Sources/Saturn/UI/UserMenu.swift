@@ -17,6 +17,7 @@ struct UserButton: View {
 
     var body: some View {
         let unread = Inbox.items(meetings: meetings, seenRelease: seenRelease, seen: inboxSeen).filter(\.fresh).count + account.invitations.count
+            + account.commentReplies.filter { !$0.read }.count
         Button { open.toggle() } label: {
             HStack(spacing: 7) {
                 ProfileAvatar(profile: profiles.current, size: 24)
@@ -52,7 +53,7 @@ struct UserButton: View {
         .background {
             Color.clear.popover(isPresented: $inbox, arrowEdge: .bottom) {
                 InboxView(close: { inbox = false })
-                    .onDisappear { inboxSeen = Date().timeIntervalSince1970 }
+                    .onDisappear { inboxSeen = Date().timeIntervalSince1970; account.markCommentRepliesRead() }
             }
         }
         .sheet(isPresented: $invitations) { InvitationsSheet() }
@@ -232,7 +233,7 @@ private struct InboxView: View {
         let items = Inbox.items(meetings: meetings, seenRelease: seenRelease, seen: inboxSeen)
         VStack(alignment: .leading, spacing: 2) {
             Text("Входящие").font(Theme.text(13.5, weight: .semibold)).padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 6)
-            if items.isEmpty && account.invitations.isEmpty {
+            if items.isEmpty && account.invitations.isEmpty && account.commentReplies.isEmpty {
                 Text("Пока тихо").font(Theme.text(13)).foregroundStyle(Theme.muted).frame(maxWidth: .infinity).padding(.vertical, 30)
             }
             ForEach(account.invitations) { invite in
@@ -246,13 +247,31 @@ private struct InboxView: View {
                 }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
             }
             if !inviteError.isEmpty { Text(inviteError).font(Theme.text(11.5)).foregroundStyle(Theme.danger).padding(.horizontal, 10) }
-            ForEach(items) { i in
-                MenuRow(symbol: i.symbol, title: "", action: { close(); workspace.open(i.route) }, trailing: InboxLine(item: i), height: 54)
+            ForEach(merged(items)) { i in
+                MenuRow(symbol: i.symbol, title: "", action: { open(i) }, trailing: InboxLine(item: i), height: 54)
             }
         }
         .padding(8)
         .frame(width: 360)
-        .task { await account.refreshInvitations() }
+        .task { await account.refreshInvitations(); await account.refreshCommentReplies() }
+    }
+    /// События Saturn и ответы на ваши комментарии — вместе, свежие сверху.
+    private func merged(_ items: [Inbox.Item]) -> [Inbox.Item] {
+        let replies = account.commentReplies.map { r in
+            Inbox.Item(id: "note-" + r.id, symbol: "arrowshape.turn.up.left", time: Date(timeIntervalSince1970: r.created / 1000),
+                       title: "\(r.actor.name) ответил(а) на ваш комментарий",
+                       detail: "«\(r.preview.count > 90 ? String(r.preview.prefix(89)) + "…" : r.preview)» · \(r.pageTitle)",
+                       fresh: !r.read, route: .page(r.pageId))
+        }
+        return (items + replies).sorted { $0.time > $1.time }
+    }
+    private func open(_ i: Inbox.Item) {
+        close()
+        if i.id.hasPrefix("note-"), let r = account.commentReplies.first(where: { "note-" + $0.id == i.id }) {
+            account.markCommentRepliesRead([r.id])
+            EditorController.focusComment(page: r.pageId, comment: r.commentId)
+        }
+        workspace.open(i.route)
     }
     private func respond(_ invite: AccountCenter.Invitation, accept: Bool) {
         responding = true; inviteError = ""
@@ -332,4 +351,5 @@ private struct InvitationsSheet: View {
 
 extension Notification.Name {
     static let saturnInvitationAccepted = Notification.Name("saturnInvitationAccepted")
+    static let saturnFocusComment = Notification.Name("saturnFocusComment")
 }

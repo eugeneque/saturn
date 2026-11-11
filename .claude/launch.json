@@ -42,6 +42,17 @@
       ],
       "port": 8790,
       "cwd": "saturnsite"
+    },
+    {
+      "name": "webeditor",
+      "runtimeExecutable": "/opt/homebrew/bin/python3.11",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8766"
+      ],
+      "port": 8766,
+      "cwd": "saturnweb"
     }
   ]
 }

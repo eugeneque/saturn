@@ -280,6 +280,9 @@
           <button data-act="inlineCode" data-tip="Моноширинный" data-key="⌘E">${icon.code}</button>
           <button data-pop="link" data-tip="Ссылка" data-key="⌘K">${icon.link}</button>
         </div>
+        <div class="fbar-group fbar-comment">
+          <button data-act="comment" data-tip="Комментировать" data-key="⌘⌥M">${window.SaturnComments.icon}<span>Комментарий</span></button>
+        </div>
         <div class="fbar-group fbar-codehint" hidden>
           <button data-act="toCode" data-tip="Сделать блоком кода"><span class="fbar-lang"></span><span class="fbar-arrow">→ блок кода</span></button>
         </div>
@@ -364,6 +367,7 @@
     }
 
     refresh() {
+      this.el.querySelector('.fbar-comment').hidden = !window.SaturnComments.canComment(this.range);
       for (const b of this.el.querySelectorAll('[data-cmd]')) {
         b.classList.toggle('on', document.queryCommandState(b.dataset.cmd));
       }
@@ -435,6 +439,10 @@
         this.openPop(btn.dataset.pop, btn);
       } else if (btn.dataset.act === 'inlineCode') {
         this.wrap('code', 'inline-code');
+      } else if (btn.dataset.act === 'comment') {
+        const range = this.range?.cloneRange();
+        this.hide();
+        window.SaturnComments.start(range);
       } else if (btn.dataset.act === 'toCode') {
         this.toCodeBlock(this.codeLang);
       } else if (btn.dataset.color !== undefined) {

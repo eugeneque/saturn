@@ -1,0 +1,160 @@
+/* Обсуждение в конце страницы (discussion.js). Токены — из editor.css. */
+.dsc {
+  --dsc-soft: color-mix(in srgb, var(--accent) 10%, transparent);
+  --dsc-line: color-mix(in srgb, var(--ink) 12%, transparent);
+  margin: 56px 0 0; padding-top: 28px; border-top: 1px solid var(--line);
+  font: 14.5px/1.55 var(--sans); color: var(--ink);
+}
+.dsc[hidden] { display: none; }
+.dsc button { font: inherit; color: inherit; }
+.dsc .muted { color: var(--muted); }
+
+/* Поле ввода */
+.dsc-new { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 30px; }
+.dsc-box {
+  flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--bg);
+  padding: 12px 12px 8px 16px; transition: border-color .15s, box-shadow .15s;
+  box-shadow: 0 1px 2px rgba(16,18,27,.03);
+}
+.dsc-box:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
+.dsc-box textarea {
+  all: unset; display: block; width: 100%; min-height: 24px; resize: none; white-space: pre-wrap; overflow-wrap: anywhere;
+  font: 14.5px/1.55 var(--sans); color: var(--ink); cursor: text;
+}
+.dsc-box[data-kind="new"] textarea { min-height: 48px; }
+.dsc-box textarea::placeholder { color: var(--faint); }
+.dsc-tools { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.dsc-tool {
+  all: unset; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; color: var(--muted); cursor: pointer;
+}
+.dsc-tool:hover { background: var(--hover); color: var(--ink); }
+.dsc-tool svg { width: 19px; height: 19px; }
+.dsc-hint { margin-left: auto; font-size: 11.5px; color: var(--faint); opacity: 0; transition: opacity .15s; }
+.dsc-box:focus-within .dsc-hint { opacity: 1; }
+.dsc-post, .dsc-cancel {
+  all: unset; height: 32px; padding: 0 16px; border-radius: 999px; font: 600 13.5px/32px var(--sans) !important; cursor: pointer;
+  transition: transform .12s, filter .12s, opacity .12s, background .12s;
+}
+.dsc-post {
+  color: #fff !important; background: var(--accent);
+  box-shadow: 0 1px 1px rgba(16,18,27,.08), 0 4px 12px color-mix(in srgb, var(--accent) 30%, transparent), inset 0 1px 0 rgba(255,255,255,.18);
+}
+.dsc-post:hover:not([disabled]) { filter: brightness(1.06); }
+.dsc-post:active:not([disabled]) { transform: scale(.97); }
+.dsc-post[disabled] { opacity: .4; cursor: default; box-shadow: none; }
+.dsc-cancel { color: var(--muted) !important; }
+.dsc-cancel:hover { background: var(--hover); color: var(--ink) !important; }
+.dsc.busy .dsc-post { opacity: .55; pointer-events: none; }
+
+/* Заголовок списка */
+.dsc-head { display: flex; align-items: center; gap: 10px; margin-bottom: 22px; }
+.dsc-head h2 { margin: 0; font: 600 21px/1.2 var(--sans); letter-spacing: -.01em; }
+.dsc-count {
+  min-width: 26px; height: 24px; padding: 0 9px; border-radius: 999px; display: inline-grid; place-items: center;
+  background: var(--accent); color: #fff; font: 600 12.5px/1 var(--sans);
+}
+.dsc-grow { flex: 1; }
+.dsc-sort {
+  all: unset; display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border-radius: 10px;
+  border: 1px solid var(--line); font: 500 13px/1 var(--sans) !important; cursor: pointer; color: var(--ink);
+}
+.dsc-sort:hover { background: var(--hover); }
+.dsc-sort svg { width: 15px; height: 15px; }
+.dsc-sort svg:first-child { color: var(--accent); }
+.dsc-sort svg:last-child { color: var(--muted); width: 13px; height: 13px; }
+.dsc-empty { color: var(--muted); font-size: 13.5px; padding: 6px 0 12px; }
+
+/* Комментарий */
+.dsc-list { display: flex; flex-direction: column; gap: 26px; }
+.dsc-row { display: grid; grid-template-columns: auto 1fr; gap: 0 14px; position: relative; border-radius: 12px; transition: background .4s; }
+.dsc-row.flash { background: var(--dsc-soft); box-shadow: 0 0 0 8px var(--dsc-soft); }
+.dsc-col { position: relative; }
+.dsc-av {
+  width: var(--s); height: var(--s); border-radius: 50%; display: grid; place-items: center; overflow: hidden; flex: none;
+  color: #fff; font: 600 calc(var(--s) * .36)/1 var(--sans); letter-spacing: .02em; background: var(--faint); user-select: none;
+}
+.dsc-av img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.dsc-av-empty { background: var(--hover); }
+.dsc-main { min-width: 0; }
+.dsc-meta { display: flex; align-items: baseline; gap: 10px; min-height: 22px; flex-wrap: wrap; }
+.dsc-name { font-weight: 600; font-size: 15px; }
+.dsc-meta time, .dsc-edited { font-size: 12.5px; color: var(--muted); }
+.dsc-edited { font-style: italic; }
+.dsc-more {
+  all: unset; align-self: center; width: 26px; height: 22px; display: grid; place-items: center; border-radius: 6px; color: var(--faint);
+  cursor: pointer; opacity: 0; transition: opacity .12s;
+}
+.dsc-more svg { width: 16px; height: 16px; }
+.dsc-row:hover > .dsc-main > .dsc-meta .dsc-more, .dsc-more:focus-visible { opacity: 1; }
+.dsc-more:hover { background: var(--hover); color: var(--ink); }
+.dsc-text { margin-top: 3px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dsc-text a { color: var(--accent); text-decoration: none; }
+.dsc-text a:hover { text-decoration: underline; }
+.dsc-to { color: var(--accent); font-weight: 500; }
+.dsc-deleted .dsc-text { font-style: italic; margin-top: 8px; }
+
+/* Реакции и действия */
+.dsc-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.dsc-chip {
+  all: unset; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px 0 7px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--bg); font: 600 12.5px/1 var(--sans) !important; color: var(--muted);
+  transition: transform .1s, background .12s, border-color .12s;
+}
+.dsc-chip:hover { border-color: color-mix(in srgb, var(--ink) 22%, var(--line)); }
+.dsc-chip:active { transform: scale(.94); }
+.dsc-chip.mine { background: var(--dsc-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent); }
+.dsc-emo { font-size: 15px; line-height: 1; }
+.dsc-act {
+  all: unset; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 8px; cursor: pointer;
+  font: 600 13px/1 var(--sans) !important; color: var(--muted);
+}
+.dsc-act svg { width: 16px; height: 16px; }
+.dsc-act:hover { background: var(--hover); color: var(--ink); }
+.dsc-add { width: 28px; padding: 0; justify-content: center; }
+.dsc-add svg { width: 18px; height: 18px; }
+.dsc-toggle { color: var(--accent); }
+.dsc-toggle:hover { color: var(--accent); background: var(--dsc-soft); }
+.dsc-toggle svg { width: 13px; height: 13px; }
+.dsc-reply-box { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; }
+.dsc-reply-box .dsc-box { padding: 9px 10px 6px 13px; border-radius: 12px; }
+.dsc-row .dsc-box[data-kind="edit"] { margin-top: 6px; }
+
+/* Ветка: линия от аватара автора к ответам, как в обсуждениях */
+.dsc-replies { margin-left: 52px; }
+.dsc-reply { position: relative; padding-top: 20px; }
+.dsc-thread.open > .dsc-row > .dsc-col::after {
+  content: ""; position: absolute; left: 18.5px; top: 46px; bottom: 0; border-left: 1.5px solid var(--dsc-line);
+}
+.dsc-reply::before {
+  content: ""; position: absolute; left: -33.5px; top: 0; width: 26px; height: 36px;
+  border-left: 1.5px solid var(--dsc-line); border-bottom: 1.5px solid var(--dsc-line); border-bottom-left-radius: 14px;
+}
+.dsc-reply:not(:last-child)::after {
+  content: ""; position: absolute; left: -33.5px; top: 0; bottom: 0; border-left: 1.5px solid var(--dsc-line);
+}
+
+/* Быстрые реакции */
+.dsc-quick-pop { min-width: 0 !important; padding: 5px !important; border-radius: 999px !important; overflow: visible !important; }
+.dsc-quick { display: flex; gap: 2px; }
+.dsc-quick button {
+  all: unset; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; cursor: pointer; font-size: 20px;
+  transition: transform .12s, background .12s;
+}
+.dsc-quick button:hover { background: var(--hover); transform: scale(1.18); }
+.dsc-quick .dsc-quick-more { color: var(--muted); }
+.dsc-quick .dsc-quick-more svg { width: 18px; height: 18px; }
+.dsc-quick .dsc-quick-more:hover { transform: none; }
+
+.dsc-toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 10px); opacity: 0; z-index: 400;
+  background: var(--ink); color: var(--bg); font: 500 13px/1.3 var(--sans); padding: 9px 14px; border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.2); transition: opacity .2s, transform .2s; pointer-events: none;
+}
+.dsc-toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+@media (max-width: 560px) {
+  .dsc-new > .dsc-av { display: none; }
+  .dsc-replies { margin-left: 28px; }
+  .dsc-reply::before, .dsc-reply:not(:last-child)::after, .dsc-thread.open > .dsc-row > .dsc-col::after { display: none; }
+  .dsc-hint { display: none; }
+}

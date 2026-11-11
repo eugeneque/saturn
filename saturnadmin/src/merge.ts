@@ -112,7 +112,11 @@ export function mergeContent(baseText: string, localText: string, remoteText: st
             else { order.splice(last + 1, 0, id); last++; }
         }
     }
-    return JSON.stringify({ ...remote, blocks: order.map(id => result.get(id)) });
+    // Обсуждения к тексту (editor/comments.js) объединяются по id, как блоки; ответы — внутри.
+    const comments = mergeValue(base.comments ?? [], local.comments ?? [], remote.comments ?? []);
+    const out: any = { ...remote, blocks: order.map(id => result.get(id)) };
+    if (Array.isArray(comments) && comments.length) out.comments = comments; else delete out.comments;
+    return JSON.stringify(out);
 }
 
 export function mergePage(base: Record<string, unknown>, patch: Record<string, unknown>, current: Record<string, unknown>) {

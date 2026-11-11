@@ -11,7 +11,7 @@
   document.addEventListener('input', e => { if (e.target.closest('#editor')) scheduleSave(); }, true);
   let selectionBookmark = null, saving = false, remoteLocked = false;
   function prepareRemote() {
-    if (remoteLocked || dirty || saving || composing || loading || unacked.size || formatBar.visible || UI.Bridge.history?.restoring) return false;
+    if (remoteLocked || dirty || saving || composing || loading || unacked.size || formatBar.visible || C.busy || UI.Bridge.history?.restoring) return false;
     const sel = document.getSelection(), node = sel?.anchorNode;
     const el = node?.nodeType === 1 ? node : node?.parentElement;
     const block = el?.closest('.ce-block');
@@ -85,10 +85,11 @@
   const L = window.SaturnLinks;
   const UI = window.SaturnUI;
   const P = window.SaturnPages;
+  const C = window.SaturnComments;
   L.connect(post);
   UI.Bridge.connect(post);
   // linkStyle — последним: его правила для <a> (класс и значок упоминания) заменяют правила встроенной «Ссылки».
-  const inlineTools = ['bold', 'italic', 'link', 'underline', 'strike', 'inlineCode', 'textColor', 'highlight', 'date', 'linkStyle'];
+  const inlineTools = ['bold', 'italic', 'link', 'underline', 'strike', 'inlineCode', 'textColor', 'highlight', 'date', 'comment', 'linkStyle'];
   const B = window.SaturnBlocks;
   const tools = {
     header: { class: Header, inlineToolbar: inlineTools, config: { levels: [1, 2, 3, 4], defaultLevel: 2, placeholder: 'Заголовок' } },
@@ -114,6 +115,7 @@
     breadcrumb: B.Breadcrumb,
     equation: B.Equation,
     date: B.DateTool,
+    comment: C.Tool,
   };
   // Внутри колонок и раскрывающихся списков — те же блоки, кроме самих колонок.
   const nestedTools = { ...tools };
@@ -130,6 +132,7 @@
     if (k === 'x' && e.shiftKey) { e.preventDefault(); document.execCommand('strikeThrough'); }
     else if (k === 'u' && !e.shiftKey) { e.preventDefault(); document.execCommand('underline'); }
     else if (k === 'e') { e.preventDefault(); formatBar.range = document.getSelection().getRangeAt(0).cloneRange(); formatBar.wrap('code', 'inline-code'); }
+    else if (e.code === 'KeyM' && e.altKey) { e.preventDefault(); const range = document.getSelection().getRangeAt(0).cloneRange(); formatBar.hide(); C.start(range); }
     else if (k === 'k') { e.preventDefault(); formatBar.range = document.getSelection().getRangeAt(0).cloneRange(); formatBar.show(); formatBar.openPop('link', formatBar.el.querySelector('[data-pop="link"]')); }
   }, true);
 
@@ -152,6 +155,8 @@
     let data;
     try { data = await current.save(); } catch (e) { dirty = true; throw e; } finally { saving = false; }
     if (epoch !== generation || current !== editor) return;
+    const comments = C.list();
+    if (comments) data.comments = comments;
     post({ type: 'change', data: JSON.stringify(data) });
     if (dirty) { post({ type: 'dirty' }); clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 350); }
   }
@@ -192,6 +197,7 @@
       onChange: scheduleSave,
     });
     await editor.isReady;
+    C.configure({ list: data.comments, user: doc.user, readOnly: !!doc.readOnly, onChange: scheduleSave });
     releaseEditor?.();
     releaseEditor = UI.Editors.add(editor, $('editor'));
     if (!doc.readOnly) {

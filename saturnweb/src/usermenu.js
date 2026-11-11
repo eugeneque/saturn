@@ -8,6 +8,7 @@ import { dateTitle, latest, SEEN_KEY } from './changelog.js';
 import * as S from './store.js';
 import { Avatar, html, Icon, modal, popover, relative, toast } from './ui.js';
 import { open } from './workspace.js';
+import { focusComment, markRead, startNotifications, verb } from './notifications.js';
 
 const INBOX_SEEN = 'inbox.seen';
 
@@ -26,6 +27,11 @@ function inboxItems() {
     items.push({ id: m.id, icon: 'audio-lines', time: m.ended, title: `Запись встречи готова: ${S.title(p)}`,
       detail: m.summary ? 'Саммари, решения и задачи — внутри' : 'Расшифровка сохранена', route: { type: 'meetings', id: m.pageId } });
   }
+  // Ответы на ваши комментарии: непрочитанные — пока их не открыли или не отметили прочитанными.
+  for (const n of S.db.notifications || []) {
+    items.push({ id: 'note-' + n.id, note: n, icon: 'reply', time: n.created, title: `${n.actor.name} ${verb(n)}`,
+      detail: `«${n.preview.length > 90 ? n.preview.slice(0, 89) + '…' : n.preview}» · ${n.pageTitle}`, fresh: !n.read, route: { type: 'page', id: n.pageId } });
+  }
   const seen = +(S.setting(INBOX_SEEN) || 0);
   return items.map((i) => ({ ...i, fresh: i.fresh ?? i.time > seen })).sort((a, b) => b.time - a.time);
 }
@@ -35,15 +41,19 @@ function Inbox({ close }) {
   S.useData();
   const items = inboxItems();
   // Открыли «Входящие» — всё, что видели, прочитано (новая версия гаснет, когда откроют «Что нового?»).
-  useEffect(() => () => S.setSetting(INBOX_SEEN, String(Date.now())), []);
-  const go = (i) => { close(); open(i.route); };
+  useEffect(() => () => { S.setSetting(INBOX_SEEN, String(Date.now())); markRead(); }, []);
+  const go = (i) => {
+    close();
+    if (i.note) { markRead([i.note.id]); focusComment(i.note); }
+    open(i.route);
+  };
   const respond = async (i, action) => {
     try { await api(`/v1/w/invites/${encodeURIComponent(i.id)}/respond`, { action }); await S.reload(); toast(action === 'accept' ? 'Вы присоединились к пространству' : 'Приглашение отклонено'); }
     catch (e) { toast(e.message, true); }
   };
   return html`<div class="inbox">
     <div class="row inbox-head"><b class="grow">Входящие</b>
-      ${items.some((i) => i.fresh) ? html`<button class="link-btn" onClick=${() => S.setSetting(INBOX_SEEN, String(Date.now()))}>Прочитать всё</button>` : null}</div>
+      ${items.some((i) => i.fresh) ? html`<button class="link-btn" onClick=${() => { S.setSetting(INBOX_SEEN, String(Date.now())); markRead(); }}>Прочитать всё</button>` : null}</div>
     ${items.length ? items.map((i, n) => i.invitation ? html`<div key=${i.id} class="inbox-item fresh" style=${{ animationDelay: n * 30 + 'ms' }}>
       <span class="inbox-ico"><${Icon} name=${i.icon} /></span><span class="grow"><span class="inbox-title">${i.title}</span><span class="inbox-detail">${i.detail} · ${relative(i.time)}</span>
       <span class="row" style="margin-top:8px"><button class="btn small primary" onClick=${() => respond(i.invitation, 'accept')}>Принять</button><button class="btn small" onClick=${() => respond(i.invitation, 'decline')}>Отклонить</button></span></span></div>` : html`<button key=${i.id} class=${'inbox-item' + (i.fresh ? ' fresh' : '')} style=${{ animationDelay: n * 30 + 'ms' }} onClick=${() => go(i)}>
@@ -106,6 +116,7 @@ export function UserButton() {
   const user = useAccount().me?.user || {};
   const [openNow, setOpen] = useState(false);
   const closedAt = useRef(0);
+  useEffect(startNotifications, []);
   const unread = unreadInbox();
   const show = (e) => {
     // Клик по кнопке при открытом меню сначала закрывает его (mousedown снаружи) — не открываем заново.
