@@ -226,14 +226,9 @@ final class MeetingRecorder: ObservableObject {
         AIPolicy(library()).meetings && (LocalLLM.available || !meetingModel().isLocal)
     }
 
-    /// Словарь из настроек и участники из календаря.
-    private func glossary(_ meta: MeetingMeta?) -> Glossary {
-        Glossary(text: library()?.setting(Glossary.key) ?? "", attendees: meta?.attendees ?? [])
-    }
-
     private func context(_ dir: URL) -> MeetingContext {
         let meta = MeetingMeta.load(dir)
-        return MeetingContext(owner: ownerName(), attendees: meta?.attendees ?? [], glossary: glossary(meta))
+        return MeetingContext(owner: ownerName(), attendees: meta?.attendees ?? [])
     }
 
     /// Доля прогресса на расшифровку; остальное — саммари.
@@ -245,15 +240,14 @@ final class MeetingRecorder: ObservableObject {
         var phrases: [Phrase] = []
         var note: String?
         stage = "Расшифровываю встречу"
-        let glossary = glossary(MeetingMeta.load(dir))
         if await Transcriber.authorize() {
             let meLen = Transcriber.duration(meURL), othersLen = Transcriber.duration(othersURL)
             let total = max(meLen + othersLen, 1) / transcribeShare
             do {
-                let me = try await Transcriber.transcribe(meURL, speaker: .me, prompt: glossary.whisperPrompt) { p in
+                let me = try await Transcriber.transcribe(meURL, speaker: .me) { p in
                     Task { @MainActor in self.progress = p * meLen / total }
                 }
-                var others = try await Transcriber.transcribe(othersURL, speaker: .others, prompt: glossary.whisperPrompt) { p in
+                var others = try await Transcriber.transcribe(othersURL, speaker: .others) { p in
                     Task { @MainActor in self.progress = (meLen + p * othersLen) / total }
                 }
                 // Собеседники — одна дорожка на всех: делим её по голосам, чтобы модель понимала, кто что сказал.
@@ -264,8 +258,7 @@ final class MeetingRecorder: ObservableObject {
                     }
                     stage = "Расшифровываю встречу"
                 }
-                // Фамилии и термины — как в словаре: «Гардюкова» → «Кордюкова».
-                phrases = Transcriber.merge(me: me, others: others).map { var p = $0; p.text = glossary.fix(p.text); return p }
+                phrases = Transcriber.merge(me: me, others: others)
                 if phrases.isEmpty { note = "Речь не распознана." }
             } catch {
                 note = "Расшифровка не удалась: \(error.localizedDescription)"
@@ -284,13 +277,8 @@ final class MeetingRecorder: ObservableObject {
         let meta = MeetingMeta.load(dir)
         let share = transcribeShare
         let model = meetingModel()
-        // Готовую расшифровку тоже прогоняем через словарь: его могли пополнить после записи.
         let ctx = context(dir)
-        var phrases = original.map { var p = $0; p.text = ctx.glossary.fix(p.text); return p }
-        if zip(phrases, original).contains(where: { $0.text != $1.text }) {
-            if let data = try? JSONEncoder().encode(phrases) { try? data.write(to: dir.appendingPathComponent("transcript.json")) }
-            replaceSection("Расшифровка", in: page, lib: lib, with: Self.transcriptBlocks(phrases, note: nil, dir: dir))
-        }
+        var phrases = original
         // Голоса → имена (если голоса разделены). Имя, которое модель не смогла подтвердить, остаётся «Собеседник N».
         if phrases.contains(where: { $0.voice != nil }), !phrases.contains(where: { $0.name != nil }) {
             stage = "Узнаю, кто говорит"

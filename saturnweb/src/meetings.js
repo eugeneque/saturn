@@ -10,7 +10,6 @@ import { blocks as parseBlocks, toJson } from './blocks.js';
 import { calendars } from './calendar/center.js';
 import { addEventSheet } from './calendar/sheets.js';
 import { parse as parseDate } from './dates.js';
-import { fixSummary, fixText, GLOSSARY_KEY, glossaryHint, parseGlossary, whisperPrompt } from './glossary.js';
 import * as S from './store.js';
 import { html, Icon, Spinner, toast } from './ui.js';
 import { open } from './workspace.js';
@@ -108,7 +107,6 @@ async function process(tracks, started, ended) {
   const phrases = [];
   let note = null;
   const event = calendars.events.find((e) => !e.allDay && e.start <= started + 10 * 60_000 && e.end >= started);
-  const glossary = parseGlossary(S.setting(GLOSSARY_KEY) || '', event?.attendees || []);
   for (const t of tracks) {
     const blob = new Blob(t.chunks, { type: t.type });
     const name = t.speaker === 'me' ? 'me.webm' : 'others.webm';
@@ -117,9 +115,8 @@ async function process(tracks, started, ended) {
     if (!blob.size) continue;
     try {
       // Собеседники — одна дорожка на всех: сервер делит её по голосам, чтобы модель понимала, кто что сказал.
-      const segments = await transcribe(file.id, t.speaker === 'me' ? 'Расшифровываю микрофон' : 'Расшифровываю собеседников', whisperPrompt(glossary), t.speaker !== 'me');
-      // Фамилии и термины — как в словаре: «Гардюкова» → «Кордюкова».
-      phrases.push(...segments.map((s) => ({ start: s.start, end: s.end, speaker: t.speaker, text: fixText(s.text.trim(), glossary),
+      const segments = await transcribe(file.id, t.speaker === 'me' ? 'Расшифровываю микрофон' : 'Расшифровываю собеседников', undefined, t.speaker !== 'me');
+      phrases.push(...segments.map((s) => ({ start: s.start, end: s.end, speaker: t.speaker, text: s.text.trim(),
         ...(s.voice != null ? { voice: s.voice } : {}) })).filter((p) => p.text));
     } catch (e) { note = `Расшифровка не удалась: ${e.message}`; }
   }
@@ -186,7 +183,6 @@ function people(attendees) {
 
 /** Модель для встреч: выбранная в Настройках → «Автоматизация и ИИ», иначе модель по умолчанию. */
 const meetingModel = () => S.db.models.find((x) => x.id === S.setting('ai.meetingModel')) || undefined;
-const glossaryOf = (m) => parseGlossary(S.setting(GLOSSARY_KEY) || '', m.attendees || []);
 
 /** «Статус: решение тестируется» — метку до двоеточия выделяем. */
 function labeled(point) {
@@ -198,11 +194,10 @@ function labeled(point) {
 export async function summarize(meetingId) {
   const m = S.db.meetings.find((x) => x.id === meetingId);
   if (!m) return;
-  const glossary = glossaryOf(m);
-  let phrases = m.phrases.map((p) => ({ ...p, text: fixText(p.text, glossary) }));
+  let phrases = m.phrases;
   // Голоса → имена (если голоса разделены и человек сам их ещё не подписал).
   if (phrases.some((p) => p.voice != null) && !phrases.some((p) => p.name)) {
-    const names = await voiceNames(phrases, m, glossary);
+    const names = await voiceNames(phrases, m);
     if (Object.keys(names).length) {
       phrases = phrases.map((p) => p.voice != null && names[p.voice] ? { ...p, name: names[p.voice] } : p);
       await S.put('meeting', { ...m, phrases });
@@ -210,7 +205,7 @@ export async function summarize(meetingId) {
     }
   }
   const text = await complete(
-    `Ты — опытный секретарь, ведёшь протокол рабочей встречи на русском. ${note(phrases)} ${people(m.attendees || [])} ${glossaryHint(glossary)}Ответь только JSON без пояснений: ` +
+    `Ты — опытный секретарь, ведёшь протокол рабочей встречи на русском. ${note(phrases)} ${people(m.attendees || [])} Ответь только JSON без пояснений: ` +
     '{"title": "…", "summary": "…", "sections": [{"title": "…", "time": "м:сс", "points": ["…"], "outcome": "…"}], "decisions": ["…"], ' +
     '"tasks": [{"who": "…", "what": "…", "due": "…"}], "open": ["…"], "dates": [{"when": "…", "what": "…"}]}. ' +
     'title — название встречи 3–7 слов по сути; summary — 2–4 предложения: зачем собрались и главные итоги; ' +
@@ -227,7 +222,6 @@ export async function summarize(meetingId) {
   const sections = (r.sections || []).filter((x) => x?.title);
   let s = { title: r.title || '', summary: r.summary || '', sections, decisions: r.decisions || [], tasks: r.tasks || [], questions: r.open || r.questions || [],
     dates: r.dates || [], topics: sections.map((x) => ({ time: x.time || '', title: x.title })) };
-  s = fixSummary(s, glossary);
   const day = new Date(m.started);
   s.dates = (s.dates || []).map((a) => { const d = parseDate(a.when, day); return { ...a, date: d ? +d.start : null, hasTime: !!d?.hasTime }; });
   await S.put('meeting', { ...(S.db.meetings.find((x) => x.id === meetingId) || m), summary: s });
@@ -251,13 +245,13 @@ export async function summarize(meetingId) {
 }
 
 /** Имена голосов: «Собеседник 2» → «Елена», только если это явно видно из разговора (как MeetingSummarizer.names в macOS).
- *  Одному голосу модель дала разные имена, имя не звучит во встрече и не записано в словаре — не берём. */
-async function voiceNames(phrases, m, glossary) {
+ *  Одному голосу модель дала разные имена, имя не звучит во встрече — не берём. */
+async function voiceNames(phrases, m) {
   const voices = new Set(phrases.filter((p) => p.voice != null).map((p) => p.voice));
   if (voices.size < 2) return {};
   let raw;
   try {
-    raw = await complete(`По расшифровке рабочей встречи определи, кто есть кто. ${note(phrases)} ${people(m.attendees || [])} ${glossaryHint(glossary)}` +
+    raw = await complete(`По расшифровке рабочей встречи определи, кто есть кто. ${note(phrases)} ${people(m.attendees || [])} ` +
       'Для каждого «Собеседник N» назови имя (фамилию или имя с отчеством — как к нему обращаются), только если это явно видно: ' +
       'к нему обратились по имени и ответил именно он, он представился или его назвали перед его докладом. ' +
       'Если уверенности нет — не пиши этого собеседника. Разным собеседникам — разные имена. ' +
@@ -267,15 +261,14 @@ async function voiceNames(phrases, m, glossary) {
   try { items = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)).speakers || []; } catch { return {}; }
   const stems = (t) => String(t).toLowerCase().split(/[^\p{L}]+/u).filter(Boolean).map((w) => w.slice(0, 5));
   const spoken = new Set(phrases.flatMap((p) => stems(p.text)));
-  const known = new Set(glossary.flatMap((e) => stems(e.term)));
   const byVoice = {};
   for (const it of items) (byVoice[it.voice] ||= new Set()).add(it.name);
   const out = {}, used = new Set();
   for (const it of items) {
     const voice = Number(String(it.voice || '').replace(/\D/g, '')) - 1;
-    const name = fixText(String(it.name || '').trim(), glossary);
+    const name = String(it.name || '').trim();
     if (!voices.has(voice) || byVoice[it.voice].size !== 1 || !name || name.length > 40 || /^собеседник/i.test(name) || name === 'Я') continue;
-    if (!stems(name).some((w) => spoken.has(w) || known.has(w)) || used.has(name.toLowerCase())) continue;
+    if (!stems(name).some((w) => spoken.has(w)) || used.has(name.toLowerCase())) continue;
     used.add(name.toLowerCase());
     out[voice] = name;
   }
@@ -297,7 +290,7 @@ export function voicesOf(pageId) {
 export async function nameVoice(pageId, voice, name) {
   const m = meetingOf(pageId);
   if (!m) return;
-  const clean = fixText(name.trim(), glossaryOf(m));
+  const clean = name.trim();
   const phrases = m.phrases.map((p) => p.voice === voice ? { ...p, name: clean || undefined } : p);
   await S.put('meeting', { ...m, phrases });
   await replaceSection(pageId, 'Расшифровка', transcriptBlocks(phrases, null, m.audio || []));
@@ -326,7 +319,7 @@ export function MeetingVoicesBar({ pageId, onChanged }) {
         <div style="font-weight:600;margin-bottom:6px">Собеседник ${v.id + 1} · ${v.count} реплик</div>
         ${v.samples.map((t) => html`<div class="muted" style="font-size:12px;margin-bottom:4px">${t}</div>`)}
         <form class="row" style="gap:6px;margin-top:8px" onSubmit=${(e) => { e.preventDefault(); save(v); }}>
-          <input class="input" style="flex:1" placeholder="Кто это? Например, Кордюкова" value=${draft} onInput=${(e) => setDraft(e.target.value)} autofocus />
+          <input class="input" style="flex:1" placeholder="Кто это?" value=${draft} onInput=${(e) => setDraft(e.target.value)} autofocus />
           <button class="btn primary small" type="submit">Сохранить</button>
           <button class="btn small" type="button" onClick=${() => setEditing(null)}>Отмена</button></form></div>` : null; })()}
     ${changed ? html`<button class="btn small" disabled=${working} onClick=${redo}>${working ? html`<${Spinner} /> Пересчитываю…` : 'Пересчитать саммари'}</button>` : null}
@@ -352,10 +345,9 @@ async function replaceSection(pageId, title, fresh) {
 export async function ask(question, pageId) {
   const m = meetingOf(pageId);
   if (!m) throw new Error('Запись встречи не найдена');
-  const glossary = glossaryOf(m);
-  const context = (m.summary ? `Суть встречи: ${m.summary.summary}\n\n` : '') + lines(m.phrases.map((p) => ({ ...p, text: fixText(p.text, glossary) }))).join('\n').slice(0, 400_000);
-  return fixText(await complete(`Ты отвечаешь на вопросы о прошедшей встрече по её расшифровке, на русском, коротко и по делу. ${note(m.phrases)} ${people(m.attendees || [])} ${glossaryHint(glossary)}` +
-    'Отвечай только по расшифровке и указывай таймкоды; если ответа в ней нет — так и скажи.', `${context}\n\nВопрос: ${question}`, meetingModel()), glossary);
+  const context = (m.summary ? `Суть встречи: ${m.summary.summary}\n\n` : '') + lines(m.phrases).join('\n').slice(0, 400_000);
+  return await complete(`Ты отвечаешь на вопросы о прошедшей встрече по её расшифровке, на русском, коротко и по делу. ${note(m.phrases)} ${people(m.attendees || [])} ` +
+    'Отвечай только по расшифровке и указывай таймкоды; если ответа в ней нет — так и скажи.', `${context}\n\nВопрос: ${question}`, meetingModel());
 }
 
 /** Вопрос и ответ — в раздел «Вопросы к встрече» перед расшифровкой. */

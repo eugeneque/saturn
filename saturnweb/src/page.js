@@ -43,6 +43,16 @@ export function PageView({ id }) {
   const presenceSession = useRef(uid());
   const currentBlock = useRef('');
   const p = S.page(id);
+  // Страницы нет в загруженной базе (ссылку открыл другой человек, или база ещё не догрузилась) — спрашиваем сервер.
+  const [missing, setMissing] = useState(false);
+  useEffect(() => {
+    if (p) return;
+    let off = false;
+    setMissing(false);
+    api(`/v1/w/pages/${encodeURIComponent(id)}`).then(() => S.reload()).then(() => { if (!off && !S.page(id)) setMissing(true); })
+      .catch(() => { if (!off) setMissing(true); });
+    return () => { off = true; };
+  }, [id, !!p]);
   const pref = key => S.setting(`page.${id}.${key}`) === '1';
   const favorite = pref('favorite');
   const locked = pref('locked');
@@ -168,7 +178,8 @@ export function PageView({ id }) {
   // Календарь изменился — даты на странице перекрашиваются.
   useEffect(() => { if (ready.current) call('refreshDates'); }, [calendars.events]);
 
-  if (!p) return html`<div class="empty-state"><div class="serif">Страница <em>удалена</em></div>Её больше нет в базе.</div>`;
+  if (!p) return missing ? html`<div class="empty-state"><div class="serif">Страница <em>недоступна</em></div>Попросите владельца поделиться ею.</div>`
+    : html`<div class="empty-state"><${Spinner} /></div>`;
 
   async function restoreDraft(draft) {
     try { await call('flushLocal'); const doc = S.restorePageDraft(id, draft); await load(doc); await S.retryPage(id); }

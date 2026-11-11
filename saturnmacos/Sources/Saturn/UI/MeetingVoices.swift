@@ -58,7 +58,7 @@ struct MeetingVoicesBar: View {
                     Text(s).font(Theme.text(12)).foregroundStyle(Theme.muted).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                 }
                 HStack {
-                    TextField("Кто это? Например, Кордюкова", text: $draft).textFieldStyle(.roundedBorder)
+                    TextField("Кто это?", text: $draft).textFieldStyle(.roundedBorder)
                         .onSubmit { save(v) }
                     Button("Сохранить") { save(v) }.buttonStyle(PrimaryButtonStyle())
                 }
@@ -68,9 +68,7 @@ struct MeetingVoicesBar: View {
     }
 
     private func save(_ v: MeetingRecorder.Voice) {
-        // Имя — через словарь: «Кардюкова» станет «Кордюкова», если так записано там.
-        let name = Glossary(text: library.setting(Glossary.key) ?? "").fix(draft)
-        meetings.name(voice: v.id, as: name, page: page)
+        meetings.name(voice: v.id, as: draft, page: page)
         editing = nil
         changed = true
     }

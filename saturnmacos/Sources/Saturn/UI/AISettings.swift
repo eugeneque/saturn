@@ -43,7 +43,6 @@ struct AISettings: View {
                 }
                 .labelsHidden().frame(maxWidth: 280)
             }
-            GlossaryEditor()
         }
 
         SettingsGroup(title: "Даты и календарь") {
@@ -267,45 +266,5 @@ struct AIBanner: View {
     private func openSettings() {
         workspace.settingsSection = .ai
         workspace.open(.settings)
-    }
-}
-
-/// Словарь встреч: правильные фамилии, имена и термины — для Whisper, исправления расшифровки и модели.
-private struct GlossaryEditor: View {
-    @EnvironmentObject var library: Library
-    @State private var text = ""
-    @State private var loaded = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Словарь имён и терминов").font(Theme.text(14, weight: .medium))
-            Text("Одна строка — одна фамилия, имя или термин так, как они пишутся. После « — » можно пояснить, кто это: "
-                 + "«Кордюкова Елена — HR». Расшифровка исправляет похожие на слух слова («Гардюкова» → «Кордюкова»), "
-                 + "а модель подписывает задачи правильными именами. Участники из календаря добавляются сами.")
-                .font(Theme.text(12.5)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-            TextEditor(text: $text)
-                .font(Theme.text(13))
-                .scrollContentBackground(.hidden)
-                .padding(.horizontal, 6).padding(.vertical, 8)
-                .frame(minHeight: 140, maxHeight: 260)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.bg))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.line))
-                .overlay(alignment: .topLeading) {
-                    if text.isEmpty {
-                        Text("Кордюкова Елена — HR\nГолубский Андрей\nМиртек\nBitrix").font(Theme.text(13)).foregroundStyle(Theme.muted.opacity(0.7))
-                            .padding(.horizontal, 11).padding(.vertical, 8).allowsHitTesting(false)
-                    }
-                }
-                .onChange(of: text) { _, value in
-                    guard loaded else { return }
-                    let clean = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                    library.setSetting(Glossary.key, clean.isEmpty ? nil : value)
-                }
-        }
-        .padding(.vertical, 14)
-        .onAppear {
-            text = library.setting(Glossary.key) ?? ""
-            DispatchQueue.main.async { loaded = true }
-        }
     }
 }

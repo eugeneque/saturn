@@ -57,10 +57,6 @@ function Settings({ initial, close, onTheme }) {
       <${FlagRow} k="ai.meetingDates" title="Даты из встреч" detail="Предлагать внести в календарь договорённости со встречи" />
       ${S.db.models.length > 1 ? html`<${Row} title="Модель для встреч" detail="Чем разбирать записи встреч"><select class="select" style="width:auto;max-width:300px" value=${S.setting('ai.meetingModel') || ''} onChange=${(e) => S.setSetting('ai.meetingModel', e.target.value || null)}>
         <option value="">Модель по умолчанию</option>${S.db.models.map((m) => html`<option value=${m.id}>${modelTitle(m)}</option>`)}</select><//>` : null}
-      <div style="padding:12px 0"><div style="font-weight:500">Словарь имён и терминов</div>
-        <div class="muted" style="font-size:12.5px;margin:4px 0 8px">Одна строка — фамилия, имя или термин так, как они пишутся; после « — » можно пояснить, кто это: «Кордюкова Елена — HR». Расшифровка исправляет похожие на слух слова («Гардюкова» → «Кордюкова»), а модель подписывает задачи правильными именами. Участники из календаря добавляются сами.</div>
-        <textarea class="textarea" rows="6" style="width:100%" placeholder=${'Кордюкова Елена — HR\nГолубский Андрей\nМиртек\nBitrix'} defaultValue=${S.setting('meetings.glossary') || ''}
-          onBlur=${(e) => S.setSetting('meetings.glossary', e.target.value.trim() ? e.target.value : null)}></textarea></div>
       <${Row} title="Отправлять события в календари" detail="Яндекс Календарь и CalDAV"><select class="select" style="width:auto" value=${S.setting('cal.push') || 'ask'} onChange=${(e) => S.setSetting('cal.push', e.target.value)}>
         <option value="off">Не предлагать</option><option value="ask">Предлагать</option><option value="auto">Всегда</option></select><//>
       ${calendars.targets.length ? html`<${Row} title="Календарь по умолчанию"><select class="select" style="width:auto;max-width:300px" value=${S.setting('cal.target') || ''} onChange=${(e) => S.setSetting('cal.target', e.target.value)}>

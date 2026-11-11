@@ -162,6 +162,8 @@ final class Library: ObservableObject {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         db = try SQLite(path: directory.appendingPathComponent("saturn.sqlite").path)
         Schema.migrate(db)
+        // Словаря имён больше нет — сохранённые в нём фамилии удаляем.
+        db.run("DELETE FROM settings WHERE key = ?", ["meetings.glossary"])
         if db.scalar("SELECT COUNT(*) FROM spaces") == 0 { seed() }
         reload()
     }

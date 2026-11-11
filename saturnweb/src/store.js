@@ -53,6 +53,8 @@ export async function reload() {
   serverUpdated = new Map(b.pages.map((p) => [p.id, p.updated]));
   db.widgets = b.widget.sort(bySort);
   db.settings = Object.fromEntries(b.setting.map((s) => [s.id, s.value]));
+  // Словаря имён больше нет — сохранённые в нём фамилии удаляем с сервера.
+  if ('meetings.glossary' in db.settings) { delete db.settings['meetings.glossary']; deleteRecord('setting', 'meetings.glossary'); }
   db.events = b.event;
   db.models = b.model;
   db.mailAccounts = b.mailAccount;

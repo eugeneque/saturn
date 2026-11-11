@@ -45,7 +45,7 @@ enum Transcriber {
         return Double(f.length) / f.processingFormat.sampleRate
     }
 
-    /// prompt — подсказка Whisper со словами из словаря (Apple её не принимает).
+    /// prompt — подсказка Whisper (Apple её не принимает).
     static func transcribe(_ url: URL, speaker: Phrase.Speaker, prompt: String? = nil,
                            progress: @escaping (Double) -> Void) async throws -> [Phrase] {
         if Whisper.available { return try await Whisper.transcribe(url, speaker: speaker, prompt: prompt, progress: progress) }

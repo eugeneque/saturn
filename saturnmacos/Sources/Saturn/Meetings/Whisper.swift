@@ -17,7 +17,7 @@ enum Whisper {
     private static let hallucinations = ["продолжение следует", "субтитры", "dimatorzok", "редактор субтитров", "спасибо за просмотр",
                                          "подписывайтесь на канал"]
 
-    /// prompt — начальная подсказка с фамилиями и терминами из словаря: Whisper пишет их так, как в ней.
+    /// prompt — начальная подсказка Whisper.
     static func transcribe(_ url: URL, speaker: Phrase.Speaker, prompt: String? = nil,
                            progress: @escaping (Double) -> Void) async throws -> [Phrase] {
         guard let binary, let model, let vad else { throw MeetingError("Whisper не найден в сборке") }

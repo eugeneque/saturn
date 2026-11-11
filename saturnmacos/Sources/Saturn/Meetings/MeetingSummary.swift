@@ -32,21 +32,6 @@ struct MeetingSummary: Codable {
     var sections: [Section]?
     /// Чья модель писала: «Qwen3-4B» или подключённая.
     var model: String?
-
-    /// Все тексты через словарь: модель могла написать фамилию так, как её услышал Whisper.
-    func fixed(_ g: Glossary) -> MeetingSummary {
-        guard !g.isEmpty else { return self }
-        var s = self
-        s.title = g.fix(title)
-        s.summary = g.fix(summary)
-        s.decisions = decisions.map(g.fix)
-        s.tasks = tasks.map { Task(who: g.fix($0.who), what: g.fix($0.what), due: $0.due) }
-        s.questions = questions.map(g.fix)
-        s.topics = topics.map { Topic(time: $0.time, title: g.fix($0.title)) }
-        s.dates = dates?.map { var a = $0; a.what = g.fix(a.what); return a }
-        s.sections = sections?.map { Section(title: g.fix($0.title), time: $0.time, points: $0.points.map(g.fix), outcome: g.fix($0.outcome)) }
-        return s
-    }
 }
 
 /// Заметки модели о части встречи — из них собирается саммари.
@@ -61,11 +46,10 @@ struct MeetingNotes: Codable {
     var facts: [String]?
 }
 
-/// Кто был на встрече и как пишутся имена — общее для всех запросов к модели.
+/// Кто был на встрече — общее для всех запросов к модели.
 struct MeetingContext {
     var owner: String
     var attendees: [String]
-    var glossary: Glossary
 }
 
 /// Чем разбирать встречу: встроенной моделью или подключённой (Claude, OpenAI, Ollama) — выбор в Настройках.
@@ -125,7 +109,7 @@ enum MeetingSummarizer {
     }
 
     private static func context(_ phrases: [Phrase], _ c: MeetingContext) -> String {
-        "\(note(phrases))\(people(c)) \(c.glossary.hint)"
+        "\(note(phrases))\(people(c)) "
     }
 
     // MARK: - Правила, общие для встроенной и подключённой модели
@@ -136,7 +120,7 @@ enum MeetingSummarizer {
         + "Никаких общих фраз вроде «обсуждались вопросы внедрения»"
 
     private static let taskRules = "tasks — только то, что кому-то явно поручили или что кто-то пообещал сделать: who — имя ответственного "
-        + "(как в списке участников или в словаре), «Я» для автора записи, «Собеседник», если человек неизвестен; "
+        + "(как в списке участников), «Я» для автора записи, «Собеседник», если человек неизвестен; "
         + "what — с глагола, 4–14 слов, конкретно; due — срок как сказано или «без срока»"
 
     private static let openRules = "open — проблемы и вопросы, которые остались нерешёнными по существу: одно предложение — что не решено. "
@@ -161,10 +145,10 @@ enum MeetingSummarizer {
             progress(0.1)
             let s = try await whole(phrases, context: c, model: model.title, complete: complete)
             progress(1)
-            return (s.fixed(c.glossary), [])
+            return (s, [])
         }
         let (s, notes) = try await local(phrases, context: c, progress: progress)
-        return (s.fixed(c.glossary), notes)
+        return (s, notes)
     }
 
     /// Подключённая модель: вся расшифровка одним запросом — она видит встречу целиком и сама сводит темы.
@@ -224,10 +208,10 @@ enum MeetingSummarizer {
             }
             progress(Double(i + 1) / steps)
             guard let r = reply else { continue }
-            let facts = strings(r["facts"]).map(c.glossary.fix)
+            let facts = strings(r["facts"])
             parts.append(MeetingNotes(from: TimeInterval(key) * chunk, notes: facts.joined(separator: " "),
-                                      decisions: strings(r["decisions"]).map(c.glossary.fix), tasks: decode(r["tasks"]),
-                                      questions: strings(r["open"]).map(c.glossary.fix), topics: decode(r["topics"]),
+                                      decisions: strings(r["decisions"]), tasks: decode(r["tasks"]),
+                                      questions: strings(r["open"]), topics: decode(r["topics"]),
                                       dates: decode(r["dates"]), facts: facts))
         }
         if parts.isEmpty { throw lastError ?? MeetingError("Модель не смогла разобрать встречу") }
@@ -252,7 +236,7 @@ enum MeetingSummarizer {
         do {
             final = try await LocalLLM.shared.json(
                 system: "Ниже — черновые решения, задачи, открытые вопросы и сроки, выписанные по частям рабочей встречи; в них много повторов и шума. "
-                    + "\(people(c)) \(c.glossary.hint)Сведи их в итог: \(finalRules), без повторов; "
+                    + "\(people(c)) Сведи их в итог: \(finalRules), без повторов; "
                     + "\(taskRules); до 15 задач: объедини повторы, одно поручение нескольким людям — одна задача с именами через запятую; "
                     + "\(openRules); до 6, объединяй похожие; \(dateRules), без повторов. Не добавляй того, чего нет в черновиках.",
                 user: String(decoding: try JSONSerialization.data(withJSONObject: drafts), as: UTF8.self),
@@ -284,7 +268,7 @@ enum MeetingSummarizer {
         for attempt in 1...2 where plan.isEmpty {
         do {
             plan = try await LocalLLM.shared.json(
-                system: "Ты — опытный секретарь. По темам и главным фактам частей рабочей встречи составь план протокола на русском. \(c.glossary.hint)"
+                system: "Ты — опытный секретарь. По темам и главным фактам частей рабочей встречи составь план протокола на русском. "
                     + "title — название встречи 3–7 слов по сути; summary — 2–4 предложения: зачем собрались и главные итоги; "
                     + "outline — 4–8 разделов, которые вместе покрывают ВСЮ встречу от первой до последней части, в порядке времени; "
                     + "похожие темы соседних частей — один раздел. title — 2–6 слов по сути («Проверка контрагентов в 1С», а не «Обсуждение»); "
@@ -306,7 +290,7 @@ enum MeetingSummarizer {
             var points: [String] = [], outcome = ""
             do {
                 let r = try await LocalLLM.shared.json(
-                    system: "Ты — опытный секретарь, пишешь раздел протокола рабочей встречи «\(item.title)» на русском. \(c.glossary.hint)"
+                    system: "Ты — опытный секретарь, пишешь раздел протокола рабочей встречи «\(item.title)» на русском. "
                         + "Из фактов возьми только относящиеся к этой теме. points — 2–6 пунктов, пункт может начинаться с короткой метки и двоеточия "
                         + "(«Статус: …», «Проблема: …», «План: …», «Риски: …»); сохраняй цифры, суммы, сроки, названия и имена; "
                         + "outcome — вывод или итог раздела одной фразой, если он есть в фактах, иначе пустая строка. Ничего не добавляй от себя.",
@@ -335,7 +319,7 @@ enum MeetingSummarizer {
     // MARK: - Кто есть кто
 
     /// Имена голосов: «Собеседник 2» → «Елена», только если это видно из разговора (к человеку обратились, и он ответил;
-    /// он представился; его назвали докладчиком). Имя должно звучать во встрече или быть в словаре — иначе это догадка.
+    /// он представился; его назвали докладчиком). Имя должно звучать во встрече — иначе это догадка.
     static func names(_ phrases: [Phrase], context c: MeetingContext, model: MeetingModel) async -> [Int: String] {
         let voices = Set(phrases.compactMap(\.voice))
         guard voices.count > 1 else { return [:] }
@@ -345,7 +329,7 @@ enum MeetingSummarizer {
             + "Если уверенности нет — не пиши этого собеседника. Разным собеседникам — разные имена. "
             + "Ответь JSON: {\"speakers\": [{\"voice\": \"Собеседник N\", \"name\": \"…\"}]}."
         // Встроенная 4B имена угадывает (путает, кто обращается, а кто отвечает), поэтому ей — только правила.
-        if model.isLocal { return addressed(phrases, glossary: c.glossary) }
+        if model.isLocal { return addressed(phrases) }
         var text = ""
         if model.isLocal {
             // Встроенной модели — по каждому голосу его первые реплики и то, что прозвучало перед ними.
@@ -382,7 +366,6 @@ enum MeetingSummarizer {
         }
         MeetingLog.write("meeting names: \((reply["speakers"] as? [[String: Any]] ?? []).map { "\($0["voice"] ?? "") = \($0["name"] ?? "")" })")
         let spoken = Set(phrases.flatMap { $0.text.lowercased().split { !$0.isLetter }.map { String($0.prefix(5)) } })
-        let known = Set(c.glossary.entries.flatMap { $0.term.lowercased().split { !$0.isLetter }.map { String($0.prefix(5)) } })
         var out: [Int: String] = [:], used = Set<String>()
         let items = reply["speakers"] as? [[String: Any]] ?? []
         // Одному голосу модель дала разные имена — не знает, кто это.
@@ -391,10 +374,10 @@ enum MeetingSummarizer {
             guard let key = item["voice"] as? String, Set((named[key] ?? []).compactMap { $0["name"] as? String }).count == 1 else { continue }
             guard let voice = Optional(key).flatMap({ Int($0.filter(\.isNumber)) }).map({ $0 - 1 }), voices.contains(voice),
                   let raw = item["name"] as? String else { continue }
-            let name = c.glossary.fix(raw.trimmingCharacters(in: .whitespacesAndNewlines))
+            let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             let words = name.lowercased().split { !$0.isLetter }.map { String($0.prefix(5)) }
             guard !name.isEmpty, name.count <= 40, !name.lowercased().hasPrefix("собеседник"), name != "Я",
-                  words.contains(where: { spoken.contains($0) || known.contains($0) }), used.insert(name.lowercased()).inserted else { continue }
+                  words.contains(where: { spoken.contains($0) }), used.insert(name.lowercased()).inserted else { continue }
             out[voice] = name
         }
         return out
@@ -402,19 +385,19 @@ enum MeetingSummarizer {
 
     /// Имена по обращениям: «Елена, расскажите…» — и сразу после этого заговорил другой голос; это голос Елены.
     /// Имя присваивается, если так было хотя бы дважды и этот голос явно чаще других отвечал на это имя.
-    static func addressed(_ phrases: [Phrase], glossary: Glossary) -> [Int: String] {
+    static func addressed(_ phrases: [Phrase]) -> [Int: String] {
         let re = try! NSRegularExpression(pattern: #"(?:^|[.!?]\s+)([А-ЯЁ][а-яё]+(?:\s[А-ЯЁ][а-яё]+)?),|,\s([А-ЯЁ][а-яё]+(?:\s[А-ЯЁ][а-яё]+)?)[?!.]*$"#)
         var votes: [String: [Int: Int]] = [:]
         var last: [String: TimeInterval] = [:]
         for (i, p) in phrases.enumerated() {
             let text = p.text
-            // Перечисление («Голубский, Мадаев, Федосов») — не обращение: имя в реплике должно быть одно.
-            let capitals = text.split { !$0.isLetter }.filter { $0.first?.isUppercase == true && looksLikeName(String($0), glossary: glossary) }
+            // Перечисление нескольких фамилий — не обращение: имя в реплике должно быть одно.
+            let capitals = text.split { !$0.isLetter }.filter { $0.first?.isUppercase == true && looksLikeName(String($0)) }
             guard capitals.count <= 1 else { continue }
             for m in re.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
                 guard let r = Range(m.range(at: 1), in: text) ?? Range(m.range(at: 2), in: text) else { continue }
-                let name = glossary.fix(String(text[r]))
-                guard looksLikeName(name, glossary: glossary) else { continue }
+                let name = String(text[r])
+                guard looksLikeName(name) else { continue }
                 // Одно и то же обращение подряд (или повтор Whisper) считаем один раз.
                 if let t = last[name], p.start - t < 30 { continue }
                 last[name] = p.start
@@ -437,11 +420,9 @@ enum MeetingSummarizer {
         return out
     }
 
-    /// Похоже на имя: есть в словаре, или имя с отчеством («Антон Юрьевич»), или фамилия по окончанию («Голубский», «Федосов»).
-    private static func looksLikeName(_ s: String, glossary: Glossary) -> Bool {
+    /// Похоже на имя: имя с отчеством или фамилия по типичному окончанию.
+    private static func looksLikeName(_ s: String) -> Bool {
         let words = s.split(separator: " ").map(String.init)
-        let known = Set(glossary.entries.flatMap { $0.term.lowercased().split(separator: " ").map(String.init) })
-        if words.contains(where: { known.contains($0.lowercased()) }) { return true }
         if words.count == 2, ["вич", "вна", "ична", "ич"].contains(where: { words[1].hasSuffix($0) }) { return true }
         guard words.count == 1, let w = words.first, w.count >= 5 else { return false }
         return ["ов", "ев", "ин", "ова", "ева", "ина", "ский", "цкий", "ская", "енко", "ук", "юк"].contains { w.hasSuffix($0) }
@@ -458,7 +439,7 @@ enum MeetingSummarizer {
         if let summary { text += "Суть встречи: \(summary.summary)\n\n" }
         if let complete = model.complete {
             text += lines(phrases).joined(separator: "\n").prefix(400_000)
-            return c.glossary.fix(try await complete(system, "\(text)\n\nВопрос: \(question)"))
+            return try await complete(system, "\(text)\n\nВопрос: \(question)")
         }
         let words = keywords(question)
         let groups = Dictionary(grouping: phrases) { Int($0.start / chunk) }.sorted { $0.key < $1.key }.map(\.value)
@@ -466,7 +447,7 @@ enum MeetingSummarizer {
             .map { i, g in (i, g.reduce(0) { $0 + keywords($1.text).intersection(words).count }) }
             .sorted { $0.1 > $1.1 }.prefix(2).map(\.0).sorted()
         for i in best { text += lines(groups[i]).joined(separator: "\n") + "\n\n" }
-        return c.glossary.fix(try await LocalLLM.shared.complete(system: system, user: "\(text)Вопрос: \(question)", maxTokens: 600))
+        return try await LocalLLM.shared.complete(system: system, user: "\(text)Вопрос: \(question)", maxTokens: 600)
     }
 
     private static func keywords(_ s: String) -> Set<String> {

@@ -52,14 +52,14 @@ test('голоса встречи: панель, подпись голоса и 
 
         await bar.getByRole('button', { name: /Собеседник 1/ }).click();
         await expect(page.locator('.meet-voice-pop')).toContainText('начнём с тендеров');
-        await page.locator('.meet-voice-pop input').fill('Кордюкова');
+        await page.locator('.meet-voice-pop input').fill('Горбунова');
         await page.locator('.meet-voice-pop').getByRole('button', { name: 'Сохранить' }).click();
-        await expect(bar.getByRole('button', { name: /Кордюкова/ })).toBeVisible();
+        await expect(bar.getByRole('button', { name: /Горбунова/ })).toBeVisible();
         await expect(bar.getByRole('button', { name: 'Пересчитать саммари' })).toBeVisible();
 
         // Имя попало в расшифровку на странице.
         await expect.poll(async () => JSON.parse((await api('/v1/w/pages/mpage')).page?.content ?? (await api('/v1/w/pages/mpage')).content ?? '{}')
-            .blocks?.map((b: any) => b.data?.text ?? '').join('\n') ?? '').toContain('<b>Кордюкова</b>');
+            .blocks?.map((b: any) => b.data?.text ?? '').join('\n') ?? '').toContain('<b>Горбунова</b>');
         assert.deepEqual(errors, []);
     } finally {
         await browser.close();
