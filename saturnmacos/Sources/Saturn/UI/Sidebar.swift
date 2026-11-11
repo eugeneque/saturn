@@ -143,6 +143,8 @@ struct Sidebar: View {
         switch workspace.activeRoute {
         case .folder(let id): return library.project(of: id)
         case .page(let id): return library.project(of: library.page(id)?.folderId)
+        // Доска задач принадлежит проекту — сайдбар остаётся в его меню.
+        case .tasks: return AppPaths.defaults.string(forKey: TasksView.projectKey).flatMap { library.folder($0) }.flatMap { $0.isProject ? $0 : nil }
         default: return nil
         }
     }
@@ -238,9 +240,9 @@ struct Sidebar: View {
     // MARK: - Общее
 
     @EnvironmentObject var account: AccountCenter
-    private var myTasks: Int {
+    private func myTasks(in project: String) -> Int {
         guard let me = account.user?.id else { return 0 }
-        return library.tasks.filter { !$0.done && $0.assignee == me && $0.spaceId == activeSpace?.id }.count
+        return library.tasks.filter { !$0.done && $0.assignee == me && $0.projectId == project }.count
     }
 
     private var general: some View {
@@ -273,9 +275,6 @@ struct Sidebar: View {
                     if prefs.shows(.calendar) {
                         NavRow(symbol: "calendar", title: "Календарь", selected: workspace.activeRoute == .calendar) { workspace.open(.calendar) }
                             .contextMenu { hideMenu([.calendar]) }
-                    }
-                    NavRow(symbol: "checklist", title: "Задачи", count: myTasks, selected: workspace.activeRoute == .tasks) {
-                        AppPaths.defaults.set("all", forKey: TasksView.projectKey); workspace.open(.tasks)
                     }
                     if workspace.activeRoute?.isMeetings == true {
                         NavRow(symbol: "waveform", title: "Встречи", selected: true) { workspace.open(.meetings(nil)) }
@@ -380,7 +379,7 @@ struct Sidebar: View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Меню проекта").font(Theme.text(12, weight: .medium)).foregroundStyle(Theme.faint).padding(.leading, 9).padding(.top, 8).padding(.bottom, 2)
             PillRow(symbol: "square.grid.2x2", title: "Обзор", selected: workspace.activeRoute == .folder(p.id)) { workspace.open(.folder(p.id)) }
-            PillRow(symbol: "checklist", title: "Задачи", chevron: true, selected: workspace.activeRoute == .tasks) {
+            PillRow(symbol: "checklist", title: "Задачи", chevron: true, count: myTasks(in: p.id), selected: workspace.activeRoute == .tasks) {
                 AppPaths.defaults.set(p.id, forKey: TasksView.projectKey); workspace.open(.tasks)
             }
             Rectangle().fill(Theme.line).frame(height: 1).padding(.vertical, 10)
@@ -825,6 +824,7 @@ struct PillRow: View {
     let symbol: String
     let title: String
     var chevron = false
+    var count = 0
     let selected: Bool
     let action: () -> Void
     @State private var hovering = false
@@ -835,6 +835,7 @@ struct PillRow: View {
                 Image(systemName: symbol).font(.system(size: 13.5, weight: .medium)).foregroundStyle(selected ? Theme.ink : Theme.muted).frame(width: 18)
                 Text(title).font(Theme.text(14, weight: selected ? .semibold : .regular))
                 Spacer()
+                if count > 0 { Text("\(count)").font(Theme.mono(10.5)).foregroundStyle(Theme.muted).help("Открытые задачи на вас") }
                 if chevron { Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.faint) }
             }
             .padding(.horizontal, 12).frame(height: 36)

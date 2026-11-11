@@ -180,3 +180,22 @@ test('задачи из приложения: синхронизация, ном
     ch = await call(`/v1/w/changes?since=${since}`, undefined, mate);
     assert.ok(ch.deleted.some((d: any) => d.kind === 'task' && d.id === 'mac-1'));
 });
+
+test('онлайн в пространстве: видны другие участники и их задача, посторонним — 404', async () => {
+    const mate = signup('online-mate', 'online-mate@saturn.test');
+    const stranger = signup('online-stranger', 'online-stranger@saturn.test');
+    await call('/v1/w/records', { kind: 'space', id: 'online-team', data: { name: 'Онлайн', type: 'team' } });
+    await call('/v1/w/invites', { spaceId: 'online-team', email: 'online-mate@saturn.test' });
+    const inv = (await call('/v1/w/invites', undefined, mate)).invitations[0];
+    await call(`/v1/w/invites/${inv.id}/respond`, { action: 'accept' }, mate);
+
+    const session = 'owner-session-0000000001', mateSession = 'mate-session-00000000001';
+    assert.deepEqual((await call('/v1/w/spaces/online-team/presence', { session })).online, []);
+    const seen = await call('/v1/w/spaces/online-team/presence', { session: mateSession, task: 't-42' }, mate);
+    assert.deepEqual(seen.online.map((u: any) => u.userId), ['owner']);
+    const back = await call('/v1/w/spaces/online-team/presence', { session });
+    assert.deepEqual(back.online.map((u: any) => [u.userId, u.task]), [['online-mate', 't-42']]);
+    await assert.rejects(call('/v1/w/spaces/online-team/presence', { session: 'stranger-session-0000001' }, stranger), { status: 404 });
+    await call('/v1/w/spaces/online-team/presence', { session: mateSession, leave: true }, mate);
+    assert.deepEqual((await call('/v1/w/spaces/online-team/presence', { session })).online, []);
+});

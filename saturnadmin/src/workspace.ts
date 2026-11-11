@@ -601,6 +601,28 @@ ws.on('POST', '/v1/w/pages/:id/presence', c => {
     json(c.res, 200, { participants });
 });
 
+/**
+ * Кто сейчас в пространстве: приложение участника раз в ~20 с отмечается здесь (и на какой задаче работает).
+ * Отвечает остальными участниками, отметившимися за последние 60 с, — для аватаров «онлайн» на доске задач.
+ */
+const spacePresence = new Map<string, { owner: string; space: string; user: string; name: string; email: string; task: string; at: number }>();
+ws.on('POST', '/v1/w/spaces/:id/presence', c => {
+    const user = member(c), space = idOf(c.params.id), owner = spaceOwner(user.id, space);
+    const session = str(c.body.session, 100);
+    if (!/^[A-Za-z0-9-]{16,100}$/.test(session)) throw new HttpError(400, 'Неверный сеанс');
+    const now = Date.now(), key = `${user.id}/${session}`;
+    for (const [k, v] of spacePresence) if (v.at < now - 60_000) spacePresence.delete(k);
+    if (c.body.leave === true) spacePresence.delete(key);
+    else spacePresence.set(key, { owner, space, user: user.id, name: user.name || '', email: user.email, task: str(c.body.task, 100), at: now });
+    const online = new Map<string, { userId: string; name: string; email: string; task: string }>();
+    for (const v of spacePresence.values()) {
+        if (v.owner !== owner || v.space !== space || v.user === user.id) continue;
+        const prev = online.get(v.user);
+        if (!prev || (!prev.task && v.task)) online.set(v.user, { userId: v.user, name: v.name, email: v.email, task: v.task });
+    }
+    json(c.res, 200, { online: [...online.values()] });
+});
+
 // MARK: - Маршруты
 
 /** Участники общих пространств (для назначения задач): владелец + члены. */

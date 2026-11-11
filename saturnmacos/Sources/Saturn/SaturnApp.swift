@@ -197,6 +197,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
             }
             return
         }
+        if let i = CommandLine.arguments.firstIndex(of: "--snapshot-tasks"), i + 1 < CommandLine.arguments.count {
+            Snapshot.tasks(to: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
+            NSApp.terminate(nil)
+            return
+        }
         if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLine.arguments.count {
             hub.post([ActivityEvent(source: "claude", project: "dreams", role: "user",
                                     text: "Сделай нативное приложение базы знаний", ts: Date()),

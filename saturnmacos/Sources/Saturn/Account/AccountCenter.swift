@@ -23,6 +23,8 @@ final class AccountCenter: ObservableObject {
     @Published private(set) var license: License?
     /// Профиль на сервере (ник, имя) — приходит при входе и обновлении.
     @Published private(set) var user: AccountAPI.User?
+    /// Только для `--snapshot-tasks`: подставить пользователя без входа.
+    func previewUser(_ u: AccountAPI.User) { user = u }
     struct Invitation: Decodable, Identifiable {
         let id, spaceId, spaceName, senderName, senderEmail: String
         let created: Double

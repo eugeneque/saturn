@@ -6,8 +6,10 @@ struct AppShell: View {
     static let sidebarHiddenKey = "saturn.sidebar.collapsed"
     @EnvironmentObject var profiles: ProfileStore
     @EnvironmentObject var workspace: Workspace
+    @EnvironmentObject var account: AccountCenter
     @AppStorage(Paint.planetKey) private var planet = Paint.sky
     @AppStorage(sidebarHiddenKey, store: AppPaths.defaults) private var sidebarHidden = false
+    @AppStorage(Sidebar.activeSpaceKey, store: AppPaths.defaults) private var activeSpaceID = ""
 
     var body: some View {
         HStack(spacing: 0) {
@@ -20,7 +22,8 @@ struct AppShell: View {
                     .transition(.opacity)
             }
             VStack(spacing: 0) {
-                TabBar()
+                // На доске задач вместо вкладок открытых страниц — счётчики-фильтры и кто онлайн.
+                if workspace.activeRoute == .tasks { TasksTopBar() } else { TabBar() }
                 Rectangle().fill(Theme.line).frame(height: 1)
                 content
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -40,6 +43,9 @@ struct AppShell: View {
         }
         .onAppear { workspace.load(profile: profiles.current.id) }
         .onChange(of: profiles.current.id) { workspace.load(profile: profiles.current.id) }
+        .task(id: "\(profiles.current.id)|\(activeSpaceID)|\(account.user?.id ?? "")") {
+            await SpacePresence.shared.run(space: activeSpaceID, library: profiles.library, account: account)
+        }
     }
 
     @ViewBuilder
@@ -143,17 +149,22 @@ struct TabBar: View {
         .padding(.top, 4)
         .background(WindowDragArea())
         .background(Theme.sidebar)
-        .background {
-            // Горячие клавиши вкладок.
-            Group {
-                Button("") { workspace.closeActive() }.keyboardShortcut("w", modifiers: .command)
-                Button("") { workspace.selectNext(1) }.keyboardShortcut(.tab, modifiers: .control)
-                Button("") { workspace.selectNext(-1) }.keyboardShortcut(.tab, modifiers: [.control, .shift])
-                Button("") { workspace.open(.dashboard) }.keyboardShortcut("t", modifiers: .command)
-            }
-            .opacity(0)
-            .allowsHitTesting(false)
+        .background { TabHotkeys() }
+    }
+}
+
+/// Горячие клавиши вкладок — работают и там, где панель вкладок заменена (доска задач).
+struct TabHotkeys: View {
+    @EnvironmentObject var workspace: Workspace
+    var body: some View {
+        Group {
+            Button("") { workspace.closeActive() }.keyboardShortcut("w", modifiers: .command)
+            Button("") { workspace.selectNext(1) }.keyboardShortcut(.tab, modifiers: .control)
+            Button("") { workspace.selectNext(-1) }.keyboardShortcut(.tab, modifiers: [.control, .shift])
+            Button("") { workspace.open(.dashboard) }.keyboardShortcut("t", modifiers: .command)
         }
+        .opacity(0)
+        .allowsHitTesting(false)
     }
 }
 

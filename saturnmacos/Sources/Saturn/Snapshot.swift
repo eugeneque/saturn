@@ -290,3 +290,64 @@ enum Snapshot {
         }
     }
 }
+
+extension Snapshot {
+    /// `Saturn --snapshot-tasks <папка>` — доска задач проекта с демо-данными (светлая и тёмная тема).
+    static func tasks(to dir: URL) {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("saturn-tasks-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        guard let library = try? Library(directory: tmp) else { return }
+        let space = library.createSpace(name: "Миртек", type: "team")
+        let project = library.createProject(space: space, name: "Тестовый проект", code: "TEST")
+        _ = library.createProject(space: space, name: "Центр качества", code: "QA")
+        let members = [["id": "me", "name": "Евгений Орлов", "email": "me@x"], ["id": "anna", "name": "Анна Смирнова", "email": "a@x"],
+                       ["id": "ivan", "name": "Иван Петров", "email": "i@x"], ["id": "olga", "name": "Ольга Ким", "email": "o@x"]]
+        let raw = try! JSONSerialization.data(withJSONObject: [space: members])
+        library.setSetting("sync.members", String(decoding: raw, as: UTF8.self))
+        // Настройки пользователя временно подменяем и возвращаем после рендера.
+        let keys = [Sidebar.activeSpaceKey, TasksView.projectKey, TasksView.scopeKey, TasksView.viewKey]
+        let saved = keys.map { AppPaths.defaults.object(forKey: $0) }
+        defer { for (k, v) in zip(keys, saved) { AppPaths.defaults.set(v, forKey: k) }; try? FileManager.default.removeItem(at: tmp) }
+        AppPaths.defaults.set(space, forKey: Sidebar.activeSpaceKey)
+        AppPaths.defaults.set(project, forKey: TasksView.projectKey)
+        AppPaths.defaults.set("all", forKey: TasksView.scopeKey)
+        AppPaths.defaults.set("all", forKey: TasksView.viewKey)
+        let day: TimeInterval = 86400
+        func task(_ title: String, _ status: String, _ who: String?, notes: String = "", due: TimeInterval? = nil, prio: String = "none", tags: [String] = [], subs: (Int, Int) = (0, 0), n: Int) {
+            var t = TaskItem(id: "t\(n)", title: title)
+            t.status = status; t.spaceId = space; t.projectId = project; t.number = n; t.assignee = who; t.notes = notes
+            t.due = due.map { Date().addingTimeInterval($0) }; t.priority = prio; t.tags = tags
+            t.subtasks = (0..<subs.1).map { .init(title: "s\($0)", done: $0 < subs.0) }
+            _ = library.createTask(t)
+        }
+        task("Согласовать ТЗ на счётчики", "todo", "anna", notes: "Заказчик просит уточнить класс точности", due: -day, prio: "high", tags: ["Тендер", "Документы"], subs: (1, 4), n: 1)
+        task("Подготовить смету", "todo", nil, due: 2 * day, prio: "medium", n: 2)
+        task("Сверить реестр ГРСИ", "todo", "me", tags: ["Реестр"], n: 3)
+        task("Обновить лендинг продукта", "progress", "ivan", notes: "Hero-блок и форма заявки", due: day, prio: "high", tags: ["Сайт"], subs: (3, 5), n: 4)
+        task("Интеграция с Bitrix", "progress", "me", due: 0, prio: "low", subs: (2, 2), n: 5)
+        task("Созвон с поставщиком", "done", "olga", n: 6)
+        task("Выгрузить отчёт за октябрь", "done", "anna", tags: ["Отчёты"], n: 7)
+        let presence = SpacePresence.shared
+        presence.preview(space: space, [.init(userId: "anna", name: "Анна Смирнова", email: "a@x", task: ""),
+                                        .init(userId: "ivan", name: "Иван Петров", email: "i@x", task: "t4"),
+                                        .init(userId: "olga", name: "Ольга Ким", email: "o@x", task: "t4")])
+        TasksView.rendering = true
+        let account = AccountCenter()
+        account.previewUser(.init(id: "me", email: "me@x", name: "Евгений Орлов", nickname: nil, onboarded: true))
+        for dark in [false, true] {
+            let view = VStack(spacing: 0) {
+                TasksTopBar(showUser: false)
+                Rectangle().fill(Theme.line).frame(height: 1)
+                TasksView().background(Theme.surface)
+            }
+            .environmentObject(library).environmentObject(Workspace()).environmentObject(account)
+            .foregroundStyle(Theme.ink)
+            .frame(width: 1240, height: 860)
+            .environment(\.colorScheme, dark ? .dark : .light)
+            let r = ImageRenderer(content: view)
+            r.scale = 2
+            write(r, to: dir.appendingPathComponent(dark ? "tasks-dark.png" : "tasks-light.png"))
+        }
+    }
+}

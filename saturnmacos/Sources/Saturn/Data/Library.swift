@@ -40,6 +40,8 @@ struct TaskItem: Identifiable, Hashable {
     var tags: [String] = []
     var subtasks: [Subtask] = []
     var created = Date()
+    /// Когда задачу закрыли (перевели в «Готово») — для счётчика «закрыто сегодня».
+    var closedAt: Date?
     var sort: Double = 0
 
     var done: Bool { status == "done" }
@@ -60,6 +62,7 @@ struct TaskItem: Identifiable, Hashable {
         tags = json["tags"] as? [String] ?? []
         subtasks = (json["subtasks"] as? [[String: Any]] ?? []).map { Subtask(title: $0["title"] as? String ?? "", done: $0["done"] as? Bool ?? false) }
         created = (json["created"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) } ?? Date()
+        closedAt = (json["closedAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
         self.sort = sort
     }
 
@@ -69,7 +72,8 @@ struct TaskItem: Identifiable, Hashable {
                                 "subtasks": subtasks.map { ["title": $0.title, "done": $0.done] },
                                 "spaceId": spaceId ?? NSNull(), "projectId": projectId ?? NSNull(), "assignee": assignee ?? NSNull(),
                                 "due": due.map { ($0.timeIntervalSince1970 * 1000).rounded() } ?? NSNull(),
-                                "created": (created.timeIntervalSince1970 * 1000).rounded()]
+                                "created": (created.timeIntervalSince1970 * 1000).rounded(),
+                                "closedAt": closedAt.map { ($0.timeIntervalSince1970 * 1000).rounded() } ?? NSNull()]
         if let number { o["number"] = number }
         return o
     }
@@ -316,6 +320,9 @@ final class Library: ObservableObject {
     }
 
     func saveTask(_ t: TaskItem) {
+        var t = t
+        // Отметка закрытия ставится при переходе в «Готово»; у задач, закрытых до появления поля, её нет.
+        if !t.done { t.closedAt = nil } else if task(t.id)?.done != true { t.closedAt = Date() }
         let data = (try? JSONSerialization.data(withJSONObject: t.json)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
         db.run("INSERT INTO tasks(id, data, sort) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, sort = excluded.sort", [t.id, data, t.sort])
         reload()
