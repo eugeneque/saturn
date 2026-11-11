@@ -199,3 +199,46 @@ test('онлайн в пространстве: видны другие учас
     await call('/v1/w/spaces/online-team/presence', { session: mateSession, leave: true }, mate);
     assert.deepEqual((await call('/v1/w/spaces/online-team/presence', { session })).online, []);
 });
+
+test('главная проекта: одна на проект, участник получает её у владельца, повтор не затирает', async () => {
+    const mate = signup('home-mate', 'home-mate@saturn.test');
+    await call('/v1/w/records', { kind: 'space', id: 'home-team', data: { name: 'Дом', type: 'team' } });
+    await call('/v1/w/records', { kind: 'folder', id: 'hp', data: { spaceId: 'home-team', parentId: null, name: 'Главный', type: 'project', code: 'HOME' } });
+    await call('/v1/w/invites', { spaceId: 'home-team', email: 'home-mate@saturn.test' });
+    const inv = (await call('/v1/w/invites', undefined, mate)).invitations[0];
+    await call(`/v1/w/invites/${inv.id}/respond`, { action: 'accept' }, mate);
+
+    assert.equal((await call('/v1/w/projects/hp/home', {}, mate)).id, 'home-hp');
+    const page = await call('/v1/w/pages/home-hp', undefined, mate);
+    assert.equal(page.title, 'Главный');
+    assert.ok(page.content.includes('"polygon"'));
+    // Правка владельца не пропадает от повторного запроса участника.
+    run("UPDATE w_pages SET content = ? WHERE id = 'home-hp'", JSON.stringify({ blocks: [{ type: 'paragraph', data: { text: 'Своё' } }] }));
+    await call('/v1/w/projects/hp/home', {}, mate);
+    assert.ok((await call('/v1/w/pages/home-hp', undefined, mate)).content.includes('Своё'));
+    await assert.rejects(call('/v1/w/projects/hp/home', {}, signup('home-stranger', 'home-stranger@saturn.test')), { status: 404 });
+});
+
+test('совместная правка: «редактирует», разные цвета флажков, сохранение с соавтором', async () => {
+    const mate = signup('edit-mate', 'edit-mate@saturn.test');
+    await call('/v1/w/records', { kind: 'space', id: 'edit-team', data: { name: 'Правка', type: 'team' } });
+    await call('/v1/w/invites', { spaceId: 'edit-team', email: 'edit-mate@saturn.test' });
+    const inv = (await call('/v1/w/invites', undefined, mate)).invitations[0];
+    await call(`/v1/w/invites/${inv.id}/respond`, { action: 'accept' }, mate);
+    await call('/v1/w/pages/edit-page', { spaceId: 'edit-team', title: 'Общая' });
+
+    const a = 'owner-edit-session-000001', b = 'mate-edit-session-0000001';
+    await call('/v1/w/pages/edit-page/presence', { session: a, block: 'x', editing: true, edited: true });
+    const seen = await call('/v1/w/pages/edit-page/presence', { session: b, block: 'y', editing: 'true', edited: 'true' }, mate);
+    const back = await call('/v1/w/pages/edit-page/presence', { session: a, block: 'x', editing: true });
+    assert.equal(seen.participants[0].editing, true);
+    assert.notEqual(seen.participants[0].color, back.participants[0].color);
+    assert.equal(back.lastEdit.userId, 'edit-mate');
+
+    const saved = await call('/v1/w/pages/edit-page/saved', { edited: false }, mate);
+    assert.equal(saved.lastSave.name, 'edit-mate');
+    assert.deepEqual(saved.lastSave.editors.map((e: any) => e.userId).sort(), ['edit-mate', 'owner']);
+    // Следующее сохранение без новых правок не создаёт пустой записи.
+    const again = await call('/v1/w/pages/edit-page/saved', {});
+    assert.equal(again.lastSave.at, saved.lastSave.at);
+});

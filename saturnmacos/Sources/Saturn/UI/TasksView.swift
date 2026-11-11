@@ -3,13 +3,11 @@ import SwiftUI
 /// Раздел «Задачи» проекта (как в вебе, saturnweb/src/tasks.js): канбан «К выполнению / В работе / Готово»,
 /// ключи задач (SYNT-12, номер выдаёт сервер), перетаскивание между колонками и карточка деталей.
 /// Задачи живут в проектах: доска всегда показывает один проект, участник может оставить только свои задачи.
-/// Над доской вместо вкладок — счётчики-фильтры (открыто, закрыто, закрыто сегодня, просрочено) и кто из команды онлайн.
+/// Над доской нет вкладок открытых страниц; в шапке — кто из команды онлайн.
 struct TasksView: View {
     static let projectKey = "saturn.tasks.project"
     /// «all» — все задачи проекта, «mine» — только назначенные мне, пусто — по умолчанию (владельцу все, участнику свои).
     static let scopeKey = "saturn.tasks.scope"
-    /// Фильтр счётчиков над доской: all | open | closed | today | overdue.
-    static let viewKey = "saturn.tasks.view"
     /// Задача, которую открыть (из упоминания на странице).
     static var pendingOpen: String?
     /// `--snapshot-tasks`: ImageRenderer не рисует ScrollView и NSView — рендерим без них.
@@ -22,7 +20,6 @@ struct TasksView: View {
     @AppStorage(Sidebar.activeSpaceKey, store: AppPaths.defaults) private var activeSpaceID = ""
     @AppStorage(projectKey, store: AppPaths.defaults) private var chosen = ""
     @AppStorage(scopeKey, store: AppPaths.defaults) private var scopeRaw = ""
-    @AppStorage(viewKey, store: AppPaths.defaults) private var view = "all"
     @State private var draft = ""
     @State private var openID: String?
     @State private var over: String?
@@ -60,30 +57,6 @@ struct TasksView: View {
             tasks = library.tasks.filter { $0.spaceId == sid && $0.projectId != nil && $0.projectId == pid && (!mine || $0.assignee == me) }
             orphans = owner ? library.tasks.filter { $0.spaceId == sid && $0.projectId == nil } : []
         }
-
-        var open: [TaskItem] { tasks.filter { !$0.done } }
-        var closed: [TaskItem] { tasks.filter(\.done) }
-        var closedToday: [TaskItem] { closed.filter { $0.closedAt.map(Calendar.current.isDateInToday) ?? false } }
-        var createdToday: [TaskItem] { tasks.filter { Calendar.current.isDateInToday($0.created) } }
-        var overdue: [TaskItem] { open.filter { $0.due.map { Calendar.current.startOfDay(for: $0) < Calendar.current.startOfDay(for: Date()) } ?? false } }
-
-        func visible(_ view: String) -> [TaskItem] {
-            switch view {
-            case "open": return open
-            case "closed": return closed
-            case "today": return closedToday
-            case "overdue": return overdue
-            default: return tasks
-            }
-        }
-
-        func columns(_ view: String) -> [(id: String, title: String, color: Color)] {
-            switch view {
-            case "open", "overdue": return TasksView.columns.filter { $0.id != "done" }
-            case "closed", "today": return TasksView.columns.filter { $0.id == "done" }
-            default: return TasksView.columns
-            }
-        }
     }
 
     private var board: Board? { Board(library: library, me: account.user?.id, spaceID: activeSpaceID, chosen: chosen, scope: scopeRaw) }
@@ -111,7 +84,7 @@ struct TasksView: View {
 
     private func content(_ b: Board, project p: Folder) -> some View {
         let s = b.space
-        let visible = b.visible(view)
+        let visible = b.tasks
         let members = library.members(of: s.id)
         let online = presence.online[s.id] ?? []
         return Scrolling {
@@ -122,6 +95,11 @@ struct TasksView: View {
                         SerifTitle("Задачи", italic: p.name, size: 34)
                     }
                     Spacer()
+                    OnlineStack(people: online, ring: Theme.surface) { p in
+                        let t = library.task(p.task)
+                        return p.member.title + " — онлайн" + (t.map { " · открыта задача " + (library.key(of: $0).isEmpty ? "«\($0.title)»" : library.key(of: $0)) } ?? "")
+                    }
+                    .padding(.trailing, 6)
                     if b.team {
                         Picker("", selection: Binding(get: { b.mine ? "mine" : "all" }, set: { scopeRaw = $0 })) {
                             Text("Все задачи").tag("all")
@@ -152,19 +130,14 @@ struct TasksView: View {
                     .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.hover.opacity(0.6)))
                 }
                 composer(s, project: p)
-                if view != "all" {
-                    HStack(spacing: 6) {
-                        Text("Показаны: \(TasksTopBar.title(of: view).lowercased()) · \(visible.count)").font(Theme.text(12)).foregroundStyle(Theme.muted)
-                        Button("Показать все") { view = "all" }.buttonStyle(.plain).font(Theme.text(12, weight: .medium)).foregroundStyle(Theme.ink)
-                    }
-                }
                 HStack(alignment: .top, spacing: 14) {
-                    ForEach(b.columns(view), id: \.id) { c in
+                    ForEach(Self.columns, id: \.id) { c in
                         column(c, tasks: visible.filter { $0.status == c.id }.sorted(by: c.id == "done" ? byClosed : byDue), space: s, members: members, online: online)
                     }
                 }
             }
             .padding(32)
+            .padding(.top, 12)
             .frame(maxWidth: 1180, alignment: .leading)
         }
         .sheet(item: Binding(get: { openID.flatMap { library.task($0) } }, set: { openID = $0?.id })) { t in
@@ -217,7 +190,6 @@ struct TasksView: View {
         if board?.mine == true { t.assignee = account.user?.id }
         library.createTask(t)
         draft = ""
-        if view == "closed" || view == "today" { view = "all" }
     }
 
     private func column(_ c: (id: String, title: String, color: Color), tasks: [TaskItem], space: Space, members: [SpaceMember], online: [SpacePresence.Online]) -> some View {
@@ -333,130 +305,6 @@ struct OnlineStack: View {
                 }
             }
         }
-    }
-}
-
-// MARK: - Панель над доской
-
-/// Вместо вкладок открытых страниц: счётчики-фильтры задач проекта и кто из команды онлайн.
-struct TasksTopBar: View {
-    @EnvironmentObject var library: Library
-    @EnvironmentObject var account: AccountCenter
-    @ObservedObject private var presence = SpacePresence.shared
-    @AppStorage(AppShell.sidebarHiddenKey, store: AppPaths.defaults) private var sidebarHidden = false
-    @AppStorage(Sidebar.activeSpaceKey, store: AppPaths.defaults) private var activeSpaceID = ""
-    @AppStorage(TasksView.projectKey, store: AppPaths.defaults) private var chosen = ""
-    @AppStorage(TasksView.scopeKey, store: AppPaths.defaults) private var scopeRaw = ""
-    @AppStorage(TasksView.viewKey, store: AppPaths.defaults) private var view = "all"
-    var showUser = true
-
-    static func title(of view: String) -> String {
-        switch view {
-        case "open": return "Открытые"
-        case "closed": return "Закрытые"
-        case "today": return "Закрытые сегодня"
-        case "overdue": return "Просроченные"
-        default: return "Все"
-        }
-    }
-
-    var body: some View {
-        let b = TasksView.Board(library: library, me: account.user?.id, spaceID: activeSpaceID, chosen: chosen, scope: scopeRaw)
-        HStack(spacing: 8) {
-            if sidebarHidden {
-                Button { withAnimation(.spring(response: 0.38, dampingFraction: 0.88)) { sidebarHidden = false } } label: { Image(systemName: "sidebar.left") }
-                    .buttonStyle(IconButtonStyle()).help("Показать сайдбар (⌘\\)").padding(.leading, 68)
-            }
-            if let b, b.project != nil {
-                Scrolling(axis: .horizontal) {
-                    HStack(spacing: 8) {
-                        tile("open", symbol: "circle.dashed", tint: Color(hex: 0x4DA8FF), count: b.open.count, title: "Открыто",
-                             delta: b.createdToday.filter { !$0.done }.count, deltaSymbol: "plus", deltaHelp: "Создано сегодня")
-                        tile("closed", symbol: "checkmark.circle", tint: Color(hex: 0x30D158), count: b.closed.count, title: "Закрыто",
-                             delta: b.closedToday.count, deltaSymbol: "arrow.up", deltaHelp: "Закрыто за сегодня — показать только их", deltaView: "today")
-                        if !b.overdue.isEmpty || view == "overdue" {
-                            tile("overdue", symbol: "exclamationmark.circle", tint: Color(hex: 0xFF453A), count: b.overdue.count, title: "Просрочено")
-                        }
-                        progress(b)
-                        if b.mine {
-                            Label("Только мои", systemImage: "person.crop.circle").font(Theme.text(11.5, weight: .medium)).foregroundStyle(Theme.muted)
-                                .padding(.horizontal, 8).frame(height: 24).background(Capsule().fill(Theme.hover))
-                                .help("Счётчики считают только задачи, где исполнитель вы")
-                        }
-                    }
-                    .padding(.horizontal, sidebarHidden ? 2 : 14)
-                }
-            } else {
-                Spacer()
-            }
-            if let b {
-                let online = presence.online[b.space.id] ?? []
-                OnlineStack(people: online) { p in
-                    let t = library.task(p.task)
-                    return p.member.title + " — онлайн" + (t.map { " · открыта задача " + (library.key(of: $0).isEmpty ? "«\($0.title)»" : library.key(of: $0)) } ?? "")
-                }
-                .padding(.horizontal, 6)
-            }
-            if showUser { UserButton().padding(.trailing, 10) } else { Color.clear.frame(width: 10) }
-        }
-        .frame(height: 56)
-        .padding(.top, 4)
-        .background { if !TasksView.rendering { WindowDragArea() } }
-        .background(Theme.sidebar)
-        .background { if !TasksView.rendering { TabHotkeys() } }
-    }
-
-    /// Счётчик-фильтр: нажатие показывает на доске только эти задачи, повторное — все.
-    private func tile(_ id: String, symbol: String, tint: Color, count: Int, title: String,
-                      delta: Int = 0, deltaSymbol: String = "", deltaHelp: String = "", deltaView: String? = nil) -> some View {
-        let on = view == id || (deltaView != nil && view == deltaView)
-        return Button { view = view == id ? "all" : id } label: {
-            HStack(spacing: 8) {
-                Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(tint)
-                    .frame(width: 26, height: 26).background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(tint.opacity(0.14)))
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("\(count)").font(Theme.text(15, weight: .semibold)).monospacedDigit()
-                    Text(title).font(Theme.text(10.5)).foregroundStyle(Theme.muted)
-                }
-                if delta > 0 {
-                    Button { if let deltaView { view = view == deltaView ? "all" : deltaView } else { view = view == id ? "all" : id } } label: {
-                        HStack(spacing: 2) {
-                            Image(systemName: deltaSymbol).font(.system(size: 8.5, weight: .bold))
-                            Text("\(delta)").font(Theme.text(11, weight: .semibold)).monospacedDigit()
-                            Text("сегодня").font(Theme.text(10.5))
-                        }
-                        .foregroundStyle(tint).padding(.horizontal, 6).frame(height: 20)
-                        .background(Capsule().fill(tint.opacity(view == deltaView ? 0.28 : 0.12)))
-                    }
-                    .buttonStyle(.plain).help(deltaHelp)
-                }
-            }
-            .padding(.leading, 6).padding(.trailing, 10).frame(height: 40)
-            .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(on ? Theme.surface : Theme.surface.opacity(0.55)))
-            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(on ? tint.opacity(0.7) : Theme.line))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(on ? "Показать все задачи" : "Показать на доске: \(Self.title(of: id).lowercased())")
-    }
-
-    /// Доля закрытых — кольцо, как в виджете «Задачи» на главной.
-    private func progress(_ b: TasksView.Board) -> some View {
-        let total = b.tasks.count, done = b.closed.count
-        let share = total == 0 ? 0 : Double(done) / Double(total)
-        return HStack(spacing: 8) {
-            ZStack {
-                Circle().stroke(Theme.line, lineWidth: 3)
-                Circle().trim(from: 0, to: share).stroke(Color(hex: 0x30D158), style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90))
-            }
-            .frame(width: 20, height: 20)
-            VStack(alignment: .leading, spacing: 0) {
-                Text("\(Int((share * 100).rounded()))%").font(Theme.text(13, weight: .semibold)).monospacedDigit()
-                Text("готово · \(done)/\(total)").font(Theme.text(10.5)).foregroundStyle(Theme.muted)
-            }
-        }
-        .padding(.horizontal, 10).frame(height: 40)
-        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Theme.line))
     }
 }
 

@@ -27,7 +27,13 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
     private var pending: [String: Any]?
     private var sentIndex: [[String: String]] = []
     private var sentTasks: [[String: String]] = []
+    private var sentFolders: [[String: String]] = []
+    var onOpenFolder: ((String) -> Void)?
     var onOpenTask: ((String) -> Void)?
+    /// Режим правки: страница открывается «запечённой» (только чтение), «Редактировать» включает правку.
+    @Published private(set) var editing = false
+    /// «Сохранить» в панели редактора: правка закончена; true — что-то меняли.
+    var onSaved: ((Bool) -> Void)?
     private let media = MediaSchemeHandler()
     /// Открыть другую страницу (ссылка на страницу, строка базы данных).
     var onOpenPage: ((String) -> Void)?
@@ -87,6 +93,11 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
             } else { self.webView.evaluateJavaScript("window.saturn.cancelRemote()") }
         }
         if let integrations { self.integrations = integrations }
+        // Новая пустая страница сразу открывается на правку, остальные — для чтения.
+        if page != pageID {
+            let info = library.page(page)
+            editing = (info?.title ?? "").isEmpty && Blocks.plain(library.content(of: page)).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
         pageID = page
         media.directory = library.mediaDirectory
         media.mime = { [weak library] name in
@@ -103,12 +114,15 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
             "accent": accent.hexString,
             "pages": sentIndex,
             "tasks": { sentTasks = taskIndex(library); return sentTasks }(),
+            "folders": { sentFolders = folderIndex(library); return sentFolders }(),
             "cover": coverObject(library.cover(of: page)) ?? NSNull(),
             "dates": AIPolicy(library).dates,
             "readOnly": library.setting("page.\(page).locked") == "1",
-            "wide": library.setting("page.\(page).wide") == "1",
+            // Широкий вид — по умолчанию; «0» — пользователь выбрал узкий текст.
+            "wide": library.setting("page.\(page).wide") != "0",
             "smallText": library.setting("page.\(page).smallText") == "1",
             "user": author,
+            "editing": editing,
         ]
         if ready { send(doc) } else { pending = doc }
     }
@@ -126,6 +140,23 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
     func importXlsx() { webView.evaluateJavaScript("window.saturn.importXlsx()") }
 
     func pickIcon() { webView.evaluateJavaScript("window.saturn.pickIcon()") }
+
+    func setEditing(_ on: Bool) { webView.evaluateJavaScript("window.saturn.setEditing(\(on))") }
+
+    func notify(_ text: String) { js("window.saturn.notify", text) }
+
+    func setMeta(_ text: String) { js("window.saturn.setMeta", text) }
+
+    /// Подпись под заголовком: когда создана и изменена.
+    var baseMeta: String { meta(library?.page(pageID)) }
+
+    /// Были ли правки с прошлого опроса присутствия.
+    func takeEdited() async -> Bool { ((try? await webView.evaluateJavaScript("window.saturn.takeEdited()")) as? Bool) ?? false }
+
+    private func js(_ fn: String, _ arg: String) {
+        guard let data = try? JSONSerialization.data(withJSONObject: [arg]) else { return }
+        webView.evaluateJavaScript("\(fn)(...\(String(decoding: data, as: UTF8.self)))")
+    }
 
     fileprivate func setPresence(_ participants: [PagePresence]) {
         guard let data = try? JSONEncoder().encode(participants) else { return }
@@ -180,6 +211,15 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
         if index != sentIndex { sentIndex = index; call("window.saturn.setPages", [index]) }
         let tasks = taskIndex(library)
         if tasks != sentTasks { sentTasks = tasks; call("window.saturn.setTasks", [tasks]) }
+        let folders = folderIndex(library)
+        if folders != sentFolders { sentFolders = folders; call("window.saturn.setFolders", [folders]) }
+    }
+
+    /// Папки — для виджета «Папки проекта» в Widget Polygon: имя, родитель, число страниц внутри.
+    private func folderIndex(_ library: Library) -> [[String: String]] {
+        library.folders.map { f in
+            ["id": f.id, "name": f.name, "parent": f.parentId ?? "", "space": f.spaceId, "project": f.isProject ? "1" : "", "pages": String(library.pageCount(folder: f.id))]
+        }
     }
 
     /// Своя запись встречи, упомянутая на странице пространства, открывается его участникам (чтение и комментарии) — как в вебе.
@@ -205,7 +245,8 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
             let key = library.key(of: t)
             guard !key.isEmpty else { return nil }
             let who = t.spaceId.flatMap { s in library.members(of: s).first { $0.id == t.assignee } }
-            return ["key": key, "title": t.title, "status": t.status, "project": t.projectId.flatMap { library.folder($0)?.name } ?? "", "assignee": who?.title ?? ""]
+            return ["key": key, "title": t.title, "status": t.status, "project": t.projectId.flatMap { library.folder($0)?.name } ?? "", "assignee": who?.title ?? "",
+                    "projectId": t.projectId ?? "", "due": t.due.map { String(Int($0.timeIntervalSince1970 * 1000)) } ?? ""]
         }
     }
 
@@ -213,7 +254,8 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
         library.pages.map { p in
             let path = ([library.space(p.spaceId)?.name ?? ""] + library.path(of: p.folderId).map(\.name))
                 .filter { !$0.isEmpty }.joined(separator: " / ")
-            return ["id": p.id, "title": p.title, "icon": p.icon, "path": path]
+            // project — для виджетов Widget Polygon: задачи и прогресс по умолчанию из проекта страницы.
+            return ["id": p.id, "title": p.title, "icon": p.icon, "path": path, "project": library.project(of: p.folderId)?.id ?? ""]
         }
     }
 
@@ -403,6 +445,8 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
                     db.run("INSERT OR REPLACE INTO sync_outbox(kind, id, seq) VALUES('page', ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM sync_outbox))", [pageID])
                 }
             case "presence": activeBlock = body["block"] as? String ?? ""
+            case "editing": editing = body["on"] as? Bool ?? false
+            case "saved": onSaved?(body["edited"] as? Bool ?? false)
             case "change":
                 library?.saveContent(pageID, data)
                 library?.db.run("DELETE FROM sync_editor_pending WHERE id = ?", [pageID])
@@ -413,6 +457,15 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
             case "unfurl": unfurl(body["url"] as? String ?? "", id: body["requestId"] as? String ?? "")
             case "openPage": if let id = body["id"] as? String, library?.page(id) != nil { onOpenPage?(id) }
             case "openTask": if let key = body["key"] as? String { onOpenTask?(key) }
+            case "openFolder": if let id = body["id"] as? String, library?.folder(id) != nil { onOpenFolder?(id) }
+            case "print":
+                // Печать страницы из панели редактора: системное окно печати поверх окна Saturn.
+                let info = NSPrintInfo.shared
+                info.horizontalPagination = .fit
+                info.isVerticallyCentered = false
+                let op = webView.printOperation(with: info)
+                op.view?.frame = webView.bounds
+                if let window = webView.window { op.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil) } else { op.run() }
             case "createPage": createPage(title: text.isEmpty ? (body["title"] as? String ?? "") : text, id: body["requestId"] as? String ?? "")
             case "renamePage": if let id = body["id"] as? String { library?.setTitle(id, body["title"] as? String ?? "") }
             case "cover": library?.setCover(pageID, data)
@@ -541,9 +594,31 @@ private struct EditorWebView: NSViewRepresentable {
 
 private struct PagePresence: Codable, Identifiable {
     let userId, name, block: String
+    var editing: Bool? = nil
+    var color: Int? = nil
     var id: String { userId }
 }
-private struct PagePresenceResponse: Decodable { let participants: [PagePresence] }
+/// Кто правил страницу: последняя правка и последнее «Сохранить» с соавторами сеанса.
+private struct PageHistory: Decodable, Equatable {
+    struct Person: Decodable, Equatable { let userId: String; let name: String }
+    struct Edit: Decodable, Equatable { let userId: String; let name: String; let at: Double }
+    struct Save: Decodable, Equatable { let userId: String; let name: String; let at: Double; let editors: [Person] }
+    var lastEdit: Edit?
+    var lastSave: Save?
+
+    /// «Евгений», «Евгений и ещё 1» — кто последним менял страницу.
+    var who: String? {
+        if let s = lastSave, (lastEdit?.at ?? 0) <= s.at + 1000, !s.editors.isEmpty {
+            return s.editors.count > 1 ? "@\(s.editors[0].name) и ещё \(s.editors.count - 1)" : "@\(s.editors[0].name)"
+        }
+        return lastEdit.map { "@\($0.name)" }
+    }
+}
+private struct PagePresenceResponse: Decodable {
+    let participants: [PagePresence]
+    let lastEdit: PageHistory.Edit?
+    let lastSave: PageHistory.Save?
+}
 
 struct PageView: View {
     @EnvironmentObject var library: Library
@@ -568,11 +643,15 @@ struct PageView: View {
     @State private var eventDraft: EventDraft?
     @State private var participants: [PagePresence] = []
     @State private var presenceSession = UUID().uuidString
+    @State private var history = PageHistory()
+    /// Время последнего «Сохранить», которое мы уже видели: новое от соавтора — уведомление сверху.
+    @State private var seenSave: Double?
 
     var body: some View {
         if let page = library.page(pageID) {
             VStack(spacing: 0) {
-                toolbar(page)
+                // В правке сверху — панель форматирования редактора во всю ширину.
+                if !editor.editing { toolbar(page) }
                 if let error = sync.pageErrors[pageID] {
                     HStack {
                         Text(error).font(Theme.text(11.5))
@@ -591,6 +670,8 @@ struct PageView: View {
             }
             .onAppear {
                 editor.onOpenPage = { [workspace] in workspace.open(.page($0)) }
+                editor.onOpenFolder = { [workspace] in workspace.open(.folder($0)) }
+                editor.onSaved = { edited in saved(edited) }
                 editor.onOpenTask = { [workspace, library] key in
                     guard let t = library.task(key: key) else { return }
                     if let s = t.spaceId { AppPaths.defaults.set(s, forKey: Sidebar.activeSpaceKey) }
@@ -610,11 +691,20 @@ struct PageView: View {
                 while !Task.isCancelled {
                     if let auth = account.syncAuth {
                         do {
-                            let result: PagePresenceResponse = try await AccountAPI.call("POST", "v1/w/pages/\(pageID)/presence", body: ["session": presenceSession, "block": editor.activeBlock], token: auth.token)
-                            if !Task.isCancelled { participants = result.participants; editor.setPresence(result.participants) }
+                            let edited = await editor.takeEdited()
+                            let result: PagePresenceResponse = try await AccountAPI.call("POST", "v1/w/pages/\(pageID)/presence", body: [
+                                "session": presenceSession, "block": editor.editing ? editor.activeBlock : "",
+                                "editing": editor.editing ? "true" : "false", "edited": edited ? "true" : "false",
+                            ], token: auth.token)
+                            if !Task.isCancelled {
+                                participants = result.participants
+                                editor.setPresence(result.participants)
+                                apply(PageHistory(lastEdit: result.lastEdit, lastSave: result.lastSave))
+                            }
                         } catch { participants = []; editor.setPresence([]) }
                     }
-                    do { try await Task.sleep(for: .seconds(5)) } catch { break }
+                    // Пока правим — чаще: флажки соавторов двигаются почти вживую.
+                    do { try await Task.sleep(for: .seconds(editor.editing ? 2 : 5)) } catch { break }
                 }
             }
             .onChange(of: library.pages) { editor.updatePages() }
@@ -675,7 +765,10 @@ struct PageView: View {
         .onChange(of: calendars.events) { editor.refreshDates() }
     }
 
-    private func preference(_ key: String) -> Bool { library.setting("page.\(pageID).\(key)") == "1" }
+    private func preference(_ key: String) -> Bool {
+        let v = library.setting("page.\(pageID).\(key)")
+        return key == "wide" ? v != "0" : v == "1"
+    }
 
     private func perform(_ action: @escaping () async throws -> Void) {
         showActions = false
@@ -702,18 +795,57 @@ struct PageView: View {
         return ids.contains(page.spaceId) || library.setting("sync.shared.\(page.spaceId)") == "1"
     }
 
+    /// Подпись «изменена … — @кто» и уведомление, когда страницу сохранил соавтор.
+    private func apply(_ h: PageHistory) {
+        if h != history { history = h; editor.setMeta(editor.baseMeta + (h.who.map { " — \($0)" } ?? "")) }
+        guard let save = h.lastSave else { if seenSave == nil { seenSave = 0 }; return }
+        defer { seenSave = max(seenSave ?? 0, save.at) }
+        if let seen = seenSave, save.at > seen, save.userId != account.user?.id { editor.notify("@\(save.name) сохранил страницу") }
+    }
+
+    /// «Сохранить» в панели: сервер запоминает, кто правил в этом сеансе, — соавторы получают уведомление.
+    private func saved(_ edited: Bool) {
+        guard let auth = account.syncAuth else { return }
+        Task {
+            do {
+                let h: PageHistory = try await AccountAPI.call("POST", "v1/w/pages/\(pageID)/saved", body: ["edited": edited ? "true" : "false"], token: auth.token)
+                seenSave = max(seenSave ?? 0, h.lastSave?.at ?? 0)
+                apply(h)
+            } catch {}
+        }
+    }
+
+    /// Соавторы в режиме правки — аватары с подписью «Редактирует».
+    @ViewBuilder private var editorsBadge: some View {
+        let editors = participants.filter { $0.editing == true }
+        if !editors.isEmpty {
+            HStack(spacing: 7) {
+                HStack(spacing: -7) {
+                    ForEach(editors.prefix(4)) { p in
+                        Circle().fill(Self.presenceColor(p.color ?? 0)).frame(width: 24, height: 24)
+                            .overlay(Text(p.name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased())
+                                .font(.system(size: 10, weight: .semibold)).foregroundStyle(.white))
+                            .overlay(Circle().strokeBorder(Theme.surface, lineWidth: 2))
+                            .help("\(p.name) редактирует")
+                    }
+                }
+                Text("Редактирует").font(Theme.text(12)).foregroundStyle(Theme.muted)
+            }
+        }
+    }
+
+    /// Те же цвета, что у флажков в редакторе (bridge.js, PRESENCE_COLORS).
+    static func presenceColor(_ i: Int) -> Color {
+        let palette: [UInt32] = [0x7564DC, 0xE5484D, 0x12A594, 0xF76B15, 0x3E63DD, 0xD6409F, 0x46A758, 0xAD7F58, 0x0090FF, 0x8E4EC6]
+        return Color(hex: palette[((i % palette.count) + palette.count) % palette.count])
+    }
+
+    /// Панель «запечённой» страницы: соавторы, «Редактировать», ссылка, доступ, избранное. В правке её место
+    /// занимает панель форматирования редактора (со своим «Сохранить»), ссылку на редактируемую страницу не копируем.
     private func toolbar(_ page: PageInfo) -> some View {
         HStack(spacing: 10) {
-            crumbs(page).layoutPriority(-1)
-            Button { copiedLink = false; showShare = true } label: {
-                Label(shared(page) ? "Командная" : "Личная", systemImage: shared(page) ? "person.2" : "lock.fill")
-                    .font(Theme.text(12)).foregroundStyle(Theme.muted)
-            }.buttonStyle(.plain)
+            editorsBadge
             Spacer(minLength: 4)
-            if !participants.isEmpty {
-                Text(participants.map(\.name).joined(separator: ", "))
-                    .font(Theme.text(11.5)).foregroundStyle(Theme.muted).lineLimit(1)
-            }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 3) {
                     Text("Изменено")
@@ -735,6 +867,11 @@ struct PageView: View {
                 Image(systemName: "ellipsis").frame(width: 24, height: 28).contentShape(Rectangle())
             }.buttonStyle(.plain).help("Действия с записью").accessibilityLabel("Действия с записью")
             .popover(isPresented: $showActions, arrowEdge: .bottom) { actionsPanel(page) }
+            if !preference("locked") {
+                Button { editor.setEditing(true) } label: { Label("Редактировать", systemImage: "pencil") }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .help(participants.contains { $0.editing == true } ? "Присоединиться к правке" : "Включить правку страницы")
+            }
         }
         .padding(.horizontal, 16).frame(height: 48)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }

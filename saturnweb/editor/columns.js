@@ -1,8 +1,37 @@
-// Колонки как в Notion: блок, внутри которого 2–4 колонки, у каждой свой редактор со всеми блоками.
-// Ширину колонок меняют, перетаскивая промежуток между ними.
+// Разделы страницы с колонками, как макеты (Layouts) в Confluence: блок, внутри которого 1–4 колонки,
+// у каждой свой редактор со всеми блоками. Ширину колонок меняют, перетаскивая промежуток между ними, или
+// выбирают готовый шаблон в меню раздела (при наведении): равные, широкая слева/справа, три с боковыми.
+// Оттуда же — раздел выше или ниже и «Убрать разделение» (блоки возвращаются на страницу).
 (function () {
-  const { icons, Editors } = window.SaturnUI;
+  const { icons, Editors, menu } = window.SaturnUI;
   const MIN = 12; // минимальная ширина колонки, %
+
+  /** Шаблоны раздела: доли колонок в процентах. */
+  const LAYOUTS = [
+    { key: '1', title: 'Одна колонка', widths: [100] },
+    { key: '2', title: 'Две равные', widths: [50, 50] },
+    { key: '3', title: 'Три равные', widths: [33.33, 33.33, 33.34] },
+    { key: '2-1', title: 'Широкая слева', widths: [66.67, 33.33] },
+    { key: '1-2', title: 'Широкая справа', widths: [33.33, 66.67] },
+    { key: '1-2-1', title: 'Три с боковыми', widths: [25, 50, 25] },
+    { key: '4', title: 'Четыре равные', widths: [25, 25, 25, 25] },
+  ];
+  /** Значок шаблона: прямоугольник, поделённый в тех же пропорциях. */
+  const layoutIcon = (widths) => {
+    let x = 3, lines = '';
+    widths.slice(0, -1).forEach((w) => { x += (18 * w) / 100; lines += `M${x.toFixed(2)} 5v14`; });
+    return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/>${lines ? `<path d="${lines}"/>` : ''}</svg>`;
+  };
+  const sameLayout = (a, b) => a.length === b.length && a.every((w, i) => Math.abs(w - b[i]) < 2);
+  const emptySection = (widths) => ({ columns: widths.map((w) => ({ width: w, blocks: [] })) });
+
+  /** Новый раздел после блока index; пустой абзац под курсором раздел заменяет. */
+  function insertSection(editor, index, widths) {
+    const block = index >= 0 ? editor.blocks.getBlockByIndex(index) : null;
+    const empty = block && block.name === 'paragraph' && !block.holder.textContent.trim();
+    if (empty) editor.blocks.insert('columns', emptySection(widths), {}, index, true, true);
+    else editor.blocks.insert('columns', emptySection(widths), {}, index + 1, true);
+  }
 
   const toolIcon = (n) => (n === 2 ? icons.columns : icons.columns3).replace('<svg ', '<svg width="17" height="17" ');
 
@@ -25,8 +54,9 @@
       this.readOnly = readOnly;
       this.config = config || {};
       let cols = Array.isArray(data.columns) ? data.columns : null;
+      if ((!cols || !cols.length) && Array.isArray(data.widths)) cols = data.widths.map((w) => ({ width: w, blocks: [] }));
       if (!cols || !cols.length) {
-        const n = Math.max(2, Math.min(4, data.count || 2));
+        const n = Math.max(1, Math.min(4, data.count || 2));
         cols = Array.from({ length: n }, () => ({ blocks: [] }));
       }
       this.columns = cols.map((c) => ({ width: c.width || 100 / cols.length, blocks: c.blocks || [] }));
@@ -52,8 +82,59 @@
       return this.wrap;
     }
 
+    /** Меню раздела над его правым краем: шаблоны колонок, раздел выше/ниже, убрать разделение. */
+    bar() {
+      const b = document.createElement('div');
+      b.className = 'cols-bar';
+      const widths = this.columns.map((c) => c.width);
+      b.innerHTML = LAYOUTS.map((l) => `<button type="button" data-layout="${l.key}" class="${sameLayout(widths, l.widths) ? 'on' : ''}" title="${l.title}">${layoutIcon(l.widths)}</button>`).join('') +
+        `<i></i><button type="button" data-act="more" title="Раздел выше, ниже, убрать разделение"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18" cy="12" r="1.7"/></svg></button>`;
+      b.addEventListener('mousedown', (e) => e.preventDefault());
+      b.addEventListener('click', (e) => {
+        const btn = e.target.closest('button');
+        if (!btn) return;
+        if (btn.dataset.layout) this.setLayout(LAYOUTS.find((l) => l.key === btn.dataset.layout).widths);
+        else menu(btn, [
+          { label: 'Раздел выше', onClick: () => this.addSection(0) },
+          { label: 'Раздел ниже', onClick: () => this.addSection(1) },
+          { sep: true },
+          { label: 'Убрать разделение', onClick: () => this.unwrap() },
+          { label: 'Удалить раздел', danger: true, onClick: () => this.api.blocks.delete(this.api.blocks.getBlockIndex(this.block.id)) },
+        ], { width: 220 });
+      });
+      return b;
+    }
+
+    addSection(after) {
+      const i = this.api.blocks.getBlockIndex(this.block.id);
+      this.api.blocks.insert('columns', emptySection([100]), {}, i + after, true);
+    }
+
+    /** Блоки из всех колонок возвращаются на страницу по порядку, сам раздел убирается. */
+    async unwrap() {
+      await this.collect();
+      const i = this.api.blocks.getBlockIndex(this.block.id);
+      const blocks = this.columns.flatMap((c) => c.blocks);
+      blocks.forEach((b, k) => this.api.blocks.insert(b.type, b.data, {}, i + 1 + k, false));
+      this.api.blocks.delete(i);
+    }
+
+    /** Шаблон колонок: лишние колонки сливаются в последнюю, новые добавляются пустыми. */
+    async setLayout(widths) {
+      await this.collect();
+      const n = widths.length;
+      while (this.columns.length < n) this.columns.push({ width: 0, blocks: [] });
+      if (this.columns.length > n) {
+        const extra = this.columns.splice(n).flatMap((c) => c.blocks);
+        this.columns[n - 1].blocks.push(...extra);
+      }
+      this.columns.forEach((c, i) => { c.width = widths[i]; });
+      this.remount();
+    }
+
     build() {
       this.wrap.innerHTML = '';
+      this.wrap.classList.toggle('single', this.columns.length === 1);
       this.holders = [];
       this.columns.forEach((c, i) => {
         if (i > 0) {
@@ -65,7 +146,8 @@
         }
         const col = document.createElement('div');
         col.className = 'col';
-        col.style.flexBasis = c.width + '%';
+        // Доля ширины — через flex-grow: колонки с промежутками всегда укладываются в ширину раздела.
+        col.style.flex = `${c.width} 1 0px`;
         col.style.animationDelay = i * 60 + 'ms';
         const holder = document.createElement('div');
         holder.className = 'col-editor';
@@ -75,6 +157,7 @@
         this.wrap.appendChild(col);
         this.holders.push(holder);
       });
+      if (!this.readOnly) this.wrap.appendChild(this.bar());
     }
 
     rendered() {
@@ -93,7 +176,7 @@
           data: { blocks: c.blocks },
           readOnly: this.readOnly,
           minHeight: 0,
-          placeholder: i === 0 && this.fresh ? 'Колонка — «/» для блоков' : '',
+          placeholder: i === 0 && this.fresh ? (this.columns.length === 1 ? 'Раздел — «/» для блоков' : 'Колонка — «/» для блоков') : '',
           onChange: () => this.changed(),
         });
         ed.isReady.then(() => this.holders[i].classList.add('ready')).catch(() => {});
@@ -132,8 +215,8 @@
       const move = (ev) => {
         const w = Math.max(MIN, Math.min(pair - MIN, w0 + ((ev.clientX - x0) / total) * 100));
         a.width = w; b.width = pair - w;
-        cols[i].style.flexBasis = a.width + '%';
-        cols[i + 1].style.flexBasis = b.width + '%';
+        cols[i].style.flexGrow = a.width;
+        cols[i + 1].style.flexGrow = b.width;
       };
       const up = () => {
         window.removeEventListener('mousemove', move);
@@ -164,8 +247,7 @@
     async equalize() {
       this.columns.forEach((c) => { c.width = 100 / this.columns.length; });
       this.wrap.querySelectorAll(':scope > .col').forEach((col) => {
-        col.animate([{ flexBasis: col.style.flexBasis }, { flexBasis: 100 / this.columns.length + '%' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
-        col.style.flexBasis = 100 / this.columns.length + '%';
+        col.style.flexGrow = 100 / this.columns.length;
       });
       this.block?.dispatchChange();
     }
@@ -180,10 +262,11 @@
 
     renderSettings() {
       const n = this.columns.length;
+      const widths = this.columns.map((c) => c.width);
       return [
-        ...[2, 3, 4].map((k) => ({
-          icon: toolIcon(k), title: `${k} колонки`, isActive: n === k, closeOnActivate: true,
-          onActivate: () => this.setCount(k),
+        ...LAYOUTS.map((l) => ({
+          icon: layoutIcon(l.widths).replace('<svg ', '<svg width="17" height="17" '), title: l.title, isActive: sameLayout(widths, l.widths), closeOnActivate: true,
+          onActivate: () => this.setLayout(l.widths),
         })),
         { icon: icons.columns, title: 'Выровнять ширину', closeOnActivate: true, onActivate: () => this.equalize() },
       ];
@@ -201,5 +284,5 @@
     }
   }
 
-  window.SaturnColumns = { Columns };
+  window.SaturnColumns = { Columns, LAYOUTS, layoutIcon, insertSection };
 })();

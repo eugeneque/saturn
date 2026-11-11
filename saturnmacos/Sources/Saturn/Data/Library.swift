@@ -279,7 +279,37 @@ final class Library: ObservableObject {
     }
 
     func pages(in space: String, folder: String?) -> [PageInfo] {
-        pages.filter { $0.spaceId == space && $0.folderId == folder }
+        pages.filter { $0.spaceId == space && $0.folderId == folder && !Self.isHomePage($0.id) }
+    }
+
+    // MARK: - Главная страница проекта
+
+    /// Главная проекта — обычная страница в папке проекта с предсказуемым id: созданная на двух устройствах сразу,
+    /// она остаётся одной страницей. В списках папки её не показываем — она открывается пунктом «Обзор».
+    static func homePageID(_ project: String) -> String { "home-" + project }
+    static func isHomePage(_ id: String) -> Bool { id.hasPrefix("home-") }
+
+    /// Главная проекта; при первом открытии создаётся с сеткой виджетов: задачи, прогресс, сроки, отсчёт.
+    func homePage(of project: Folder) -> String {
+        let id = Self.homePageID(project.id)
+        if page(id) != nil { return id }
+        let polygon: [String: Any] = ["rows": 7, "widgets": [
+            ["id": "w-tasks", "kind": "tasks", "x": 0, "y": 0, "w": 6, "h": 4],
+            ["id": "w-progress", "kind": "progress", "x": 6, "y": 0, "w": 3, "h": 2],
+            ["id": "w-countdown", "kind": "countdown", "x": 9, "y": 0, "w": 3, "h": 2],
+            ["id": "w-deadlines", "kind": "deadlines", "x": 6, "y": 2, "w": 6, "h": 2],
+            ["id": "w-folders", "kind": "folders", "x": 0, "y": 4, "w": 12, "h": 3],
+        ]]
+        let content = Blocks.json([
+            ["id": "intro", "type": "paragraph", "data": ["text": "О проекте: цели, сроки, команда. Ниже — сетка виджетов, её можно двигать и дополнять через «/» → Widget Polygon."]],
+            ["id": "grid", "type": "polygon", "data": polygon],
+            ["id": "after", "type": "paragraph", "data": ["text": ""]],
+        ])
+        let now = Date()
+        db.run("INSERT OR IGNORE INTO pages(id, space_id, folder_id, title, content, plain, created, updated, sort) VALUES(?,?,?,?,?,?,?,?,?)",
+               [id, project.spaceId, project.id, project.name, content, Blocks.plain(content), now, now, now.timeIntervalSince1970])
+        reload()
+        return id
     }
 
     /// Все страницы внутри папки, включая вложенные.

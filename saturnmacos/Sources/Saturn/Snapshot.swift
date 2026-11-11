@@ -306,13 +306,12 @@ extension Snapshot {
         let raw = try! JSONSerialization.data(withJSONObject: [space: members])
         library.setSetting("sync.members", String(decoding: raw, as: UTF8.self))
         // Настройки пользователя временно подменяем и возвращаем после рендера.
-        let keys = [Sidebar.activeSpaceKey, TasksView.projectKey, TasksView.scopeKey, TasksView.viewKey]
+        let keys = [Sidebar.activeSpaceKey, TasksView.projectKey, TasksView.scopeKey]
         let saved = keys.map { AppPaths.defaults.object(forKey: $0) }
         defer { for (k, v) in zip(keys, saved) { AppPaths.defaults.set(v, forKey: k) }; try? FileManager.default.removeItem(at: tmp) }
         AppPaths.defaults.set(space, forKey: Sidebar.activeSpaceKey)
         AppPaths.defaults.set(project, forKey: TasksView.projectKey)
         AppPaths.defaults.set("all", forKey: TasksView.scopeKey)
-        AppPaths.defaults.set("all", forKey: TasksView.viewKey)
         let day: TimeInterval = 86400
         func task(_ title: String, _ status: String, _ who: String?, notes: String = "", due: TimeInterval? = nil, prio: String = "none", tags: [String] = [], subs: (Int, Int) = (0, 0), n: Int) {
             var t = TaskItem(id: "t\(n)", title: title)
@@ -336,11 +335,7 @@ extension Snapshot {
         let account = AccountCenter()
         account.previewUser(.init(id: "me", email: "me@x", name: "Евгений Орлов", nickname: nil, onboarded: true))
         for dark in [false, true] {
-            let view = VStack(spacing: 0) {
-                TasksTopBar(showUser: false)
-                Rectangle().fill(Theme.line).frame(height: 1)
-                TasksView().background(Theme.surface)
-            }
+            let view = TasksView().background(Theme.surface)
             .environmentObject(library).environmentObject(Workspace()).environmentObject(account)
             .foregroundStyle(Theme.ink)
             .frame(width: 1240, height: 860)

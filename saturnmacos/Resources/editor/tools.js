@@ -143,6 +143,9 @@
   /** Через сколько после выделения показывать панель. */
   const FORMAT_DELAY = 900;
 
+  /** Шрифты фрагмента текста — классы sc-f-*; размеры — sc-s-* (15 — обычный текст). */
+  const FONTS = [['arial', 'Arial'], ['helvetica', 'Helvetica'], ['georgia', 'Georgia'], ['times', 'Times New Roman'], ['verdana', 'Verdana'], ['mono', 'Моноширинный']];
+  const SIZES = [10, 11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32, 40, 48];
   const COLORS = [
     ['gray', 'Серый'], ['brown', 'Коричневый'], ['orange', 'Оранжевый'], ['yellow', 'Жёлтый'], ['green', 'Зелёный'],
     ['blue', 'Синий'], ['purple', 'Фиолетовый'], ['pink', 'Розовый'], ['red', 'Красный'],
@@ -244,10 +247,16 @@
     block: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h9"/></svg>',
   };
 
+  /**
+   * Панель форматирования. docked — закреплена вверху страницы (как в Confluence и Google Docs) и действует
+   * на текст под курсором или выделение; иначе всплывает над выделением.
+   */
   class FormatBar {
-    constructor(getEditor, post) {
+    constructor(getEditor, post, opts = {}) {
       this.getEditor = getEditor;
       this.post = post;
+      this.docked = !!opts.docked;
+      this.onFinish = opts.onFinish;
       this.timer = null;
       this.range = null;
       this.pending = {};
@@ -258,13 +267,14 @@
       document.addEventListener('keydown', (e) => { if (e.key === 'Escape') this.hide(); });
     }
 
-    get visible() { return this.el.classList.contains('visible'); }
+    /** Для закреплённой панели «занята» — только пока открыто её меню. */
+    get visible() { return this.docked ? !this.pop.hidden : this.el.classList.contains('visible'); }
 
     build() {
       const el = document.createElement('div');
-      el.className = 'fbar';
-      el.innerHTML = `
-        <div class="fbar-ai" data-pop="ai" data-tip="Saturn AI">${icon.sparkles}</div>
+      el.className = 'fbar' + (this.docked ? ' docked visible idle' : '');
+      el.innerHTML = this.docked ? this.dockedHTML() : `
+        <div class="fbar-ai" data-pop="ai" data-tip="Saturn AI — выделите текст">${icon.sparkles}</div>
         <div class="fbar-group">
           <button data-pop="block" class="fbar-select" data-tip="Тип блока">${icon.block}<span class="fbar-block-name">Текст</span>${icon.chevron}</button>
           <i class="fbar-sep"></i>
@@ -289,8 +299,13 @@
         <div class="fbar-pop" hidden></div>
         <div class="fbar-preview" hidden></div>
         <div class="fbar-tip" hidden></div>`;
-      document.body.appendChild(el);
+      (this.docked && document.getElementById('toolbar') || document.body).appendChild(el);
       this.el = el;
+      if (this.docked) {
+        let z = 100;
+        try { z = +localStorage.getItem('saturn.editor.zoom') || 100; } catch (e) {}
+        this.setZoom(z);
+      }
       this.pop = el.querySelector('.fbar-pop');
       this.tip = el.querySelector('.fbar-tip');
       this.preview = el.querySelector('.fbar-preview');
@@ -304,6 +319,139 @@
         if (item || !e.target.closest('.fbar-pop-types')) this.showPreview(item);
       });
       el.addEventListener('mouseleave', () => { this.showTip(null); this.showPreview(null); });
+    }
+
+    /**
+     * Закреплённая панель — одна плоская полоса, как в Google Docs: отмена и повтор, печать и перенос формата,
+     * масштаб, стиль абзаца, шрифт и размер, начертание, цвет и выделение, ссылка и картинка, списки.
+     */
+    dockedHTML() {
+      const li = (body, sw = 1.8) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+      const caret = li('<path d="m7 10 5 5 5-5"/>', 2);
+      const sep = '<i class="tb-sep"></i>';
+      return `<div class="tb-main">
+        <button data-act="undo" data-tip="Отменить" data-key="⌘Z">${li('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>')}</button>
+        <button data-act="redo" data-tip="Повторить" data-key="⌘⇧Z">${li('<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>')}</button>
+        <button data-act="print" data-tip="Печать" data-key="⌘P">${li('<path d="M7 9V4h10v5"/><rect x="3.5" y="9" width="17" height="8" rx="2"/><path d="M7 14h10v6H7z"/>')}</button>
+        <button data-act="painter" class="tb-painter" data-tip="Перенести формат — затем выделите текст">${li('<rect x="4" y="3.5" width="13" height="6" rx="1.5"/><path d="M17 6.5h2.5v5H11v3"/><rect x="9.5" y="14.5" width="3" height="6" rx="1"/>')}</button>
+        <button data-pop="zoom" class="tb-drop tb-zoom" data-tip="Масштаб"><span class="tb-zoom-val">100%</span>${caret}</button>
+        ${sep}
+        <button data-pop="block" class="tb-drop tb-block fbar-select" data-tip="Стиль текста"><span class="fbar-block-name">Обычный текст</span>${caret}</button>
+        <i class="tb-gap"></i>
+        <button data-pop="font" class="tb-drop tb-font" data-tip="Шрифт"><span class="tb-font-name">Системный</span>${caret}</button>
+        <div class="tb-size" data-tip="Размер шрифта">
+          <button data-act="size-dec" data-tip="Меньше">${li('<path d="M6 12h12"/>', 2)}</button>
+          <span class="tb-size-val">15</span>
+          <button data-act="size-inc" data-tip="Больше">${li('<path d="M12 6v12M6 12h12"/>', 2)}</button>
+        </div>
+        ${sep}
+        <button data-cmd="bold" data-tip="Жирный" data-key="⌘B">${li('<path d="M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z"/>', 2.1)}</button>
+        <button data-cmd="italic" data-tip="Курсив" data-key="⌘I">${li('<path d="M14 5h-4M14 19h-4M14.5 5l-5 14"/>', 2)}</button>
+        <button data-cmd="underline" data-tip="Подчёркнутый" data-key="⌘U">${li('<path d="M7 4v7a5 5 0 0 0 10 0V4M5 20h14"/>', 2)}</button>
+        <button data-cmd="strikeThrough" data-tip="Зачёркнутый" data-key="⌘⇧X">${li('<path d="M16.5 7.5C16 5.6 14.3 4.5 12 4.5c-2.6 0-4.5 1.4-4.5 3.5 0 1.3.7 2.2 2 2.9M4 12h16M15.6 14.5c.6.6.9 1.3.9 2.1 0 2.1-2 3.4-4.6 3.4-2.4 0-4.2-1.1-4.8-3"/>', 2)}</button>
+        <button data-pop="textcolor" class="tb-color" data-tip="Цвет текста"><i class="tb-swatch"></i>${caret}</button>
+        <button data-pop="bgcolor" class="tb-hl" data-tip="Цвет выделения">${li('<path d="m6.5 16 5.5-12 5.5 12M8.5 11.5h7"/>', 2)}<i class="tb-hl-bar"></i></button>
+        ${sep}
+        <button data-pop="link" data-tip="Ссылка" data-key="⌘K">${li('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>')}</button>
+        <button data-act="image" data-tip="Картинка">${li('<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m20.5 15-5-5-8.5 9.5"/>')}</button>
+        ${sep}
+        <button data-type="ul" data-tip="Маркированный список">${li('<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.1" fill="currentColor"/><circle cx="4.5" cy="12" r="1.1" fill="currentColor"/><circle cx="4.5" cy="18" r="1.1" fill="currentColor"/>')}</button>
+        <button data-type="ol" data-tip="Нумерованный список">${li('<path d="M10 6h10M10 12h10M10 18h10"/><path d="M3.5 4.5 5 4v4M3.5 15.5c.3-.6.9-1 1.5-1 .8 0 1.3.5 1.3 1.1 0 .9-1.3 1.6-2.8 2.9h2.8" stroke-width="1.4"/>')}</button>
+        <button data-type="todo" data-tip="Чек-лист">${li('<path d="m3.5 6.5 1.5 1.5 3-3M3.5 16.5l1.5 1.5 3-3M11 7h9M11 17h9"/>')}</button>
+        ${sep}
+        <button data-act="layout" class="tb-text" data-tip="Разделить страницу на колонки">${li('<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M12 4v16"/>')}<span>Макет</span></button>
+        <button data-act="comment" class="fbar-comment" data-tip="Комментировать выделенное" data-key="⌘⌥M">${window.SaturnComments.icon}</button>
+        <button data-pop="ai" class="tb-ai" data-tip="Saturn AI — выделите текст">${icon.sparkles}</button>
+        </div>
+        <div class="tb-right">
+          <div class="tb-editors"></div>
+          <button data-act="finish" class="tb-save" data-tip="Закончить правку — страница снова только для чтения">Готово</button>
+        </div>
+        <div class="fbar-group fbar-codehint" hidden><button data-act="toCode"><span class="fbar-lang"></span></button></div>
+        <div class="fbar-pop" hidden></div>
+        <div class="fbar-preview" hidden></div>
+        <div class="fbar-tip" hidden></div>`;
+    }
+
+    /** Элемент под курсором — по нему показываем текущий шрифт, размер и цвета. */
+    caretElement() {
+      const n = this.range?.startContainer;
+      return n ? (n.nodeType === 1 ? n : n.parentElement) : null;
+    }
+
+    /** Состояние панели по тексту под курсором: стиль, шрифт, размер, цвета. */
+    refreshDocked() {
+      const el = this.caretElement();
+      if (!el) return;
+      const font = el.closest('span[class^="sc-f-"]');
+      const f = FONTS.find((x) => font?.classList.contains('sc-f-' + x[0]));
+      this.el.querySelector('.tb-font-name').textContent = f ? f[1] : 'Системный';
+      this.el.querySelector('.tb-size-val').textContent = Math.round(parseFloat(getComputedStyle(el).fontSize));
+      const color = el.closest('span[class^="sc-c-"]');
+      this.el.querySelector('.tb-swatch').style.background = color ? getComputedStyle(color).color : 'var(--ink)';
+      const mark = el.closest('mark[class^="sc-bg-"]');
+      this.el.querySelector('.tb-hl-bar').style.background = mark ? getComputedStyle(mark).backgroundColor : 'transparent';
+      if (this.blockKey === 'text') this.el.querySelector('.fbar-block-name').textContent = 'Обычный текст';
+    }
+
+    /** Шрифт или размер ко всему выделению; без выделения — ко всему тексту блока под курсором. */
+    applyClass(tag, cls, kind) {
+      if (this.range?.collapsed) {
+        const editable = this.caretElement()?.closest('[contenteditable="true"]');
+        if (!editable) return;
+        const r = document.createRange();
+        r.selectNodeContents(editable);
+        this.range = r;
+      }
+      this.wrap(tag, cls, kind);
+    }
+
+    /** Размер шрифта: следующий по шкале от текущего; 15 — обычный, разметку снимаем. */
+    stepSize(dir) {
+      const now = parseFloat(this.el.querySelector('.tb-size-val').textContent) || 15;
+      const next = dir > 0 ? SIZES.find((x) => x > now) : [...SIZES].reverse().find((x) => x < now);
+      if (!next) return;
+      this.applyClass('span', next === 15 ? null : `sc-s-${next}`, 'span[class^="sc-s-"]');
+      this.refresh();
+    }
+
+    /** Перенос формата: запоминаем начертание и цвета под курсором и применяем к следующему выделению. */
+    pickFormat(btn) {
+      if (this.painter) { this.painter = null; btn.classList.remove('on'); return; }
+      const el = this.caretElement();
+      if (!el) return;
+      this.restore();
+      const cls = (sel) => [...(el.closest(sel)?.classList || [])].find((c) => /^sc-/.test(c)) || null;
+      this.painter = {
+        cmds: Object.fromEntries(['bold', 'italic', 'underline', 'strikeThrough'].map((c) => [c, document.queryCommandState(c)])),
+        color: cls('span[class^="sc-c-"]'), bg: cls('mark[class^="sc-bg-"]'), font: cls('span[class^="sc-f-"]'), size: cls('span[class^="sc-s-"]'),
+      };
+      btn.classList.add('on');
+      const apply = () => {
+        document.removeEventListener('mouseup', apply, true);
+        setTimeout(() => {
+          const p = this.painter;
+          this.painter = null;
+          btn.classList.remove('on');
+          const sel = document.getSelection();
+          if (!p || !sel.rangeCount || sel.isCollapsed) return;
+          this.range = sel.getRangeAt(0).cloneRange();
+          if (!this.safeRange()) return;
+          for (const [c, on] of Object.entries(p.cmds)) { this.restore(); if (document.queryCommandState(c) !== on) document.execCommand(c); this.range = document.getSelection().getRangeAt(0).cloneRange(); }
+          this.wrap('span', p.color, 'span[class^="sc-c-"]');
+          this.wrap('mark', p.bg, 'mark');
+          this.wrap('span', p.font, 'span[class^="sc-f-"]');
+          this.wrap('span', p.size, 'span[class^="sc-s-"]');
+          this.refresh();
+        }, 0);
+      };
+      document.addEventListener('mouseup', apply, true);
+    }
+
+    setZoom(z) {
+      document.documentElement.style.setProperty('--page-zoom', z / 100);
+      this.el.querySelector('.tb-zoom-val').textContent = z + '%';
+      try { localStorage.setItem('saturn.editor.zoom', String(z)); } catch (e) {}
     }
 
     // MARK: Показ
@@ -329,8 +477,26 @@
       return this.safeRange() && ['paragraph', 'header', 'list', 'quote', 'warning', 'code'].includes(this.currentBlock()?.name);
     }
 
+    /** Курсор или выделение внутри текста страницы (не в полях виджетов и не в коде). */
+    caretRange() {
+      const sel = document.getSelection();
+      if (!sel || !sel.rangeCount) return null;
+      const node = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement);
+      if (!node || !node.closest('#editor [contenteditable="true"]') || node.closest('.sc-code, .wp')) return null;
+      const range = sel.getRangeAt(0);
+      return this.safeRange(range) ? range.cloneRange() : null;
+    }
+
     onSelection() {
       clearTimeout(this.timer);
+      if (this.docked) {
+        if (this.el.contains(document.activeElement)) return;
+        const r = this.caretRange();
+        if (r) { this.range = r; this.refresh(); }
+        else if (!document.activeElement?.closest?.('#editor')) return;
+        else { this.range = null; this.refresh(); }
+        return;
+      }
       if (this.el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
       const sel = this.selectionInEditor();
       if (!sel) { if (!this.pending.ai) this.hide(); return; }
@@ -340,6 +506,7 @@
     }
 
     show() {
+      if (this.docked) { this.refresh(); return; }
       this.closePop();
       this.refresh();
       this.place();
@@ -348,13 +515,13 @@
 
     hide() {
       clearTimeout(this.timer);
-      this.el.classList.remove('visible');
+      if (!this.docked) this.el.classList.remove('visible');
       this.closePop();
       this.showTip(null);
     }
 
     place() {
-      if (!this.range) return;
+      if (this.docked || !this.range) return;
       const r = this.range.getBoundingClientRect();
       const w = this.el.offsetWidth || 560, h = this.el.offsetHeight || 46;
       let x = r.left + r.width / 2 - w / 2;
@@ -367,6 +534,9 @@
     }
 
     refresh() {
+      this.el.classList.toggle('idle', !this.safeRange());
+      if (this.docked && !this.safeRange()) return;
+      for (const b of this.el.querySelectorAll('button[data-type]:not(.fbar-item)')) b.classList.toggle('on', b.dataset.type === (this.currentBlock() ? blockKey(this.currentBlock()) : ''));
       this.el.querySelector('.fbar-comment').hidden = !window.SaturnComments.canComment(this.range);
       for (const b of this.el.querySelectorAll('[data-cmd]')) {
         b.classList.toggle('on', document.queryCommandState(b.dataset.cmd));
@@ -379,7 +549,8 @@
       convert.nextElementSibling.hidden = convert.hidden;
       if (convert.hidden && this.pop.dataset.kind === 'block') this.closePop();
       this.el.querySelector('.fbar-block-name').textContent = type.title;
-      this.el.querySelector('.fbar-select').firstElementChild.outerHTML = type.icon;
+      if (this.docked) this.refreshDocked();
+      else this.el.querySelector('.fbar-select').firstElementChild.outerHTML = type.icon;
 
       const lang = looksLikeCode(this.range ? this.range.toString() : '');
       const hint = this.el.querySelector('.fbar-codehint');
@@ -429,7 +600,29 @@
 
     onClick(e) {
       const btn = e.target.closest('button, [data-pop], [data-color], [data-type], [data-ai], [data-lang]');
+      if (btn?.dataset.act === 'undo' || btn?.dataset.act === 'redo') {
+        window.SaturnUI.Bridge.history?.move(btn.dataset.act === 'redo' ? 1 : -1).catch(() => {});
+        return;
+      }
+      if (btn?.dataset.act === 'layout') { this.layoutMenu(btn); return; }
+      if (btn?.dataset.act === 'finish') { this.onFinish?.(); return; }
+      if (btn?.dataset.act === 'print') {
+        if (window.SaturnNativePrint) this.post({ type: 'print' }); else window.print();
+        return;
+      }
+      if (btn?.dataset.zoom) { this.setZoom(+btn.dataset.zoom); this.closePop(); return; }
+      if (btn?.dataset.pop === 'zoom') { this.openPop('zoom', btn); return; }
+      if (btn?.dataset.act === 'image') {
+        const editor = this.getEditor();
+        const holder = this.caretElement()?.closest('.codex-editor__redactor > .ce-block');
+        const index = holder ? [...holder.parentElement.children].indexOf(holder) : editor.blocks.getBlocksCount() - 1;
+        editor.blocks.insert('media', { kind: 'image' }, {}, index + 1, true);
+        return;
+      }
       if (!btn || !this.safeRange()) return;
+      if (btn.dataset.act === 'painter') { this.pickFormat(btn); return; }
+      if (btn.dataset.act === 'size-dec' || btn.dataset.act === 'size-inc') { this.stepSize(btn.dataset.act === 'size-inc' ? 1 : -1); return; }
+      if (btn.dataset.font !== undefined) { this.applyClass('span', btn.dataset.font ? `sc-f-${btn.dataset.font}` : null, 'span[class^="sc-f-"]'); this.refresh(); return; }
       if (btn.dataset.cmd) {
         this.restore();
         document.execCommand(btn.dataset.cmd);
@@ -448,14 +641,16 @@
       } else if (btn.dataset.color !== undefined) {
         this.wrap(btn.dataset.kind === 'bg' ? 'mark' : 'span', btn.dataset.color ? `sc-${btn.dataset.kind === 'bg' ? 'bg' : 'c'}-${btn.dataset.color}` : null);
       } else if (btn.dataset.type) {
-        this.convert(btn.dataset.type);
+        // Кнопка списка на панели: повторное нажатие возвращает обычный текст.
+        const toggleOff = !btn.classList.contains('fbar-item') && btn.classList.contains('on');
+        this.convert(toggleOff ? 'text' : btn.dataset.type);
       } else if (btn.dataset.ai) {
         this.askAI(btn.dataset.ai);
       }
     }
 
     openPop(kind, anchor) {
-      if (!this.safeRange() || (kind === 'block' && !this.canConvert())) return;
+      if ((kind !== 'zoom' && !this.safeRange()) || (kind === 'block' && !this.canConvert())) return;
       if (!this.pop.hidden && this.pop.dataset.kind === kind) { this.closePop(); return; }
       this.showTip(null);
       this.pop.dataset.kind = kind;
@@ -466,6 +661,20 @@
           ${COLORS.map(([c, n]) => `<button data-color="${c}" data-kind="${k}" class="sw ${k === 'bg' ? 'sc-bg-' + c : 'sc-c-' + c}" title="${n}">A</button>`).join('')}
         </div>`;
         html = row('text', 'Цвет текста') + row('bg', 'Фон');
+      } else if (kind === 'textcolor' || kind === 'bgcolor') {
+        const k = kind === 'textcolor' ? 'text' : 'bg';
+        html = `<div class="fbar-pop-title">${k === 'text' ? 'Цвет текста' : 'Цвет выделения'}</div><div class="fbar-swatches">
+          <button data-color="" data-kind="${k}" class="sw sw-none" title="Без цвета">A</button>
+          ${COLORS.map(([c, n]) => `<button data-color="${c}" data-kind="${k}" class="sw ${k === 'bg' ? 'sc-bg-' + c : 'sc-c-' + c}" title="${n}">A</button>`).join('')}
+        </div>`;
+      } else if (kind === 'font') {
+        const cur = this.el.querySelector('.tb-font-name').textContent;
+        html = `<div class="fbar-pop-title">Шрифт</div>` + [['', 'Системный'], ...FONTS].map(([k, n]) =>
+          `<button data-font="${k}" class="fbar-item tb-font-item${n === cur ? ' current' : ''}"><span class="${k ? 'sc-f-' + k : ''}">${n}</span></button>`).join('');
+      } else if (kind === 'zoom') {
+        const cur = this.el.querySelector('.tb-zoom-val').textContent;
+        html = `<div class="fbar-pop-title">Масштаб</div>` + [50, 75, 90, 100, 110, 125, 150, 200].map((z) =>
+          `<button data-zoom="${z}" class="fbar-item${cur === z + '%' ? ' current' : ''}"><span>${z}%</span></button>`).join('');
       } else if (kind === 'block') {
         // В колонке ещё одни колонки не нужны.
         const nested = !!this.currentBlock()?.holder.parentElement.closest('.cols');
@@ -500,6 +709,19 @@
       }
     }
 
+    /** «Макет»: новый раздел с колонками сразу после блока под курсором (пустой абзац заменяется разделом). */
+    layoutMenu(anchor) {
+      const C = window.SaturnColumns;
+      const editor = this.getEditor();
+      if (!C || !editor) return;
+      const holder = this.range && (this.range.startContainer.nodeType === 1 ? this.range.startContainer : this.range.startContainer.parentElement)?.closest('#editor > .codex-editor > .codex-editor__redactor > .ce-block');
+      const top = holder ? [...holder.parentElement.children].indexOf(holder) : editor.blocks.getBlocksCount() - 1;
+      window.SaturnUI.menu(anchor, [
+        { header: 'Новый раздел страницы' },
+        ...C.LAYOUTS.map((l) => ({ label: l.title, icon: C.layoutIcon(l.widths), onClick: () => C.insertSection(editor, top, l.widths) })),
+      ], { width: 250 });
+    }
+
     closePop() {
       if (this.pop) { this.pop.hidden = true; this.pop.innerHTML = ''; }
       this.showPreview(null);
@@ -522,13 +744,13 @@
     }
 
     /** Оборачивает выделение в тег с классом; без класса — снимает такую разметку. Повторный цвет меняет класс, а не вкладывает. */
-    wrap(tag, cls) {
+    wrap(tag, cls, kindSel) {
       if (!this.safeRange()) return;
       this.restore();
       const sel = document.getSelection();
       if (!sel.rangeCount) return;
       const range = sel.getRangeAt(0);
-      const kind = tag === 'span' ? 'span[class^="sc-c-"]' : tag === 'mark' ? 'mark' : 'code.inline-code';
+      const kind = kindSel || (tag === 'span' ? 'span[class^="sc-c-"]' : tag === 'mark' ? 'mark' : 'code.inline-code');
       const base = range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement;
       const owner = base.closest(kind);
       const editable = base.closest('[contenteditable="true"]');

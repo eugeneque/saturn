@@ -13,10 +13,20 @@ import { openTask, taskIndex } from './tasks.js';
 import { accentFor, alertBox, confirmBox, html, Icon, menu, modal, relative, Spinner, toast } from './ui.js';
 import { open, prune } from './workspace.js';
 
+/** Цвета соавторов — те же, что у флажков в редакторе (editor/bridge.js). */
+const PRESENCE_COLORS = ['#7564DC', '#E5484D', '#12A594', '#F76B15', '#3E63DD', '#D6409F', '#46A758', '#AD7F58', '#0090FF', '#8E4EC6'];
+const initials = (name) => String(name || '?').split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
+
 /** Названия и значки страниц для ссылок «/» и строк баз. */
 const pageIndex = () => S.db.pages.map((p) => ({
   id: p.id, title: p.title, icon: p.icon,
   path: [S.space(p.spaceId)?.name || '', ...S.folderPath(p.folderId).map((f) => f.name)].filter(Boolean).join(' / '),
+  project: S.projectOf(p.folderId)?.id || '',
+}));
+
+/** Папки — для виджета «Папки проекта» в Widget Polygon. */
+const folderIndex = () => S.db.folders.map((f) => ({
+  id: f.id, name: f.name, parent: f.parentId || '', space: f.spaceId, project: f.type === 'project' && !f.parentId ? '1' : '', pages: String(S.pageCount(f.id)),
 }));
 
 /**
@@ -58,8 +68,14 @@ export function PageView({ id }) {
   const ready = useRef(false);
   const sentIndex = useRef('');
   const sentTasks = useRef('');
+  const sentFolders = useRef('');
   const [processing, setProcessing] = useState(null);
   const [participants, setParticipants] = useState([]);
+  // Правка: страница открывается «запечённой», «Редактировать» включает правку (новая пустая — сразу в правке).
+  const [editing, setEditingState] = useState(false);
+  const editingRef = useRef(false);
+  const history = useRef('');
+  const seenSave = useRef(null);
   const presenceSession = useRef(uid());
   const currentBlock = useRef('');
   const p = S.page(id);
@@ -73,7 +89,8 @@ export function PageView({ id }) {
       .catch(() => { if (!off) setMissing(true); });
     return () => { off = true; };
   }, [id, !!p]);
-  const pref = key => S.setting(`page.${id}.${key}`) === '1';
+  // Широкий вид — по умолчанию; «0» — пользователь выбрал узкий текст.
+  const pref = key => key === 'wide' ? S.setting(`page.${id}.${key}`) !== '0' : S.setting(`page.${id}.${key}`) === '1';
   const favorite = pref('favorite');
   const locked = pref('locked');
 
@@ -87,10 +104,10 @@ export function PageView({ id }) {
     const index = pageIndex();
     sentIndex.current = JSON.stringify(index);
     await call(remote ? 'loadRemote' : 'load', {
-      id, title: doc.title, icon: doc.icon, meta: meta(info), data: doc.content,
+      id, title: doc.title, icon: doc.icon, meta: meta(info) + (history.current ? ' — ' + history.current : ''), data: doc.content, editing: editingRef.current,
       accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || accentFor(S.setting('saturn.planet')),
       readOnly: pref('locked') || !!info.readOnly, wide: pref('wide'), smallText: pref('smallText'),
-      pages: index, tasks: taskIndex(), cover: coverObject(doc.cover), dates: S.setting('ai.dates') !== '0',
+      pages: index, tasks: taskIndex(), folders: folderIndex(), cover: coverObject(doc.cover), dates: S.setting('ai.dates') !== '0',
       user: { id: account.me?.user?.id || '', name: account.me?.user?.name || account.me?.user?.email || '' },
     });
   }
@@ -106,6 +123,8 @@ export function PageView({ id }) {
       switch (msg.type) {
         case 'ready': ready.current = true; load(); break;
         case 'presence': currentBlock.current = msg.block || ''; break;
+        case 'editing': editingRef.current = !!msg.on; setEditingState(!!msg.on); break;
+        case 'saved': api(`/v1/w/pages/${encodeURIComponent(id)}/saved`, { edited: !!msg.edited }).then((h) => { seenSave.current = Math.max(seenSave.current || 0, h.lastSave?.at || 0); applyHistory(h); }).catch(() => {}); break;
         case 'dirty': S.markPageDirty(id); break;
         case 'change': S.savePage(id, { content: msg.data }); grantMentionedMeetings(id, msg.data); break;
         case 'openTask': {
@@ -118,6 +137,7 @@ export function PageView({ id }) {
         case 'cover': S.savePage(id, { cover: msg.data }); break;
         case 'renamePage': if (msg.id) S.savePage(msg.id, { title: msg.title || '' }); break;
         case 'openPage': if (S.page(msg.id)) open({ type: 'page', id: msg.id }); break;
+        case 'openFolder': if (S.folder(msg.id)) open({ type: 'folder', id: msg.id }); break;
         case 'openCalendar': open({ type: 'calendar' }); break;
         case 'jsError': console.warn('Saturn editor:', msg.text); break;
         case 'createPage': {
@@ -158,18 +178,39 @@ export function PageView({ id }) {
     return () => { removeEventListener('message', onMessage); S.flushPages(); };
   }, [id]);
 
+  /** «изменена … — @кто» под заголовком и уведомление, когда страницу сохранил соавтор. */
+  function applyHistory(h) {
+    const s = h.lastSave, e = h.lastEdit;
+    const who = s && (e?.at || 0) <= s.at + 1000 && s.editors?.length
+      ? '@' + s.editors[0].name + (s.editors.length > 1 ? ` и ещё ${s.editors.length - 1}` : '')
+      : e ? '@' + e.name : '';
+    if (who !== history.current) { history.current = who; const info = S.page(id); if (info) call('setMeta', meta(info) + (who ? ' — ' + who : '')); }
+    if (s) {
+      if (seenSave.current !== null && s.at > seenSave.current && s.userId !== account.me?.user?.id) call('notify', `@${s.name} сохранил страницу`);
+      seenSave.current = Math.max(seenSave.current || 0, s.at);
+    } else if (seenSave.current === null) seenSave.current = 0;
+  }
+
+  // Новая страница — та, что открыли, — пустая: сразу в правке.
+  useEffect(() => {
+    const info = S.page(id);
+    const fresh = !!info && !info.title && !(info.plain || '').trim();
+    editingRef.current = fresh; setEditingState(fresh); history.current = ''; seenSave.current = null;
+  }, [id]);
+
   useEffect(() => {
     let active = true;
     const session = presenceSession.current;
     const ping = async () => {
       if (document.visibilityState !== 'visible') return;
       try {
-        const result = await api(`/v1/w/pages/${encodeURIComponent(id)}/presence`, { session, block: currentBlock.current });
-        if (active) { setParticipants(result.participants); call('setPresence', result.participants); }
+        const edited = !!call('takeEdited');
+        const result = await api(`/v1/w/pages/${encodeURIComponent(id)}/presence`, { session, block: editingRef.current ? currentBlock.current : '', editing: editingRef.current, edited });
+        if (active) { setParticipants(result.participants); call('setPresence', result.participants); applyHistory(result); }
       } catch { if (active) { setParticipants([]); call('setPresence', []); } }
     };
     ping();
-    const timer = setInterval(ping, 5000);
+    const timer = setInterval(ping, 3000);
     return () => { active = false; clearInterval(timer); api(`/v1/w/pages/${encodeURIComponent(id)}/presence`, { session, leave: true }).catch(() => {}); };
   }, [id]);
 
@@ -213,6 +254,9 @@ export function PageView({ id }) {
     const tasks = taskIndex();
     const t = JSON.stringify(tasks);
     if (t !== sentTasks.current) { sentTasks.current = t; call('setTasks', tasks); }
+    const folders = folderIndex();
+    const f = JSON.stringify(folders);
+    if (f !== sentFolders.current) { sentFolders.current = f; call('setFolders', folders); }
   });
   // Календарь изменился — даты на странице перекрашиваются.
   useEffect(() => { if (ready.current) call('refreshDates'); }, [calendars.events]);
@@ -378,22 +422,19 @@ export function PageView({ id }) {
 
   const s = S.space(p.spaceId);
   const model = defaultModel();
+  const info = S.page(id);
+  const editingNow = participants.filter(x => x.editing);
   return html`<div class="page-wrap">
-    <div class="page-bar">
-      <div class="row grow" style="gap:2px;font-size:12.5px">
-        ${meetingOf(id) ? html`<button class="crumb" onClick=${() => open({ type: 'meetings' })}>Встречи</button>`
-          : s ? html`<button class="crumb" onClick=${() => open({ type: 'space', id: s.id })}>${s.icon ? s.icon + ' ' : ''}${s.name}</button>` : null}
-        ${S.folderPath(p.folderId).map((f) => html`<span class="faint">/</span><button class="crumb" onClick=${() => open({ type: 'folder', id: f.id })}>${f.name}</button>`)}
-        <span class="faint">/</span><span class="ellipsis page-bar-title" style="padding:0 6px">${S.title(p)}</span>
-      </div>
+    ${editing ? null : html`<div class="page-bar">
+      <div class="row grow page-editors">${editingNow.length ? html`<span class="page-editors-avatars">${editingNow.slice(0, 4).map(x => html`<i style=${{ background: PRESENCE_COLORS[(x.color || 0) % PRESENCE_COLORS.length] }} title=${x.name + ' редактирует'}>${initials(x.name)}</i>`)}</span><span class="faint small">Редактирует</span>` : null}</div>
       <button class="page-access" onClick=${shareMenu}><${Icon} name=${foreign ? 'user-plus' : shared ? 'users' : 'lock-keyhole'} />${foreign ? 'Сторонняя' : shared ? 'Общая' : 'Личная'}</button>
-      ${participants.length ? html`<span class="faint small" title=${participants.map(x => x.name).join(', ')} style="margin-right:6px">${participants.map(x => x.name).join(', ')}</span>` : null}
       <span class="faint small page-edited">Изменено ${relative(p.updated)}</span>
       <button class="btn small page-share-button" onClick=${shareMenu}><${Icon} name="lock-keyhole" /> Поделиться</button>
       <button class="icon-btn" onClick=${copyLink} title="Скопировать ссылку" aria-label="Скопировать ссылку"><${Icon} name="link" /></button>
       <button class=${'icon-btn page-favorite' + (favorite ? ' selected' : '')} onClick=${() => toggle('favorite').catch(e => toast(e.message, true))} title="Избранное" aria-label="Избранное" aria-pressed=${favorite}><${Icon} name="star" /></button>
       <button class="icon-btn" onClick=${moreMenu} title="Действия с записью" aria-label="Действия с записью" aria-haspopup="menu"><${Icon} name="ellipsis" /></button>
-    </div>
+      ${locked || info?.readOnly ? null : html`<button class="btn small primary" onClick=${() => call('setEditing', true)}><${Icon} name="pencil" /> Редактировать</button>`}
+    </div>`}
     ${S.pageDrafts(id).map(d => html`<div class="row" style="padding:8px 14px">Есть черновик другой вкладки (${new Date(d.updated).toLocaleString('ru')}). <button class="btn small" disabled=${S.hasLocalPageChanges(id)} onClick=${() => restoreDraft(d)}>Восстановить</button></div>`)}
     ${S.pageSaveError(id) ? html`<div class="row" style="padding:8px 14px;color:var(--danger)">Не удалось объединить правки. ${S.pageDraftSafe(id) ? 'Ваша версия сохранена в этом браузере.' : 'Локальную копию сохранить не удалось — не закрывайте вкладку.'} Можно повторить отправку или сохранить свою версию отдельной страницей. <button class="btn small" onClick=${() => S.retryPage(id)}>Повторить</button><button class="btn small" onClick=${async () => { try { await call("flushLocal"); await S.recoverPage(id); await load(null, true); } catch (e) { toast(e.message, true); } }}>Сохранить отдельной страницей</button></div>` : null}
     <div style="flex:1;position:relative;min-height:0;display:flex">

@@ -56,7 +56,8 @@ export function openTask(t) {
 /** Задачи для упоминаний в редакторе: только с ключом (в проекте с кодом). */
 export const taskIndex = () => S.db.tasks.filter((t) => S.taskKey(t)).map((t) => {
   const who = t.assignee && Object.values(S.db.members).flat().find((m) => m.id === t.assignee);
-  return { key: S.taskKey(t), title: t.title, status: statusOf(t), project: S.folder(t.projectId)?.name || '', assignee: who ? who.name || who.email : '' };
+  return { key: S.taskKey(t), title: t.title, status: statusOf(t), project: S.folder(t.projectId)?.name || '', assignee: who ? who.name || who.email : '',
+    projectId: t.projectId || '', due: t.due ? String(t.due) : '' };
 });
 
 const byDue = (a, b) => (a.due ?? Infinity) - (b.due ?? Infinity) || (a.created ?? 0) - (b.created ?? 0);

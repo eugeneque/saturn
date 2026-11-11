@@ -1246,3 +1246,9 @@ button.head-text:hover { background: var(--hover); }
 .sw-foot { display: flex; flex-direction: column; gap: 1px; border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
 .sw-act { display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 13px; text-align: left; }
 .sw-act:hover { background: var(--hover); color: var(--ink); }
+
+/* Соавторы в режиме правки — аватары с подписью «Редактирует» */
+.page-editors { gap: 8px; align-items: center; }
+.page-editors-avatars { display: flex; }
+.page-editors-avatars i { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font: 600 10px/1 var(--sans, system-ui); font-style: normal; color: #fff; border: 2px solid var(--bg); margin-left: -7px; }
+.page-editors-avatars i:first-child { margin-left: 0; }

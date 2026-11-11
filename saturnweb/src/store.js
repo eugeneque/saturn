@@ -102,7 +102,23 @@ export const space = (id) => db.spaces.find((s) => s.id === id);
 export const folder = (id) => db.folders.find((f) => f.id === id);
 export const page = (id) => db.pages.find((p) => p.id === id);
 export const foldersIn = (spaceId, parent) => db.folders.filter((f) => f.spaceId === spaceId && (f.parentId ?? null) === (parent ?? null));
-export const pagesIn = (spaceId, folderId) => db.pages.filter((p) => p.spaceId === spaceId && (p.folderId ?? null) === (folderId ?? null));
+export const pagesIn = (spaceId, folderId) => db.pages.filter((p) => p.spaceId === spaceId && (p.folderId ?? null) === (folderId ?? null) && !isHomePage(p.id));
+
+/**
+ * Главная проекта — обычная страница в папке проекта с предсказуемым id (как в macOS): созданная на двух устройствах
+ * сразу, остаётся одной страницей. В списках папки не показывается — открывается пунктом «Обзор».
+ */
+export const homePageId = (projectId) => 'home-' + projectId;
+export const isHomePage = (id) => String(id).startsWith('home-');
+/** Главную создаёт сервер (только если её нет — общую не затереть), потом подтягиваем её себе. */
+const homeAsked = new Set();
+export function homePage(project) {
+  const id = homePageId(project.id);
+  if (page(id) || homeAsked.has(id)) return id;
+  homeAsked.add(id);
+  api(`/v1/w/projects/${project.id}/home`, {}).then(() => reload()).catch(() => homeAsked.delete(id));
+  return id;
+}
 export const recent = () => [...db.pages].sort((a, b) => b.updated - a.updated);
 export const title = (p) => (p?.title ? p.title : 'Без названия');
 
@@ -240,9 +256,9 @@ export function deleteFolder(id) {
 }
 
 // Страницы
-export function createPage(spaceId, folderId = null, t = '', content = '') {
+export function createPage(spaceId, folderId = null, t = '', content = '', id = uid()) {
   const now = Date.now();
-  const p = { id: uid(), spaceId, folderId, title: t, icon: '', cover: '', sort: now / 1000, created: now, updated: now };
+  const p = { id, spaceId, folderId, title: t, icon: '', cover: '', sort: now / 1000, created: now, updated: now };
   db.pages.push(p); changed();
   sync().seed(p.id, { ...p, content });
   const done = send(`/v1/w/pages/${p.id}`, { spaceId, folderId, title: t, content, sort: p.sort, created: now })

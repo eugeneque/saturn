@@ -82,6 +82,10 @@ db.exec('CREATE INDEX IF NOT EXISTS w_pages_changed ON w_pages(user_id, changed_
 addColumn('w_space_members', 'projects', 'TEXT');
 addColumn('w_space_email_invites', 'projects', 'TEXT');
 // Запись встречи, упомянутая на странице пространства: читать (и комментировать) её могут все, у кого есть доступ к пространству.
+// Кто правил страницу: последняя правка каждого участника и нажатия «Сохранить» (с соавторами сеанса).
+db.exec(`CREATE TABLE IF NOT EXISTS w_page_edits (owner_id TEXT NOT NULL, page_id TEXT NOT NULL, user_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(owner_id, page_id, user_id));
+CREATE TABLE IF NOT EXISTS w_page_saves (owner_id TEXT NOT NULL, page_id TEXT NOT NULL, user_id TEXT NOT NULL, editors TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS w_page_saves_page ON w_page_saves(owner_id, page_id, at);`);
 db.exec(`CREATE TABLE IF NOT EXISTS w_page_grants (
     owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, page_id TEXT NOT NULL,
     space_owner TEXT NOT NULL, space_id TEXT NOT NULL, created_at INTEGER NOT NULL,
@@ -587,18 +591,62 @@ ws.on('POST', '/v1/w/pages/:id/grant/delete', c => {
 });
 
 // Короткоживущие сеансы редактора, отдельно от данных страницы.
-const presence = new Map<string, { owner: string; page: string; user: string; session: string; name: string; block: string; at: number }>();
+const presence = new Map<string, { owner: string; page: string; user: string; session: string; name: string; block: string; editing: boolean; color: number; at: number }>();
+const flag = (v: unknown) => v === true || v === 'true' || v === '1';
+const userName = (id: string) => { const u = one<{ name: string | null; email: string }>('SELECT name, email FROM users WHERE id = ?', id); return u ? u.name || u.email : ''; };
+
+/** Кто последним правил страницу и кто сохранил её последним (с соавторами того сеанса). */
+function pageHistory(owner: string, page: string) {
+    const edit = one<{ user_id: string; at: number }>('SELECT user_id, at FROM w_page_edits WHERE owner_id=? AND page_id=? ORDER BY at DESC LIMIT 1', owner, page);
+    const save = one<{ user_id: string; editors: string; at: number }>('SELECT user_id, editors, at FROM w_page_saves WHERE owner_id=? AND page_id=? ORDER BY at DESC LIMIT 1', owner, page);
+    let editors: string[] = [];
+    try { editors = save ? JSON.parse(save.editors) : []; } catch {}
+    return {
+        lastEdit: edit ? { userId: edit.user_id, name: userName(edit.user_id), at: edit.at } : null,
+        lastSave: save ? { userId: save.user_id, name: userName(save.user_id), at: save.at, editors: editors.map(id => ({ userId: id, name: userName(id) })) } : null,
+    };
+}
+
+function noteEdit(owner: string, page: string, userId: string, at = Date.now()) {
+    run('INSERT INTO w_page_edits (owner_id, page_id, user_id, at) VALUES (?, ?, ?, ?) ON CONFLICT (owner_id, page_id, user_id) DO UPDATE SET at = excluded.at', owner, page, userId, at);
+}
+
+/**
+ * Присутствие в редакторе. editing — участник в режиме правки (его аватар «Редактирует», а курсор — флажок),
+ * edited — с прошлого раза он что-то изменил (для «изменена @user»). Цвет флажка выдаётся первый свободный
+ * среди тех, кто сейчас на странице, — у двух соавторов цвета не совпадают.
+ */
 ws.on('POST', '/v1/w/pages/:id/presence', c => {
     const user = member(c), page = idOf(c.params.id), owner = pageAccess(user.id, page).owner;
     const session = str(c.body.session, 100);
     if (!/^[A-Za-z0-9-]{16,100}$/.test(session)) throw new HttpError(400, 'Неверный сеанс');
     const now = Date.now(), key = `${user.id}/${session}`;
     for (const [k, v] of presence) if (v.at < now - 30_000) presence.delete(k);
-    if (c.body.leave === true) presence.delete(key);
-    else presence.set(key, { owner, page, user: user.id, session, name: user.name || user.email, block: str(c.body.block, 200), at: now });
+    if (flag(c.body.edited)) noteEdit(owner, page, user.id, now);
+    if (flag(c.body.leave)) presence.delete(key);
+    else {
+        const here = [...presence.values()].filter(v => v.owner === owner && v.page === page && `${v.user}/${v.session}` !== key);
+        let color = presence.get(key)?.color ?? -1;
+        if (color < 0 || here.some(v => v.color === color)) { color = 0; while (here.some(v => v.color === color)) color++; }
+        presence.set(key, { owner, page, user: user.id, session, name: user.name || user.email, block: str(c.body.block, 200), editing: flag(c.body.editing), color, at: now });
+    }
     const participants = [...presence.values()].filter(v => v.owner === owner && v.page === page && v.user !== user.id)
-        .map(v => ({ userId: v.user, name: v.name, block: v.block }));
-    json(c.res, 200, { participants });
+        .map(v => ({ userId: v.user, name: v.name, block: v.block, editing: v.editing, color: v.color }));
+    json(c.res, 200, { participants, ...pageHistory(owner, page) });
+});
+
+/** «Сохранить»: участник закончил правку. Соавторы сеанса — все, кто правил после прошлого сохранения. */
+ws.on('POST', '/v1/w/pages/:id/saved', c => {
+    const user = member(c), page = idOf(c.params.id), owner = pageAccess(user.id, page).owner;
+    const now = Date.now();
+    if (flag(c.body.edited)) noteEdit(owner, page, user.id, now);
+    const prev = one<{ at: number }>('SELECT at FROM w_page_saves WHERE owner_id=? AND page_id=? ORDER BY at DESC LIMIT 1', owner, page)?.at ?? 0;
+    const editors = all<{ user_id: string }>('SELECT user_id FROM w_page_edits WHERE owner_id=? AND page_id=? AND at > ? ORDER BY at DESC', owner, page, prev).map(r => r.user_id);
+    if (!editors.includes(user.id) && flag(c.body.edited)) editors.unshift(user.id);
+    // Сохранивший — первым в списке.
+    const ordered = [user.id, ...editors.filter(id => id !== user.id)].filter(id => editors.includes(id));
+    if (ordered.length) run('INSERT INTO w_page_saves (owner_id, page_id, user_id, editors, at) VALUES (?, ?, ?, ?, ?)', owner, page, user.id, JSON.stringify(ordered), now);
+    json(c.res, 200, pageHistory(owner, page));
 });
 
 /**
@@ -897,6 +945,36 @@ ws.on('POST', '/v1/w/pages/:id', (c) => {
     }
     requireMergeForShared(owner, id);
     json(c.res, 200, savePage(owner, id, c.body));
+});
+
+/** Содержимое новой главной проекта — то же, что создают приложения: вступление и сетка виджетов. */
+export function projectHomeContent() {
+    return JSON.stringify({ time: Date.now(), version: '2.31.7', blocks: [
+        { id: 'intro', type: 'paragraph', data: { text: 'О проекте: цели, сроки, команда. Ниже — сетка виджетов, её можно двигать и дополнять через «/» → Widget Polygon.' } },
+        { id: 'grid', type: 'polygon', data: { rows: 7, widgets: [
+            { id: 'w-tasks', kind: 'tasks', x: 0, y: 0, w: 6, h: 4 },
+            { id: 'w-progress', kind: 'progress', x: 6, y: 0, w: 3, h: 2 },
+            { id: 'w-countdown', kind: 'countdown', x: 9, y: 0, w: 3, h: 2 },
+            { id: 'w-deadlines', kind: 'deadlines', x: 6, y: 2, w: 6, h: 2 },
+            { id: 'w-folders', kind: 'folders', x: 0, y: 4, w: 12, h: 3 },
+        ] } },
+        { id: 'after', type: 'paragraph', data: { text: '' } },
+    ] });
+}
+
+/**
+ * Главная проекта («Обзор») — одна страница на проект у владельца пространства, её видят и правят все участники
+ * с доступом к проекту. Участник не создаёт её у себя (мог бы затереть общую ещё до синхронизации) — просит сервер:
+ * тот создаёт страницу, только если её нет.
+ */
+ws.on('POST', '/v1/w/projects/:id/home', (c) => {
+    const user = member(c), id = idOf(c.params.id);
+    const owner = itemOwner(user.id, 'folder', id);
+    const project = record(owner, 'folder', id);
+    if (!project || project.type !== 'project') throw new HttpError(400, 'Это не проект');
+    const page = `home-${id}`;
+    if (!pageRow(owner, page)) savePage(owner, page, { spaceId: project.spaceId, folderId: id, title: project.name || 'Проект', content: projectHomeContent() });
+    json(c.res, 200, { id: page });
 });
 
 ws.on('POST', '/v1/w/pages/:id/delete', (c) => {

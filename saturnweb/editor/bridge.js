@@ -120,9 +120,61 @@
   // Внутри колонок и раскрывающихся списков — те же блоки, кроме самих колонок.
   const nestedTools = { ...tools };
   nestedTools.toggle = tools.toggle = { class: B.Toggle, inlineToolbar: inlineTools, config: { tools: () => nestedTools, i18n, inlineToolbar: inlineTools } };
+  // Сетка виджетов — только на самой странице, не внутри колонок и списков.
+  tools.polygon = { class: window.SaturnPolygon.Polygon };
   tools.columns = { class: window.SaturnColumns.Columns, config: { tools: () => nestedTools, i18n, inlineToolbar: inlineTools } };
 
-  const formatBar = new T.FormatBar(() => editor, post);
+  // Форматирование — панелью вверху страницы, а не над выделением. Справа на ней — соавторы и «Сохранить».
+  const formatBar = new T.FormatBar(() => editor, post, { docked: true, onFinish: () => finishEditing() });
+
+  /**
+   * Просмотр и правка. Страница открывается «запечённой» — только чтение, без панели, сеток и рамок колонок.
+   * «Редактировать» (у Saturn) включает правку: панель форматирования, границы колонок, инструменты.
+   * Изменения сохраняются сразу (соавторы видят их вживую); «Сохранить» завершает правку и сообщает остальным.
+   */
+  let lastDoc = null, editing = false, locked = false, editedSinceEnter = false, editedSincePing = false;
+  function markEdited() {
+    if (loading || !editing) return;
+    editedSincePing = true;
+    if (!editedSinceEnter) { editedSinceEnter = true; updateEditUI(); }
+  }
+  function updateEditUI() {
+    const b = formatBar.el.querySelector('.tb-save');
+    if (b) { b.textContent = editedSinceEnter ? 'Сохранить' : 'Готово'; b.classList.toggle('primary', editedSinceEnter); }
+  }
+  async function setEditing(on) {
+    if (locked || !editor || !lastDoc || on === editing) return;
+    // В чтении Editor.js содержимое не отдаёт — оно то же, что при последней загрузке.
+    let data = lastDoc.data;
+    if (!on) {
+      await saveNow();
+      const saved = await editor.save();
+      const comments = C.list();
+      if (comments) saved.comments = comments;
+      data = JSON.stringify(saved);
+    }
+    editing = on;
+    if (on) editedSinceEnter = false;
+    await load({ ...lastDoc, data, title: $('title').textContent, icon: $('icon').textContent, editing: on });
+    updateEditUI();
+    post({ type: 'editing', on });
+    if (on && !$('title').textContent.trim()) $('title').focus();
+  }
+  async function finishEditing() {
+    const edited = editedSinceEnter;
+    await setEditing(false);
+    post({ type: 'saved', edited });
+  }
+
+  /** Анимированное уведомление сверху: «Анна сохранила страницу». */
+  function notify(text) {
+    let el = document.querySelector('.sat-toast');
+    if (!el) { el = document.createElement('div'); el.className = 'sat-toast'; document.body.appendChild(el); }
+    el.innerHTML = `<i></i><span>${UI.esc(text)}</span>`;
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+    clearTimeout(el.timer);
+    el.timer = setTimeout(() => el.classList.remove('show'), 4200);
+  }
   new L.LinkMenu(() => editor);
 
   // Сочетания для инструментов, которых нет во встроенной панели Editor.js.
@@ -138,6 +190,7 @@
 
   function scheduleSave() {
     if (loading) return;
+    markEdited();
     UI.Bridge.history?.schedule();
     dirty = true;
     post({ type: 'dirty' });
@@ -169,6 +222,12 @@
     const history = UI.Bridge.history;
     history?.destroy(); await history?.queue; UI.Bridge.history = null;
     try {
+    lastDoc = doc;
+    locked = !!doc.readOnly;
+    if (doc.editing !== undefined) editing = !!doc.editing && !locked;
+    // Только чтение — и закрытая страница, и «запечённая» (не в режиме правки).
+    doc = { ...doc, readOnly: locked || !editing };
+    document.body.classList.toggle('editing', editing);
     $('crumbs').textContent = doc.crumbs || '';
     $('meta').textContent = doc.meta || '';
     $('title').textContent = doc.title || '';
@@ -176,6 +235,7 @@
     if (doc.accent) document.documentElement.style.setProperty('--accent', doc.accent);
     UI.Pages.set(doc.pages || [], doc.id || '');
     UI.Tasks.set(doc.tasks || []);
+    window.SaturnPolygon.Folders.set(doc.folders || []);
     cover.load(doc.cover, !!doc.readOnly);
     document.body.classList.toggle('has-icon', !!doc.icon);
     document.body.classList.toggle('read-only', !!doc.readOnly);
@@ -223,7 +283,7 @@
       editor?.caret.setToFirstBlock('start');
     }
   });
-  $('title').addEventListener('input', () => post({ type: 'title', text: $('title').textContent.trim() }));
+  $('title').addEventListener('input', () => { markEdited(); post({ type: 'title', text: $('title').textContent.trim() }); });
   $('title').addEventListener('paste', (e) => {
     e.preventDefault();
     document.execCommand('insertText', false, (e.clipboardData.getData('text/plain') || '').replace(/\s+/g, ' '));
@@ -265,24 +325,39 @@
     }, 150);
   });
   let presenceSignature = '', presenceBlocks = [];
+  /** Цвета соавторов: номер выдаёт сервер — у двоих на одной странице цвета не совпадают. */
+  const PRESENCE_COLORS = ['#7564DC', '#E5484D', '#12A594', '#F76B15', '#3E63DD', '#D6409F', '#46A758', '#AD7F58', '#0090FF', '#8E4EC6'];
+  const colorOf = (p) => PRESENCE_COLORS[(Number(p.color) || 0) % PRESENCE_COLORS.length];
+  const initials = (name) => String(name || '?').split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
   function setPresence(participants) {
-    const signature = JSON.stringify((participants || []).map(p => [p.block, p.name]));
+    const list = participants || [];
+    // Аватары тех, кто сейчас редактирует, — справа на панели.
+    const box = formatBar.el.querySelector('.tb-editors');
+    const editors = list.filter(p => p.editing);
+    if (box) box.innerHTML = editors.length ? `<span class="tb-avatars">${editors.slice(0, 4).map(p => `<i style="background:${colorOf(p)}" title="${UI.esc(p.name)} редактирует">${UI.esc(initials(p.name))}</i>`).join('')}</span><span>Редактирует</span>` : '';
+    const signature = JSON.stringify(list.map(p => [p.block, p.name, p.editing, p.color]));
     if (signature === presenceSignature && presenceBlocks.every(el => el.isConnected)) return;
     presenceSignature = signature; presenceBlocks = [];
     document.querySelectorAll('.saturn-presence-label').forEach(el => el.remove());
-    document.querySelectorAll('.saturn-presence-block').forEach(el => el.classList.remove('saturn-presence-block'));
-    for (const person of participants || []) {
+    document.querySelectorAll('.saturn-presence-block').forEach(el => { el.classList.remove('saturn-presence-block'); el.style.removeProperty('--presence'); });
+    // Флажок — у блока, где курсор соавтора в режиме правки.
+    for (const person of editors) {
       if (!person.block) continue;
       const block = [...document.querySelectorAll('.ce-block')].find(el => el.dataset.id === person.block);
       if (!block) continue;
       presenceBlocks.push(block);
       block.classList.add('saturn-presence-block');
+      block.style.setProperty('--presence', colorOf(person));
       const label = document.createElement('span'); label.className = 'saturn-presence-label'; label.textContent = person.name;
       block.appendChild(label);
     }
   }
   window.saturn = {
     setPresence,
+    setEditing, notify,
+    isEditing: () => editing,
+    /** Были ли правки с прошлого опроса присутствия (для «изменена @user»). */
+    takeEdited() { const v = editedSincePing; editedSincePing = false; return v; },
     prepareRemote, cancelRemote, loadRemote, saveNow,
     async flushLocal() {
       await saveNow();
@@ -300,6 +375,7 @@
     setIcon(icon) { $('icon').textContent = icon || ''; document.body.classList.toggle('has-icon', !!icon); },
     setPages(list) { UI.Pages.set(list); },
     setTasks(list) { UI.Tasks.set(list); },
+    setFolders(list) { window.SaturnPolygon.Folders.set(list); },
     reply(id, value) { UI.Bridge.reply(id, value); },
     setMeta(text) { $('meta').textContent = text || ''; },
     focusTitle() { $('title').focus(); },

@@ -61,6 +61,13 @@ function Content() {
     case 'space': return html`<${CollectionView} key=${r.id} space=${r.id} />`;
     case 'folder': {
       const f = S.folder(r.id);
+      // Главная проекта — текстовая страница с сеткой виджетов, а не плитки папок.
+      if (f?.type === 'project') {
+        const home = S.homePageId(f.id);
+        if (S.page(home)) return html`<${PageView} key=${home} id=${home} />`;
+        queueMicrotask(() => S.homePage(f));
+        return null;
+      }
       return f ? html`<${CollectionView} key=${r.id} space=${f.spaceId} folder=${f.id} />` : html`<div class="empty-state">Папка удалена</div>`;
     }
     case 'page': return html`<${PageView} key=${r.id} id=${r.id} />`;

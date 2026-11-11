@@ -22,9 +22,13 @@ struct AppShell: View {
                     .transition(.opacity)
             }
             VStack(spacing: 0) {
-                // На доске задач вместо вкладок открытых страниц — счётчики-фильтры и кто онлайн.
-                if workspace.activeRoute == .tasks { TasksTopBar() } else { TabBar() }
-                Rectangle().fill(Theme.line).frame(height: 1)
+                // На доске задач панели вкладок нет: доска занимает окно целиком.
+                if workspace.activeRoute == .tasks {
+                    TasksChrome()
+                } else {
+                    TabBar()
+                    Rectangle().fill(Theme.line).frame(height: 1)
+                }
                 content
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Theme.surface)
@@ -70,10 +74,29 @@ struct AppShell: View {
 
 private struct FolderRoute: View {
     @EnvironmentObject var library: Library
+    @EnvironmentObject var account: AccountCenter
+    @EnvironmentObject var sync: SyncCenter
     let folder: String
+    @State private var asking = false
 
     var body: some View {
-        if let f = library.folder(folder) {
+        if let f = library.folder(folder), f.isProject {
+            // Главная проекта — текстовая страница с сеткой виджетов, а не плитки папок.
+            if library.page(Library.homePageID(f.id)) != nil {
+                PageView(pageID: Library.homePageID(f.id)).id(f.id)
+            } else {
+                // Своя главная создаётся здесь; в чужом пространстве её создаёт сервер — общую не затереть до синхронизации.
+                Text(asking ? "Загружаем обзор проекта…" : "").font(Theme.text(13)).foregroundStyle(Theme.muted)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .task(id: f.id) {
+                        if library.setting("sync.shared.\(f.spaceId)") != "1" || account.syncAuth == nil { _ = library.homePage(of: f); return }
+                        asking = true
+                        struct Home: Decodable { let id: String }
+                        let _: Home? = try? await AccountAPI.call("POST", "v1/w/projects/\(f.id)/home", body: [:], token: account.syncAuth?.token)
+                        sync.tick(force: true)
+                    }
+            }
+        } else if let f = library.folder(folder) {
             CollectionView(space: f.spaceId, folder: f.id)
         } else {
             Text("Папка удалена").foregroundStyle(Theme.muted)
@@ -149,6 +172,24 @@ struct TabBar: View {
         .padding(.top, 4)
         .background(WindowDragArea())
         .background(Theme.sidebar)
+        .background { TabHotkeys() }
+    }
+}
+
+/// Над доской задач — только полоса для перетаскивания окна, кнопка вернуть сайдбар и горячие клавиши вкладок.
+private struct TasksChrome: View {
+    @AppStorage(AppShell.sidebarHiddenKey, store: AppPaths.defaults) private var sidebarHidden = false
+    var body: some View {
+        HStack {
+            if sidebarHidden {
+                Button { withAnimation(.spring(response: 0.38, dampingFraction: 0.88)) { sidebarHidden = false } } label: { Image(systemName: "sidebar.left") }
+                    .buttonStyle(IconButtonStyle()).help("Показать сайдбар (⌘\\)").padding(.leading, 78)
+            }
+            Spacer()
+        }
+        .frame(height: sidebarHidden ? 36 : 14)
+        .background(WindowDragArea())
+        .background(Theme.surface)
         .background { TabHotkeys() }
     }
 }
