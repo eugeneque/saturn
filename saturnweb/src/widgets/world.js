@@ -1,5 +1,5 @@
 // Данные виджетов «Мир»: погода (Open-Meteo, без ключа), курсы ЦБ и биткоин, новости, «Система».
-// Аналог Data/Weather.swift, Rates.swift, News.swift, SystemStats.swift.
+// Аналог Data/Weather.swift, Rates.swift, SystemStats.swift.
 import { useEffect, useState } from '../../vendor/preact-htm.js';
 import { api, store } from '../api.js';
 
@@ -101,14 +101,6 @@ export const rates = shared(async () => {
   const b = btc && +btc.data.amount, by = btcY && +btcY.data.amount;
   return { list, date: cbr.Date, btc: b ? { value: b, previous: by || b } : null };
 }, 30 * 60_000);
-
-// MARK: - Новости
-
-export const news = shared(async () => {
-  const off = new Set(store.get('saturn.news.disabled', []));
-  const ids = ['ria', 'tass', 'interfax', 'rbc', 'kommersant', 'vedomosti', 'lenta', 'meduza', 'nyt', 'wsj', 'npr', 'cnbc', 'bloomberg', 'abc', 'cbs', 'fox'].filter((x) => !off.has(x));
-  return api('/v1/w/news?sources=' + ids.join(','));
-}, 15 * 60_000);
 
 // MARK: - Система (то, что браузер вообще может сказать об устройстве)
 

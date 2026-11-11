@@ -26,6 +26,8 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
     private var ready = false
     private var pending: [String: Any]?
     private var sentIndex: [[String: String]] = []
+    private var sentTasks: [[String: String]] = []
+    var onOpenTask: ((String) -> Void)?
     private let media = MediaSchemeHandler()
     /// Открыть другую страницу (ссылка на страницу, строка базы данных).
     var onOpenPage: ((String) -> Void)?
@@ -100,6 +102,7 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
             "data": library.content(of: page),
             "accent": accent.hexString,
             "pages": sentIndex,
+            "tasks": { sentTasks = taskIndex(library); return sentTasks }(),
             "cover": coverObject(library.cover(of: page)) ?? NSNull(),
             "dates": AIPolicy(library).dates,
             "readOnly": library.setting("page.\(page).locked") == "1",
@@ -174,9 +177,36 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
     func updatePages() {
         guard ready, let library else { return }
         let index = pageIndex(library)
-        guard index != sentIndex else { return }
-        sentIndex = index
-        call("window.saturn.setPages", [index])
+        if index != sentIndex { sentIndex = index; call("window.saturn.setPages", [index]) }
+        let tasks = taskIndex(library)
+        if tasks != sentTasks { sentTasks = tasks; call("window.saturn.setTasks", [tasks]) }
+    }
+
+    /// Своя запись встречи, упомянутая на странице пространства, открывается его участникам (чтение и комментарии) — как в вебе.
+    private var granted: Set<String> = []
+    private func grantMentionedMeetings(_ content: String) {
+        guard let library, let space = library.page(pageID)?.spaceId, library.space(space)?.type != "meetings" else { return }
+        let mine = library.meetingPageIDs()
+        let regex = try? NSRegularExpression(pattern: "#page:([\\w-]+)")
+        let ns = content as NSString
+        for m in regex?.matches(in: content, range: NSRange(location: 0, length: ns.length)) ?? [] {
+            let id = ns.substring(with: m.range(at: 1)), key = id + "/" + space
+            guard mine.contains(id), !granted.contains(key), let token = discussionToken?() else { continue }
+            granted.insert(key)
+            Task { @MainActor in
+                do { _ = try await SpaceAPI.call("v1/w/pages/\(id)/grant", ["spaceId": space], token: token) } catch { granted.remove(key) }
+            }
+        }
+    }
+
+    /// Задачи для упоминаний «/» → «Упомянуть задачу»: только с ключом (SYNT-12).
+    private func taskIndex(_ library: Library) -> [[String: String]] {
+        library.tasks.compactMap { t in
+            let key = library.key(of: t)
+            guard !key.isEmpty else { return nil }
+            let who = t.spaceId.flatMap { s in library.members(of: s).first { $0.id == t.assignee } }
+            return ["key": key, "title": t.title, "status": t.status, "project": t.projectId.flatMap { library.folder($0)?.name } ?? "", "assignee": who?.title ?? ""]
+        }
     }
 
     private func pageIndex(_ library: Library) -> [[String: String]] {
@@ -376,11 +406,13 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
             case "change":
                 library?.saveContent(pageID, data)
                 library?.db.run("DELETE FROM sync_editor_pending WHERE id = ?", [pageID])
+                grantMentionedMeetings(data)
             case "title": library?.setTitle(pageID, text)
             case "icon": library?.setIcon(pageID, text)
             case "ai": rewrite(text, action: body["action"] as? String ?? "", id: body["requestId"] as? String ?? "")
             case "unfurl": unfurl(body["url"] as? String ?? "", id: body["requestId"] as? String ?? "")
             case "openPage": if let id = body["id"] as? String, library?.page(id) != nil { onOpenPage?(id) }
+            case "openTask": if let key = body["key"] as? String { onOpenTask?(key) }
             case "createPage": createPage(title: text.isEmpty ? (body["title"] as? String ?? "") : text, id: body["requestId"] as? String ?? "")
             case "renamePage": if let id = body["id"] as? String { library?.setTitle(id, body["title"] as? String ?? "") }
             case "cover": library?.setCover(pageID, data)
@@ -559,6 +591,14 @@ struct PageView: View {
             }
             .onAppear {
                 editor.onOpenPage = { [workspace] in workspace.open(.page($0)) }
+                editor.onOpenTask = { [workspace, library] key in
+                    guard let t = library.task(key: key) else { return }
+                    if let s = t.spaceId { AppPaths.defaults.set(s, forKey: Sidebar.activeSpaceKey) }
+                    if let p = t.projectId { AppPaths.defaults.set(p, forKey: TasksView.projectKey) }
+                    TasksView.pendingOpen = t.id
+                    workspace.open(.tasks)
+                    NotificationCenter.default.post(name: .saturnOpenTask, object: nil)
+                }
                 editor.calendars = calendars
                 editor.onDateAdd = { eventDraft = $0 }
                 editor.onOpenCalendar = { [workspace] in workspace.open(.calendar) }
@@ -578,6 +618,7 @@ struct PageView: View {
                 }
             }
             .onChange(of: library.pages) { editor.updatePages() }
+            .onChange(of: library.tasks) { editor.updatePages() }
 
             .alert("Удалить страницу «\(page.displayTitle)»?", isPresented: $confirmDelete) {
                 Button("Удалить", role: .destructive) {

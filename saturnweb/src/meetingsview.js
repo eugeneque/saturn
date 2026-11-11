@@ -4,7 +4,8 @@ import { useState } from '../vendor/preact-htm.js';
 import { MeetingVoicesBar, meetingOf, startRecording, stopRecording, useRecorder } from './meetings.js';
 import { PageView } from './page.js';
 import * as S from './store.js';
-import { confirmBox, html, Icon, menu, Spinner } from './ui.js';
+import { api } from './api.js';
+import { confirmBox, html, Icon, menu, Spinner, toast } from './ui.js';
 import { open } from './workspace.js';
 
 const dayTitle = (t) => {
@@ -19,6 +20,23 @@ const minutes = (m) => Math.max(1, Math.round(((m.ended || m.started) - m.starte
 
 /** Записи встреч, свежие сверху; у каждой есть страница. */
 export const meetingList = () => S.db.meetings.filter((m) => S.page(m.pageId)).sort((a, b) => b.started - a.started);
+
+/**
+ * Встречи — личное хранилище. Поделиться записью можно ссылкой (прочитает любой, у кого она есть)
+ * или открыть её участникам общего пространства — так же, как при упоминании записи на странице.
+ */
+async function copyLink(m) {
+  try {
+    const { token } = await api(`/v1/w/pages/${encodeURIComponent(m.pageId)}/public`, {});
+    await navigator.clipboard.writeText(new URL(`public.html#${token}`, document.baseURI).href);
+    toast('Ссылка на запись скопирована: по ней запись можно прочитать без входа');
+  } catch (e) { toast(e.message, true); }
+}
+const shareTargets = () => S.workSpaces().filter((sp) => S.spaceType(sp) === 'team');
+async function shareWith(m, sp) {
+  try { await S.grantMeeting(m.pageId, sp.id); toast(`Запись открыта участникам «${sp.name}»: чтение и комментарии`); }
+  catch (e) { toast(e.message, true); }
+}
 
 async function removeMeeting(m) {
   if (!await confirmBox(`Удалить запись «${S.title(S.page(m.pageId))}»?`, 'Расшифровка, саммари и аудио будут удалены без возможности восстановления.')) return;
@@ -61,7 +79,10 @@ export function MeetingsView({ id }) {
         ${groups.map((g) => html`<div key=${g.title}><div class="meet-day">${g.title}</div>
           ${g.items.map((m, n) => { const p = S.page(m.pageId); return html`<button key=${m.id} style=${{ animationDelay: Math.min(n, 8) * 25 + 'ms' }}
             class=${'meet-item' + (selected === m.pageId ? ' on' : '')} onClick=${() => open({ type: 'meetings', id: m.pageId })}
-            onContextMenu=${(e) => { e.preventDefault(); menu(e, [{ label: 'Открыть во вкладке', action: () => open({ type: 'page', id: m.pageId }) }, '-', { label: 'Удалить', danger: true, action: () => removeMeeting(m) }]); }}>
+            onContextMenu=${(e) => { e.preventDefault(); menu(e, [{ label: 'Открыть во вкладке', action: () => open({ type: 'page', id: m.pageId }) },
+              { label: 'Скопировать ссылку на запись', action: () => copyLink(m) },
+              ...shareTargets(m).map((sp) => ({ label: `Открыть участникам «${sp.name}»`, action: () => shareWith(m, sp) })),
+              '-', { label: 'Удалить', danger: true, action: () => removeMeeting(m) }]); }}>
             <span class="meet-ico"><${Icon} name="audio-lines" /></span>
             <span class="grow" style="min-width:0">
               <span class="meet-title ellipsis">${S.title(p)}</span>

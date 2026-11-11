@@ -1,7 +1,7 @@
 // Меню «/» как в Notion: блоки по разделам, поиск по мере ввода после «/», подсказки Markdown-сокращений
 // и карточка-превью сбоку. Его же открывает «+» слева от блока. Здесь же — сами Markdown-сокращения (# , - , [] …).
 (function () {
-  const { esc, icons, Bridge, Editors, Pages, pagePicker } = window.SaturnUI;
+  const { esc, icons, Bridge, Editors, Pages, Tasks, TASK_STATUS, pagePicker, taskPicker } = window.SaturnUI;
   const B = window.SaturnBlocks;
   const T = window.SaturnTools;
 
@@ -25,6 +25,7 @@
     cols4: ti('<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7.5 4v16M12 4v16M16.5 4v16" stroke-width="1.5"/>'),
     mention: ti('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><circle cx="12" cy="14" r="2.2"/><path d="M14.2 14v.8a1.5 1.5 0 0 0 3 0V14a5.2 5.2 0 1 0-2 4.1"/>'),
     date: ti('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
+    task: ti('<rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="m8 12 2.5 2.5L16 9"/>'),
     emoji: ti('<circle cx="12" cy="12" r="8.5"/><path d="M8.5 14.5c.9 1.2 2 1.8 3.5 1.8s2.6-.6 3.5-1.8"/><circle cx="9.3" cy="10" r=".6" fill="currentColor"/><circle cx="14.7" cy="10" r=".6" fill="currentColor"/>'),
     sqrt: ti('<path d="M3 13h3l3 7 5-16h7M14 10l5 6M19 10l-5 6"/>'),
   };
@@ -97,6 +98,8 @@
     { section: 'В строке' },
     { key: 'mention', title: 'Упомянуть страницу', icon: ICON.mention, kw: 'mention page link @ упомянуть страницу', inline: mentionPage, desc: 'Ссылка на страницу прямо в тексте',
       preview: '<p>Подробности — в <span class="pv-at">@Планы на год</span>, раздел «Лето».</p>' },
+    { key: 'task', title: 'Упомянуть задачу', icon: ICON.task, kw: 'task issue key задача ключ упомянуть проект', inline: mentionTask, desc: 'Ключ задачи проекта, например SYNT-12',
+      preview: '<p>Ответственный — Анна, см. <span class="pv-at">SYNT-12</span> · В работе</p>' },
     { key: 'date', title: 'Дата', icon: ICON.date, kw: 'date today tomorrow дата сегодня завтра время', inline: insertDate, desc: 'Сегодня, завтра или любая дата',
       preview: '<p>Сдать эссе <span class="pv-at">@Завтра</span></p>' },
     { key: 'emoji', title: 'Эмодзи', icon: ICON.emoji, kw: 'emoji smile эмодзи смайлик', inline: insertEmoji, desc: 'Найти и вставить эмодзи', preview: '<div class="pv-emoji">🪐 ✨ 📚 🎧</div>' },
@@ -361,6 +364,41 @@
       },
     });
   }
+
+  const taskHTML = (t) => `<a href="#task:${esc(t.key)}" class="sc-task">${esc(t.key)}</a>&nbsp;`;
+  function mentionTask(ctx) {
+    taskPicker(caretAnchor(ctx), { onPick: (t) => insertAt(ctx, taskHTML(t)) });
+  }
+
+  /**
+   * Упоминание задачи: в тексте хранится только ключ (SYNT-12) — его видят поиск и Markdown.
+   * Название, статус и исполнитель подставляются при показе и в сохранение не попадают.
+   */
+  function decorateTasks(root) {
+    root.querySelectorAll('a.sc-task').forEach((a) => {
+      if (a.contentEditable !== 'false') a.contentEditable = 'false';
+      const key = (a.getAttribute('href') || '').replace('#task:', '');
+      if (a.textContent !== key) a.textContent = key;
+      const t = Tasks.get(key);
+      const state = t ? t.status : Tasks.list.length ? 'missing' : 'unknown';
+      if (a.dataset.state !== state) a.dataset.state = state;
+      const label = t ? t.title : '';
+      if (a.dataset.title !== label) a.dataset.title = label;
+      const tip = t ? [t.key, t.title, TASK_STATUS[t.status], t.assignee && `Ответственный: ${t.assignee}`, t.project].filter(Boolean).join(' · ') : 'Задача не найдена';
+      if (a.title !== tip) a.title = tip;
+    });
+  }
+  const taskRoot = document.getElementById('editor');
+  if (taskRoot) {
+    new MutationObserver(() => decorateTasks(taskRoot)).observe(taskRoot, { childList: true, subtree: true, characterData: true });
+    Tasks.onChange(() => decorateTasks(taskRoot));
+  }
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest?.('a.sc-task');
+    if (!a) return;
+    e.preventDefault(); e.stopPropagation();
+    Bridge.post({ type: 'openTask', key: (a.getAttribute('href') || '').replace('#task:', '') });
+  }, true);
 
   function insertDate(ctx) {
     B.datePicker(caretAnchor(ctx), (iso) => insertAt(ctx, `<time class="sc-date" datetime="${iso}">@${iso}</time>&nbsp;`));

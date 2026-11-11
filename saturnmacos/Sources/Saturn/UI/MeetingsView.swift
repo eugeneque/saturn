@@ -6,6 +6,32 @@ struct MeetingsView: View {
     @EnvironmentObject var library: Library
     @EnvironmentObject var workspace: Workspace
     @EnvironmentObject var meetings: MeetingRecorder
+    @EnvironmentObject var account: AccountCenter
+    @State private var shareNote: String?
+
+    /// Общие пространства: им можно открыть запись встречи — так же, как упоминанием на странице.
+    private var teamSpaces: [Space] {
+        let team = Set((library.setting("sync.team") ?? "").split(separator: ",").map(String.init))
+        return library.spaces.filter { $0.type == "team" || ($0.type.isEmpty && team.contains($0.id)) }
+    }
+
+    /// Встречи — личное хранилище: поделиться ссылкой (прочитает любой, у кого она есть) или открыть участникам пространства.
+    private func share(_ page: String, space: Space?) {
+        let token = account.syncAuth?.token
+        Task {
+            do {
+                if let space {
+                    _ = try await SpaceAPI.call("v1/w/pages/\(page)/grant", ["spaceId": space.id], token: token)
+                    shareNote = "Запись открыта участникам «\(space.name)»: чтение и комментарии"
+                } else {
+                    let r = try await SpaceAPI.call("v1/w/pages/\(page)/public", [:], token: token)
+                    guard let t = r["token"] as? String, let url = URL(string: "app/public.html#\(t)", relativeTo: AccountAPI.server)?.absoluteURL else { return }
+                    NSPasteboard.general.clearContents(); NSPasteboard.general.setString(url.absoluteString, forType: .string)
+                    shareNote = "Ссылка на запись скопирована: по ней запись можно прочитать без входа"
+                }
+            } catch { shareNote = error.localizedDescription }
+        }
+    }
     @AppStorage(Paint.planetKey) private var planet = Paint.sky
     let selected: String?
 
@@ -29,6 +55,8 @@ struct MeetingsView: View {
                                 }
                                 .contextMenu {
                                     Button("Открыть во вкладке") { workspace.open(.page(r.page)) }
+                                    Button("Скопировать ссылку на запись") { share(r.page, space: nil) }
+                                    ForEach(teamSpaces) { sp in Button("Открыть участникам «\(sp.name)»") { share(r.page, space: sp) } }
                                     Divider()
                                     Button("Удалить", role: .destructive) { pendingDelete = r }
                                 }
@@ -61,6 +89,9 @@ struct MeetingsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .animation(.easeOut(duration: 0.2), value: current)
+        }
+        .alert(shareNote ?? "", isPresented: Binding(get: { shareNote != nil }, set: { if !$0 { shareNote = nil } })) {
+            Button("Понятно", role: .cancel) {}
         }
         .alert("Удалить запись «\(pendingDelete.flatMap { library.page($0.page)?.displayTitle } ?? "")»?",
                isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } })) {

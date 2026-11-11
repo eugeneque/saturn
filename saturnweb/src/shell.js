@@ -8,7 +8,6 @@ import { DashboardView } from './dashboard.js';
 import { mail, MailView } from './mail.js';
 import { MeetingsView } from './meetingsview.js';
 import { MCPView } from './mcp.js';
-import { NewsView } from './news.js';
 import { PageView } from './page.js';
 import { ProView } from './pro.js';
 import { openSettings } from './settings.js';
@@ -67,7 +66,6 @@ function Content() {
     case 'page': return html`<${PageView} key=${r.id} id=${r.id} />`;
     case 'mail': return html`<${MailView} />`;
     case 'calendar': return html`<${CalendarView} />`;
-    case 'news': return html`<${NewsView} />`;
     case 'meetings': return html`<${MeetingsView} id=${r.id} />`;
     case 'tasks': return html`<${TasksView} />`;
     case 'apps': return html`<${AppsView} />`;
@@ -107,7 +105,9 @@ export function Shell({ onTheme }) {
   }, []);
 
   return html`<div class="shell">
-    <${Sidebar} open=${side} collapsed=${hidden} onCollapse=${() => hide(true)} onNavigate=${() => setSide(false)} />
+    <div class=${'nav' + (side ? ' open' : '')}>
+      <${Sidebar} open=${side} collapsed=${hidden} onCollapse=${() => hide(true)} onNavigate=${() => setSide(false)} />
+    </div>
     <div class="main" onClick=${() => side && setSide(false)}>
       <${TabBar} onMenu=${(e) => { e.stopPropagation(); setSide(!side); }} sideHidden=${hidden} onShowSide=${() => hide(false)} />
       <div class="content"><${Content} /></div>

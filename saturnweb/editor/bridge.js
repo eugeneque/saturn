@@ -175,6 +175,7 @@
     $('icon').textContent = doc.icon || '';
     if (doc.accent) document.documentElement.style.setProperty('--accent', doc.accent);
     UI.Pages.set(doc.pages || [], doc.id || '');
+    UI.Tasks.set(doc.tasks || []);
     cover.load(doc.cover, !!doc.readOnly);
     document.body.classList.toggle('has-icon', !!doc.icon);
     document.body.classList.toggle('read-only', !!doc.readOnly);
@@ -298,6 +299,7 @@
     unfurlResult(id, meta) { L.unfurlResult(id, meta); },
     setIcon(icon) { $('icon').textContent = icon || ''; document.body.classList.toggle('has-icon', !!icon); },
     setPages(list) { UI.Pages.set(list); },
+    setTasks(list) { UI.Tasks.set(list); },
     reply(id, value) { UI.Bridge.reply(id, value); },
     setMeta(text) { $('meta').textContent = text || ''; },
     focusTitle() { $('title').focus(); },

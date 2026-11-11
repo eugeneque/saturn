@@ -1,5 +1,5 @@
 import { member } from './api.ts';
-import { news, NEWS_SOURCES, proxy, unfurl } from './feeds.ts';
+import { proxy, unfurl } from './feeds.ts';
 import { HttpError, json, str } from './http.ts';
 import { safeFetch } from './net.ts';
 import { record, secret, ws } from './workspace.ts';
@@ -87,17 +87,11 @@ ws.on('POST', '/v1/w/ai/complete', async (c) => {
     json(c.res, 200, { text });
 });
 
-// MARK: - Ссылки, новости, курсы
+// MARK: - Ссылки и курсы
 
 ws.on('GET', '/v1/w/unfurl', async (c) => {
     member(c);
     json(c.res, 200, await unfurl(str(c.url.searchParams.get('url'), 2000)));
-});
-
-ws.on('GET', '/v1/w/news', async (c) => {
-    member(c);
-    const ids = (c.url.searchParams.get('sources') ?? '').split(',').filter(Boolean);
-    json(c.res, 200, { sources: NEWS_SOURCES, ...(await news(ids.length ? ids : NEWS_SOURCES.map((s) => s.id))) });
 });
 
 ws.on('GET', '/v1/w/proxy', async (c) => {

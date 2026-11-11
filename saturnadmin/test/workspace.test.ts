@@ -11,7 +11,6 @@ delete process.env.SMTP_URL;
 
 const { createApp } = await import('../src/app.ts');
 const { outbox } = await import('../src/mail.ts');
-const { parseFeed } = await import('../src/feeds.ts');
 
 const server = createApp();
 let base = '';
@@ -142,17 +141,6 @@ test('MCP: токен, инструменты, запрет записи по у
     assert.equal(bad.status, 401);
 });
 
-test('разбор RSS и Atom', () => {
-    const rss = parseFeed(`<rss><channel><item><title><![CDATA[Новость &laquo;дня&raquo;]]></title><link>https://ria.ru/1</link>
-        <pubDate>Wed, 28 Oct 2026 10:00:00 +0300</pubDate><enclosure url="https://ria.ru/i.jpg" type="image/jpeg"/>
-        <description>&lt;p&gt;Текст&lt;/p&gt;</description></item></channel></rss>`, 'ria');
-    assert.equal(rss[0].title, 'Новость «дня»');
-    assert.equal(rss[0].image, 'https://ria.ru/i.jpg');
-    assert.equal(rss[0].date, Date.UTC(2026, 9, 28, 7));
-    const atom = parseFeed(`<feed><entry><title>Atom</title><link rel="alternate" href="https://x.test/a"/><updated>2026-10-28T07:00:00Z</updated></entry></feed>`, 'x');
-    assert.equal(atom[0].link, 'https://x.test/a');
-});
-
 test('синхронизация с macOS: изменения, удаления, конфликт и пароли только приложениям', async () => {
     const t0 = (await call('/v1/w/changes?since=' + Date.now())).now;
     await call('/v1/auth/request', { email: 'boss@saturn.test' });
@@ -220,12 +208,14 @@ test('приглашение открывает только выбранное 
     pending = (await call('/v1/w/invites', undefined, guest)).invitations;
     await call(`/v1/w/invites/${pending[0].id}/respond`, {action: 'accept'}, guest);
     await assert.rejects(call(`/v1/w/invites/${pending[0].id}/respond`, {action: 'accept'}, guest), {status: 404});
-    await call('/v1/w/invites', {spaceId: 'shared-test', email: 'future@test.local'}, guest);
+    // Приглашать людей может только создатель пространства.
+    await assert.rejects(call('/v1/w/invites', {spaceId: 'shared-test', email: 'future@test.local'}, guest), {status: 403});
+    await call('/v1/w/invites', {spaceId: 'shared-test', email: 'future@test.local'});
     run("INSERT INTO users (id, email, created_at) VALUES (?, ?, ?)", 'future', 'future@test.local', Date.now());
     run("INSERT INTO beta_requests (user_id, status, created_at) VALUES (?, 'approved', ?)", 'future', Date.now());
     const future = createSession('app', 'future', '', 'web');
     const futureInvite = (await call('/v1/w/invites', undefined, future)).invitations[0];
-    assert.equal(futureInvite.senderEmail, 'collab@test.local');
+    assert.notEqual(futureInvite.senderEmail, 'collab@test.local');
     await call(`/v1/w/invites/${futureInvite.id}/respond`, {action: 'accept'}, future);
     assert.equal((await call('/v1/w/pages/shared-page', undefined, future)).title, 'Общее');
     const boot = await call('/v1/w/bootstrap', undefined, guest);

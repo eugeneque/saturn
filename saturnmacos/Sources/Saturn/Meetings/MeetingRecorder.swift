@@ -469,7 +469,9 @@ final class MeetingRecorder: ObservableObject {
     }
 
     private func savePage(_ lib: Library, dir: URL, meta: MeetingMeta, phrases: [Phrase], note: String?) -> String {
-        let space = lib.spaces.first { $0.name == "Встречи" }?.id ?? lib.createSpace(name: "Встречи", icon: "🎙️")
+        // Записи встреч — личное хранилище: служебное пространство, которого нет в выборе пространств.
+        let space = lib.spaces.first { $0.type == "meetings" || ($0.name == "Встречи" && lib.setting("sync.shared.\($0.id)") != "1") }?.id
+            ?? lib.createSpace(name: "Встречи", icon: "🎙️", type: "meetings")
         let when = meta.started.formatted(.dateTime.day().month(.wide).hour().minute())
         let minutes = max(Int(meta.ended.timeIntervalSince(meta.started) / 60), 1)
         var info = "<b>\(meta.service)</b> · \(when) · \(minutes) мин"

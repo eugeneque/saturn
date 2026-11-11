@@ -1134,3 +1134,115 @@ body { font-size: 15px; }
 .meet-voices-list { display: flex; gap: 6px; overflow-x: auto; flex: 1; padding: 2px 0; }
 .meet-voices-list .btn { white-space: nowrap; }
 .meet-voice-pop { position: absolute; top: calc(100% + 4px); left: 20px; z-index: 30; width: min(380px, 80vw); padding: 12px 14px; }
+
+/* MARK: - Навигация в два слоя: панель разделов + сайдбар пространства */
+.nav { display: flex; flex: none; height: 100%; min-height: 0; }
+.space-ico { display: inline-flex; align-items: center; justify-content: center; flex: none; border-radius: 7px; background: color-mix(in srgb, var(--ink) 6%, transparent); overflow: hidden; line-height: 1; }
+.space-ico img { width: 78%; height: 78%; object-fit: contain; }
+.space-ico.plain { color: var(--muted); }
+.side-customize { color: var(--muted); }
+
+.proj-code { flex: none; font: 600 10px var(--mono); letter-spacing: .04em; padding: 2px 5px; border-radius: 5px; color: var(--muted); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.proj-tree { min-height: 24px; }
+.proj-row .proj-code { opacity: .8; }
+
+.space-settings { display: flex; flex-direction: column; min-height: 0; height: min(640px, calc(100dvh - 48px)); }
+.ss-tabs { display: flex; gap: 2px; padding: 12px 16px 0; border-bottom: 1px solid var(--line); overflow-x: auto; flex: none; }
+.ss-tab { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 0; background: none; color: var(--muted); font-size: 13px; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+.ss-tab:hover { color: var(--ink); }
+.ss-tab.on { color: var(--ink); border-bottom-color: var(--accent); font-weight: 500; }
+.access-pick { display: flex; flex-direction: column; gap: 8px; }
+.access-list { display: flex; flex-direction: column; gap: 2px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; max-height: 180px; overflow: auto; }
+.access-row { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 6px; border-radius: 7px; font-size: 13px; cursor: pointer; }
+.access-row:hover { background: var(--hover); }
+.access-row svg { color: var(--muted); }
+.invite-box { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--ink) 2%, transparent); }
+.member-row .seg { align-self: flex-start; }
+.project-row .ico { color: var(--muted); }
+.code-mini { width: 86px; flex: none; text-transform: uppercase; text-align: center; letter-spacing: .06em; }
+.code-field { display: flex; flex-direction: column; gap: 8px; }
+.code-input { position: relative; display: block; }
+.code-input .input { letter-spacing: .08em; padding-right: 90px; }
+.code-sample { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font: 11px var(--mono); color: var(--faint); pointer-events: none; }
+.code-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+.code-chip { height: 24px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--surface); font: 600 11.5px var(--mono); letter-spacing: .05em; color: var(--muted); transition: border-color .15s, color .15s, background-color .15s; }
+.code-chip:hover { color: var(--ink); }
+.code-chip.on { border-color: color-mix(in srgb, var(--accent) 60%, transparent); color: var(--ink); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.field-error { font-size: 12px; color: var(--danger); }
+.mono { font-family: var(--mono); }
+.task-key { font: 600 10.5px var(--mono); letter-spacing: .03em; color: var(--muted); }
+
+@media (max-width: 860px) {
+  .nav { position: fixed; z-index: 800; top: 0; bottom: 0; left: 0; transform: translateX(-104%); transition: transform .34s var(--ease); box-shadow: var(--shadow); }
+  .nav.open { transform: none; }
+  .nav .sidebar, .nav .sidebar.collapsed { position: static; transform: none; box-shadow: none; width: 272px; }
+}
+.task-projects { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 14px; }
+.task-projects .code-chip { font-family: var(--sans); font-weight: 500; letter-spacing: 0; display: inline-flex; align-items: center; gap: 4px; }
+.task-key.as-btn { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 2px 7px; cursor: pointer; }
+.task-key.as-btn:hover { color: var(--ink); }
+.board-card .task-key { margin-bottom: 3px; }
+/* Заголовок раздела с несколькими кнопками: при нехватке места кнопки переносятся, а не наезжают на название. */
+.section-head { flex-wrap: wrap; }
+.section-head > .grow { min-width: min(300px, 100%); }
+.section-head > .row:last-child { flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+
+/* MARK: - Сайдбар по референсам: шапка-плашка, «Общее», проекты, режим проекта */
+.sidebar { width: 272px; }
+.side-inner { width: 272px; }
+.side-top { padding: 10px 10px 0; }
+.side-head { display: flex; align-items: center; gap: 4px; padding-bottom: 10px; margin: 0 -10px 10px; padding-left: 10px; padding-right: 8px; border-bottom: 1px solid var(--line); }
+.space-card { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 6px; border: 0; border-radius: 12px; background: none; color: var(--ink); text-align: left; transition: background-color .15s; }
+.space-card:hover { background: var(--hover); }
+.space-card:active { transform: scale(.99); }
+.head-text { display: flex; flex-direction: column; min-width: 0; border: 0; background: none; padding: 0; text-align: left; color: var(--ink); }
+button.head-text { padding: 4px 6px; border-radius: 9px; }
+button.head-text:hover { background: var(--hover); }
+.head-name { display: flex; align-items: center; gap: 5px; font-weight: 650; font-size: 15px; letter-spacing: -.01em; }
+.head-name svg { font-size: 12px; color: var(--muted); flex: none; }
+.head-sub { font-size: 12px; color: var(--muted); margin-top: 1px; }
+.head-chev { color: var(--muted); font-size: 14px; flex: none; }
+.head-btn { width: 28px; height: 28px; flex: none; color: var(--muted); }
+.proj-card { padding-left: 14px; gap: 6px; }
+.side-head .side-collapse { opacity: .0; transition: opacity .2s; }
+.sidebar:hover .side-head .side-collapse, .side-head .side-collapse:focus-visible { opacity: 1; }
+.proj-tile { display: inline-flex; align-items: center; justify-content: center; flex: none; border-radius: 7px; font-weight: 650; line-height: 1;
+  color: var(--tc); background: color-mix(in srgb, var(--tc) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tc) 22%, transparent); }
+.side-head .proj-tile { border-radius: 10px; }
+.side-group.static { cursor: default; display: flex; align-items: center; }
+.side-group.static .icon-btn { width: 20px; height: 20px; font-size: 11px; }
+.side-sep { height: 1px; background: var(--line); margin: 12px 0 2px; }
+.nav-count { font: 500 11px var(--mono); color: var(--muted); padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.more-dot { position: absolute; top: 1px; right: 1px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.side-group .icon-btn { position: relative; }
+
+/* Режим пространства (Oripio): активный пункт — тонированный фон и полоса слева. */
+.nav-row, .proj-row { position: relative; height: 34px; }
+.nav-row.on, .proj-row.on { background: color-mix(in srgb, var(--accent) 13%, transparent); box-shadow: none; color: var(--ink); }
+.nav-row.on::before, .proj-row.on::before { content: ""; position: absolute; left: -10px; top: 7px; bottom: 7px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
+.nav-row.on .ico { color: color-mix(in srgb, var(--accent) 75%, var(--ink)); }
+.proj-row { gap: 8px; padding-left: 4px; }
+.proj-row .grip { width: 12px; display: flex; color: var(--faint); opacity: 0; font-size: 12px; transition: opacity .15s; }
+.proj-row:hover .grip { opacity: 1; }
+
+/* Режим проекта (Taskify): активный пункт — белая «пилюля» с тенью. */
+.pill-row { height: 38px; border-radius: 999px; padding: 0 12px; font-size: 14px; }
+.pill-row.on { background: var(--surface); box-shadow: 0 1px 2px rgba(16,18,27,.06), 0 0 0 1px var(--line); font-weight: 550; }
+.pill-row .pill-chev { margin-left: 6px; color: var(--faint); font-size: 12px; }
+.pill-row .nav-count { margin-left: 4px; }
+
+/* Панель переключения пространств */
+.switcher { display: flex; flex-direction: column; gap: 1px; }
+.sw-search { height: 32px; margin: 2px 2px 6px; }
+.sw-h { font-size: 11.5px; font-weight: 500; color: var(--faint); padding: 8px 10px 4px; }
+.sw-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border: 0; border-radius: 10px; background: none; text-align: left; color: var(--ink); transition: background-color .12s; }
+.sw-row:hover { background: var(--hover); }
+.sw-row.on { background: color-mix(in srgb, var(--accent) 11%, transparent); }
+.sw-row.on > svg, .sw-row.on > .svg-i { color: var(--accent); }
+.sw-text { display: flex; flex-direction: column; min-width: 0; }
+.sw-name { font-weight: 550; font-size: 13.5px; }
+.sw-sub { font-size: 11.5px; color: var(--muted); }
+.sw-key { font: 500 10.5px var(--sans); color: var(--faint); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; }
+.sw-foot { display: flex; flex-direction: column; gap: 1px; border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
+.sw-act { display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 13px; text-align: left; }
+.sw-act:hover { background: var(--hover); color: var(--ink); }

@@ -7,7 +7,7 @@ struct DashboardView: View {
     @State private var editing = false
     @State private var showingGallery = false
 
-    private let kinds: [WidgetKind] = [.weather, .mail, .calendar, .news]
+    private let kinds: [WidgetKind] = [.weather, .mail, .calendar, .rates]
     var body: some View {
         GeometryReader { geo in
             ScrollView {
@@ -140,10 +140,10 @@ struct WidgetGrid: View {
     private var cell: CGFloat { (width - Self.spacing * CGFloat(columns - 1)) / CGFloat(columns) }
 
     private var items: [Widget] {
-        let allowed = library.widgets.filter { [.weather, .mail, .calendar, .news].contains($0.kind) }
+        let allowed = library.widgets.filter { [.weather, .mail, .calendar, .rates].contains($0.kind) }
         guard let order else { return allowed }
         let byID = Dictionary(uniqueKeysWithValues: library.widgets.map { ($0.id, $0) })
-        return order.compactMap { byID[$0] }.filter { [.weather, .mail, .calendar, .news].contains($0.kind) }
+        return order.compactMap { byID[$0] }.filter { [.weather, .mail, .calendar, .rates].contains($0.kind) }
     }
 
     private func size(_ w: Widget) -> WidgetSize { w.size }
@@ -513,7 +513,6 @@ struct WidgetContent: View {
         case .weather: WeatherWidget()
         case .rates: RatesWidget()
         case .worldClock: WorldClockWidget()
-        case .news: NewsWidget()
         case .system: SystemWidget()
         }
     }

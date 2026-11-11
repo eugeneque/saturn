@@ -3,85 +3,65 @@ import SwiftUI
 // MARK: - Что можно спрятать
 
 enum SidebarGroup: String, CaseIterable, Identifiable {
-    /// `spaces` — «Личные» (имя группы осталось от общего списка пространств: так сохраняется, что человек её свернул).
-    case main, events, team, spaces, tools, bottom
+    /// `spaces` — «Страницы» пространства (имя осталось от общего списка пространств: так сохраняется, что человек её свернул).
+    case general, projects, spaces, events, bottom
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .main: return "Панель разделов"
+        case .general: return "Общее"
+        case .projects: return "Проекты"
+        case .spaces: return "Страницы"
         case .events: return "Ближайшие события"
-        case .team: return "Командные"
-        case .spaces: return "Личные"
-        case .tools: return "Инструменты"
         case .bottom: return "Внизу"
         }
     }
 }
 
-/// Пункт сайдбара, который пользователь может спрятать. «Настройки» не прячутся: через них всё возвращают.
+/// Пункт сайдбара, который можно спрятать. «Главная» и настройки не прячутся; встречи, приложения и Saturn MCP — в «⋯» группы «Общее».
 enum SidebarItem: String, CaseIterable, Identifiable {
-    case dashboard, mail, calendar, news, events, team, spaces, meetings, apps, mcp, whatsNew, pro
+    case mail, calendar, projects, spaces, events, pro
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .dashboard: return "Главная"
         case .mail: return "Почта"
         case .calendar: return "Календарь"
-        case .news: return "Новости"
-        case .meetings: return "Встречи"
-        case .apps: return "Приложения"
-        case .mcp: return "Saturn MCP"
+        case .projects: return "Проекты"
+        case .spaces: return "Страницы"
         case .events: return "Ближайшие события"
-        case .team: return "Командные пространства"
-        case .spaces: return "Личные пространства"
-        case .whatsNew: return "Что нового?"
         case .pro: return "Карточка Saturn Pro"
         }
     }
 
     var symbol: String {
         switch self {
-        case .dashboard: return "house"
         case .mail: return "envelope"
         case .calendar: return "calendar"
-        case .news: return "newspaper"
-        case .meetings: return "waveform"
-        case .apps: return "puzzlepiece.extension"
-        case .mcp: return "point.3.connected.trianglepath.dotted"
+        case .projects: return "square.grid.2x2"
+        case .spaces: return "doc.text"
         case .events: return "calendar.badge.clock"
-        case .team: return "person.2"
-        case .spaces: return "lock"
-        case .whatsNew: return "gift"
         case .pro: return "sparkles"
         }
     }
 
     var route: Route? {
         switch self {
-        case .dashboard: return .dashboard
         case .mail: return .mail
         case .calendar: return .calendar
-        case .news: return .news
-        case .meetings: return .meetings(nil)
-        case .apps: return .apps
-        case .mcp: return .mcp
-        case .whatsNew: return .whatsNew
-        case .events, .team, .spaces, .pro: return nil
+        default: return nil
         }
     }
 
     var group: SidebarGroup {
         switch self {
-        case .dashboard, .mail, .calendar, .news: return .main
-        case .meetings, .apps, .mcp: return .tools
-        case .events: return .events
-        case .team: return .team
+        case .mail, .calendar: return .general
+        case .projects: return .projects
         case .spaces: return .spaces
-        case .whatsNew, .pro: return .bottom
+        case .events: return .events
+        case .pro: return .bottom
         }
     }
 

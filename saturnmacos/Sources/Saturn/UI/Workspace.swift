@@ -8,7 +8,7 @@ enum Route: Hashable, Codable {
     case page(String)
     case mail
     case calendar
-    case news
+    case tasks
     case apps
     case mcp
     case settings

@@ -13,12 +13,13 @@ import UniformTypeIdentifiers
 final class SyncCenter: ObservableObject {
     /// Таблицы, за которыми следят триггеры: вид записи на сервере, таблица, значимые колонки, фильтр строк.
     nonisolated static let tracked: [(kind: String, table: String, columns: String, filter: String?)] = [
-        ("space", "spaces", "name, icon, sort", nil),
-        ("folder", "folders", "space_id, parent_id, name, sort", nil),
+        ("space", "spaces", "name, icon, sort, type, icon_image", nil),
+        ("folder", "folders", "space_id, parent_id, name, sort, kind, code", nil),
         ("page", "pages", "title, icon, content, cover, space_id, folder_id, sort", nil),
         ("mailAccount", "mail_accounts", "email, name, provider, imap_host, imap_port, smtp_host, smtp_port, username, icon, color", nil),
         ("calAccount", "cal_accounts", "email, provider, server, username", nil),
         ("model", "integrations", "kind, config", "kind LIKE 'model:%'"),
+        ("task", "tasks", "data, sort", nil),
     ]
 
     struct Auth { let token: String; let user: String }
@@ -268,12 +269,17 @@ final class SyncCenter: ObservableObject {
         }
         switch kind {
         case "space":
-            return db.query("SELECT name, icon, sort FROM spaces WHERE id = ?", [id]) {
-                op(["name": $0.text(0), "icon": $0.text(1)], sort: $0.double(2))
+            return db.query("SELECT name, icon, sort, type, icon_image FROM spaces WHERE id = ?", [id]) {
+                var data: [String: Any] = ["name": $0.text(0), "icon": $0.text(1), "iconImage": $0.text(4)]
+                if !$0.text(3).isEmpty { data["type"] = $0.text(3) }
+                return op(data, sort: $0.double(2))
             }.first
         case "folder":
-            return db.query("SELECT space_id, parent_id, name, sort FROM folders WHERE id = ?", [id]) {
-                op(["spaceId": $0.text(0), "parentId": $0.optText(1) ?? NSNull(), "name": $0.text(2)], sort: $0.double(3))
+            return db.query("SELECT space_id, parent_id, name, sort, kind, code FROM folders WHERE id = ?", [id]) {
+                var data: [String: Any] = ["spaceId": $0.text(0), "parentId": $0.optText(1) ?? NSNull(), "name": $0.text(2)]
+                // Тип и код — только у проектов: сервер дополняет запись, а не заменяет, и проект не превратится в папку.
+                if $0.text(4) == "project" { data["type"] = "project"; data["code"] = $0.text(5) }
+                return op(data, sort: $0.double(3))
             }.first
         case "page":
             return db.query("SELECT space_id, folder_id, title, icon, cover, content, sort, created, updated FROM pages WHERE id = ?", [id]) {
@@ -298,6 +304,12 @@ final class SyncCenter: ObservableObject {
                 let config = (try? JSONSerialization.jsonObject(with: Data(row.text(1).utf8))) as? [String: String] ?? [:]
                 return op(["provider": String(row.text(0).dropFirst(6)), "model": config["model"] ?? "",
                            "baseURL": config["baseURL"] ?? "", "created": ms(row.double(2))])
+            }.first
+        case "task":
+            return db.query("SELECT data, sort FROM tasks WHERE id = ?", [id]) {
+                var data = (try? JSONSerialization.jsonObject(with: Data($0.text(0).utf8))) as? [String: Any] ?? [:]
+                data.removeValue(forKey: "number")
+                return op(data, sort: $0.double(1))
             }.first
         default:
             return nil
@@ -363,6 +375,11 @@ final class SyncCenter: ObservableObject {
             let value = team.sorted().joined(separator: ",")
             if library.setting("sync.team") != value { library.setSetting("sync.team", value) }
         }
+        // Участники общих пространств — для исполнителей задач.
+        if let members = r["members"], let json = try? JSONSerialization.data(withJSONObject: members, options: .sortedKeys) {
+            let value = String(decoding: json, as: UTF8.self)
+            if library.setting("sync.members") != value { library.setSetting("sync.members", value) }
+        }
         guard !records.isEmpty || !pages.isEmpty || !deleted.isEmpty else { return [] }
 
         let outbox = Set(db.query("SELECT kind || '/' || id FROM sync_outbox") { $0.text(0) })
@@ -385,6 +402,7 @@ final class SyncCenter: ObservableObject {
                     db.run("DELETE FROM sync_page_remote WHERE id = ?", [id])
                 case "space": db.run("DELETE FROM spaces WHERE id = ?", [id]); db.run("DELETE FROM settings WHERE key = ?", ["sync.shared.\(id)"])
                 case "folder": db.run("DELETE FROM folders WHERE id = ?", [id])
+                case "task": db.run("DELETE FROM tasks WHERE id = ?", [id])
                 case "mailAccount":
                     if db.run("DELETE FROM mail_accounts WHERE id = ?", [id]) > 0 { applied.mail = true }
                 case "calAccount":
@@ -412,9 +430,16 @@ final class SyncCenter: ObservableObject {
                     else { db.run("DELETE FROM settings WHERE key = ?", ["sync.shared.\(id)"]) }
                 }
                 db.run("""
-                    INSERT INTO spaces(id, name, icon, sort, created) VALUES(?,?,?,?,?)
-                    ON CONFLICT(id) DO UPDATE SET name = excluded.name, icon = excluded.icon, sort = excluded.sort
-                    """, [s["id"] as? String, s["name"] as? String ?? "", s["icon"] as? String ?? "", s["sort"] as? Double ?? 0, Date()])
+                    INSERT INTO spaces(id, name, icon, sort, created, type, icon_image) VALUES(?,?,?,?,?,?,?)
+                    ON CONFLICT(id) DO UPDATE SET name = excluded.name, icon = excluded.icon, sort = excluded.sort, type = excluded.type,
+                        icon_image = excluded.icon_image
+                    """, [s["id"] as? String, s["name"] as? String ?? "", s["icon"] as? String ?? "", s["sort"] as? Double ?? 0, Date(),
+                          s["type"] as? String ?? "", s["iconImage"] as? String ?? ""])
+                if let id = s["id"] as? String {
+                    // Участнику открыта часть проектов — сайдбар не показывает корень пространства.
+                    let limited = (s["projects"] as? [Any]) != nil
+                    if limited { library.setSetting("sync.limited.\(id)", "1") } else { db.run("DELETE FROM settings WHERE key = ?", ["sync.limited.\(id)"]) }
+                }
             }
             // Папки — от корня вглубь: вложенной нужна родительская.
             var folders = byKind["folder"] ?? []
@@ -424,10 +449,11 @@ final class SyncCenter: ObservableObject {
                     let parent = f["parentId"] as? String
                     if let parent, waiting.contains(parent), db.scalar("SELECT COUNT(*) FROM folders WHERE id = ?", [parent]) == 0 { return false }
                     db.run("""
-                        INSERT INTO folders(id, space_id, parent_id, name, sort, created) VALUES(?,?,?,?,?,?)
+                        INSERT INTO folders(id, space_id, parent_id, name, sort, created, kind, code) VALUES(?,?,?,?,?,?,?,?)
                         ON CONFLICT(id) DO UPDATE SET space_id = excluded.space_id, parent_id = excluded.parent_id,
-                            name = excluded.name, sort = excluded.sort
-                        """, [f["id"] as? String, f["spaceId"] as? String ?? "", parent, f["name"] as? String ?? "", f["sort"] as? Double ?? 0, Date()])
+                            name = excluded.name, sort = excluded.sort, kind = excluded.kind, code = excluded.code
+                        """, [f["id"] as? String, f["spaceId"] as? String ?? "", parent, f["name"] as? String ?? "", f["sort"] as? Double ?? 0, Date(),
+                              f["type"] as? String == "project" ? "project" : "folder", f["code"] as? String ?? ""])
                     return true
                 }
                 if folders.count == before { break }
@@ -470,6 +496,14 @@ final class SyncCenter: ObservableObject {
                           a["username"] as? String ?? "", sec(a["created"])])
                 if calSettings(id) != before { applied.calendars = true }
                 secrets.append(("calAccount", id, (a["secretAt"] as? Double).map { String(Int64($0)) } ?? ""))
+            }
+            for t in byKind["task"] ?? [] {
+                guard let id = t["id"] as? String else { continue }
+                var data = t
+                for k in ["id", "kind", "sort", "updated"] { data.removeValue(forKey: k) }
+                let json = (try? JSONSerialization.data(withJSONObject: data)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+                db.run("INSERT INTO tasks(id, data, sort) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, sort = excluded.sort",
+                       [id, json, t["sort"] as? Double ?? 0])
             }
             for m in byKind["model"] ?? [] {
                 guard let id = m["id"] as? String, let provider = ModelProvider(rawValue: m["provider"] as? String ?? "") else { continue }

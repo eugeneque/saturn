@@ -45,11 +45,11 @@ enum WidgetSize: Int, CaseIterable, Identifiable {
 enum WidgetKind: String, CaseIterable, Identifiable {
     case greeting, recent, quickNote, mail, spaces, calendar, saturn, stats
     case tasks, search, dailyNote, focus, quickActions, discovery, music
-    case weather, rates, worldClock, news, system
+    case weather, rates, worldClock, system
 
     var id: String { rawValue }
 
-    static let defaults: [WidgetKind] = [.weather, .mail, .calendar, .news]
+    static let defaults: [WidgetKind] = [.weather, .mail, .calendar, .rates]
 
     var title: String {
         switch self {
@@ -71,7 +71,6 @@ enum WidgetKind: String, CaseIterable, Identifiable {
         case .weather: return "Погода"
         case .rates: return "Курсы валют"
         case .worldClock: return "Мировое время"
-        case .news: return "Новости"
         case .system: return "Система"
         }
     }
@@ -96,7 +95,6 @@ enum WidgetKind: String, CaseIterable, Identifiable {
         case .weather: return "Сейчас, по часам и на пять дней вперёд"
         case .rates: return "Доллар, евро, юань по ЦБ и биткоин"
         case .worldClock: return "Москва, Нью-Йорк, Лондон и другие города"
-        case .news: return "Свежие заголовки российских и американских СМИ"
         case .system: return "Батарея, память, диск и нагрузка Mac"
         }
     }
@@ -121,7 +119,6 @@ enum WidgetKind: String, CaseIterable, Identifiable {
         case .weather: return "cloud.sun"
         case .rates: return "rublesign"
         case .worldClock: return "globe"
-        case .news: return "newspaper"
         case .system: return "cpu"
         }
     }
@@ -132,7 +129,7 @@ enum WidgetKind: String, CaseIterable, Identifiable {
         case .mail: return .communication
         case .greeting, .saturn, .music: return .saturn
         case .tasks, .focus, .quickActions, .system: return .productivity
-        case .weather, .rates, .worldClock, .news: return .world
+        case .weather, .rates, .worldClock: return .world
         }
     }
 
@@ -157,7 +154,6 @@ enum WidgetKind: String, CaseIterable, Identifiable {
         case .weather: return 0x5AC8FA
         case .rates: return 0x30D158
         case .worldClock: return 0xFFD60A
-        case .news: return 0xFF6B4A
         case .system: return 0x64D2FF
         }
     }
@@ -165,7 +161,7 @@ enum WidgetKind: String, CaseIterable, Identifiable {
     var defaultSize: WidgetSize {
         switch self {
         case .greeting, .recent, .quickNote, .tasks, .search, .music, .discovery, .weather, .rates, .system: return .standard
-        case .mail, .news: return .wide
+        case .mail: return .wide
         default: return .compact
         }
     }

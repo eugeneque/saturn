@@ -10,7 +10,7 @@ import { recorder, startRecording, stopRecording, useRecorder } from '../meeting
 import * as S from '../store.js';
 import { highlighted, html, Icon, popover, relative, SaturnMascot, timeHM, toast, useInterval } from '../ui.js';
 import { open } from '../workspace.js';
-import { chooseWeather, degrees, locate, news, rates, RATES, searchPlaces, sky, system, tempColor, weather, weatherIcon, weatherPlace, weatherTitle } from './world.js';
+import { chooseWeather, degrees, locate, rates, RATES, searchPlaces, sky, system, tempColor, weather, weatherIcon, weatherPlace, weatherTitle } from './world.js';
 
 const Head = ({ icon, title, children }) => html`<div class="w-head"><${Icon} name=${icon} /><span class="grow ellipsis">${title}</span>${children}</div>`;
 const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? b : c; };
@@ -400,21 +400,6 @@ function WorldClock({ size }) {
       <div class="dim" style="font-size:11px">${new Date().toLocaleTimeString('ru', { timeZone: z, hour: '2-digit', minute: '2-digit' })}</div></div></div>`)}</div>`;
 }
 
-function News({ size }) {
-  const n = news.use();
-  const items = n.value?.items || [];
-  const src = Object.fromEntries((n.value?.sources || []).map((s) => [s.id, s]));
-  const lead = items.find((x) => x.image);
-  const rest = items.filter((x) => x !== lead).slice(0, size === 3 ? 4 : 3);
-  return html`<${Head} icon="newspaper" title="Новости"><button class="wbtn" style="height:20px;font-size:11px" onClick=${() => open({ type: 'news' })}>Все</button><//>
-    <div class="w-body row" style="align-items:stretch;gap:14px">
-      ${size === 3 && lead ? html`<a href=${lead.link} target="_blank" rel="noopener" style="width:42%;flex:none;border-radius:12px;background:center/cover url('${lead.image}');position:relative;color:#fff;text-decoration:none;overflow:hidden">
-        <div style="position:absolute;inset:auto 0 0 0;padding:10px;background:linear-gradient(transparent,rgba(0,0,0,.8));font:600 13px/1.25 var(--sans)">${lead.title}</div></a>` : null}
-      <div class="grow wlist">${(size === 3 ? rest : items.slice(0, size === 1 ? 2 : 3)).map((x) => html`<a class="witem" style="flex-direction:column;align-items:flex-start;gap:1px;text-decoration:none" href=${x.link} target="_blank" rel="noopener">
-        <span style="font-size:11px" class="acc">${src[x.source]?.name || ''} · ${relative(x.date)}</span><span style="line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${x.title}</span></a>`)}
-        ${!items.length ? html`<div class="dim small">${n.error ? 'Новости недоступны' : 'Загружаю…'}</div>` : null}</div></div>`;
-}
-
 function SystemW({ size }) {
   const s = system.use().value;
   const gb = (b) => (b / 1024 ** 3).toFixed(b > 10 * 1024 ** 3 ? 0 : 1);
@@ -434,5 +419,5 @@ function SystemW({ size }) {
 export const RENDER = {
   greeting: Greeting, recent: Recent, quickNote: QuickNote, mail: MailW, spaces: Spaces, calendar: CalendarW, saturn: SaturnW, stats: Stats,
   tasks: Tasks, search: Search, dailyNote: DailyNote, focus: Focus, quickActions: QuickActions, discovery: Discovery, music: Music,
-  weather: Weather, rates: Rates, worldClock: WorldClock, news: News, system: SystemW,
+  weather: Weather, rates: Rates, worldClock: WorldClock, system: SystemW,
 };

@@ -9,6 +9,7 @@ import { addEventSheet } from './calendar/sheets.js';
 import { detect, fallbackTitle, label as dateLabel } from './dates.js';
 import { MeetingAskBar, MeetingDatesBar, meetingOf } from './meetings.js';
 import * as S from './store.js';
+import { openTask, taskIndex } from './tasks.js';
 import { accentFor, alertBox, confirmBox, html, Icon, menu, modal, relative, Spinner, toast } from './ui.js';
 import { open, prune } from './workspace.js';
 
@@ -17,6 +18,23 @@ const pageIndex = () => S.db.pages.map((p) => ({
   id: p.id, title: p.title, icon: p.icon,
   path: [S.space(p.spaceId)?.name || '', ...S.folderPath(p.folderId).map((f) => f.name)].filter(Boolean).join(' / '),
 }));
+
+/**
+ * Своя запись встречи, упомянутая на странице пространства, открывается его участникам (чтение и комментарии):
+ * секретарь записал созвон и сослался на него на странице проекта — команда может его прочитать.
+ */
+const granted = new Set();
+function grantMentionedMeetings(pageId, content) {
+  const here = S.page(pageId);
+  if (!here || here.readOnly || S.isMeetingsSpace(S.space(here.spaceId))) return;
+  const mine = new Set(S.db.meetings.map((m) => m.pageId));
+  for (const [, id] of String(content).matchAll(/#page:([\w-]+)/g)) {
+    const key = id + '/' + here.spaceId;
+    if (!mine.has(id) || granted.has(key)) continue;
+    granted.add(key);
+    S.grantMeeting(id, here.spaceId).then(() => toast('Запись встречи теперь могут читать участники пространства')).catch(() => granted.delete(key));
+  }
+}
 
 /** Обложка для редактора: у своей картинки — ссылка на файл на сервере. */
 function coverObject(json) {
@@ -39,6 +57,7 @@ export function PageView({ id }) {
   const frame = useRef();
   const ready = useRef(false);
   const sentIndex = useRef('');
+  const sentTasks = useRef('');
   const [processing, setProcessing] = useState(null);
   const [participants, setParticipants] = useState([]);
   const presenceSession = useRef(uid());
@@ -70,8 +89,8 @@ export function PageView({ id }) {
     await call(remote ? 'loadRemote' : 'load', {
       id, title: doc.title, icon: doc.icon, meta: meta(info), data: doc.content,
       accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || accentFor(S.setting('saturn.planet')),
-      readOnly: pref('locked'), wide: pref('wide'), smallText: pref('smallText'),
-      pages: index, cover: coverObject(doc.cover), dates: S.setting('ai.dates') !== '0',
+      readOnly: pref('locked') || !!info.readOnly, wide: pref('wide'), smallText: pref('smallText'),
+      pages: index, tasks: taskIndex(), cover: coverObject(doc.cover), dates: S.setting('ai.dates') !== '0',
       user: { id: account.me?.user?.id || '', name: account.me?.user?.name || account.me?.user?.email || '' },
     });
   }
@@ -88,7 +107,12 @@ export function PageView({ id }) {
         case 'ready': ready.current = true; load(); break;
         case 'presence': currentBlock.current = msg.block || ''; break;
         case 'dirty': S.markPageDirty(id); break;
-        case 'change': S.savePage(id, { content: msg.data }); break;
+        case 'change': S.savePage(id, { content: msg.data }); grantMentionedMeetings(id, msg.data); break;
+        case 'openTask': {
+          const task = S.taskByKey(msg.key);
+          if (task) openTask(task); else toast(`Задача ${msg.key} не найдена или недоступна`, true);
+          break;
+        }
         case 'title': S.savePage(id, { title: msg.text }); break;
         case 'icon': S.savePage(id, { icon: msg.text }); break;
         case 'cover': S.savePage(id, { cover: msg.data }); break;
@@ -129,6 +153,8 @@ export function PageView({ id }) {
       }
     };
     addEventListener('message', onMessage);
+    // Редактор мог загрузиться раньше подписки (фоновая вкладка откладывает эффекты) — его «ready» уже ушло.
+    if (!ready.current && frame.current?.contentWindow?.saturn) { ready.current = true; load(); }
     return () => { removeEventListener('message', onMessage); S.flushPages(); };
   }, [id]);
 
@@ -178,12 +204,15 @@ export function PageView({ id }) {
     }, { canInsert: !!body.blockId, onDone: (r) => { if (r.insertTodos && r.todos.length) call('insertTodos', body.blockId, r.todos); } });
   }
 
-  // Индекс страниц обновляется, только если что-то поменялось.
+  // Индекс страниц и задач обновляется, только если что-то поменялось.
   useEffect(() => {
     if (!ready.current) return;
     const index = pageIndex();
     const s = JSON.stringify(index);
     if (s !== sentIndex.current) { sentIndex.current = s; call('setPages', index); }
+    const tasks = taskIndex();
+    const t = JSON.stringify(tasks);
+    if (t !== sentTasks.current) { sentTasks.current = t; call('setTasks', tasks); }
   });
   // Календарь изменился — даты на странице перекрашиваются.
   useEffect(() => { if (ready.current) call('refreshDates'); }, [calendars.events]);
@@ -357,7 +386,7 @@ export function PageView({ id }) {
         ${S.folderPath(p.folderId).map((f) => html`<span class="faint">/</span><button class="crumb" onClick=${() => open({ type: 'folder', id: f.id })}>${f.name}</button>`)}
         <span class="faint">/</span><span class="ellipsis page-bar-title" style="padding:0 6px">${S.title(p)}</span>
       </div>
-      <button class="page-access" onClick=${shareMenu}><${Icon} name=${foreign ? 'user-plus' : shared ? 'users' : 'lock-keyhole'} />${foreign ? 'Сторонняя' : shared ? 'Командная' : 'Личная'}</button>
+      <button class="page-access" onClick=${shareMenu}><${Icon} name=${foreign ? 'user-plus' : shared ? 'users' : 'lock-keyhole'} />${foreign ? 'Сторонняя' : shared ? 'Общая' : 'Личная'}</button>
       ${participants.length ? html`<span class="faint small" title=${participants.map(x => x.name).join(', ')} style="margin-right:6px">${participants.map(x => x.name).join(', ')}</span>` : null}
       <span class="faint small page-edited">Изменено ${relative(p.updated)}</span>
       <button class="btn small page-share-button" onClick=${shareMenu}><${Icon} name="lock-keyhole" /> Поделиться</button>

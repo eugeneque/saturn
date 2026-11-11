@@ -223,12 +223,11 @@ enum Snapshot {
     /// `Saturn --widgets <папка>` — все виджеты во всех размерах: по листу на стиль.
     static func widgets(to dir: URL, profiles: ProfileStore, mail: MailCenter, calendars: CalendarCenter, workspace: Workspace, hub: ActivityHub) {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        // Погода, курсы и новости приходят из сети — ждём их до 20 секунд.
+        // Погода и курсы приходят из сети — ждём их до 20 секунд.
         Task { await WeatherStore.shared.refresh() }
         Task { await RatesStore.shared.refresh() }
-        Task { await NewsStore.shared.refresh() }
         let deadline = Date().addingTimeInterval(20)
-        while Date() < deadline, WeatherStore.shared.forecast == nil || RatesStore.shared.rates.isEmpty || NewsStore.shared.updated == nil {
+        while Date() < deadline, WeatherStore.shared.forecast == nil || RatesStore.shared.rates.isEmpty {
             RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         }
         let cell: CGFloat = 230

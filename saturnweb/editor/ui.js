@@ -45,6 +45,25 @@
     },
   };
 
+  /** Задачи проектов для упоминаний (ключ вида SYNT-12): ключ, название, статус, проект, исполнитель. */
+  const Tasks = {
+    list: [],
+    byKey: new Map(),
+    listeners: new Set(),
+    set(list) {
+      this.list = list || [];
+      this.byKey = new Map(this.list.map((t) => [String(t.key).toUpperCase(), t]));
+      for (const fn of this.listeners) fn();
+    },
+    get(key) { return this.byKey.get(String(key || '').toUpperCase()); },
+    onChange(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); },
+    search(q) {
+      const s = q.trim().toLowerCase();
+      if (!s) return this.list.slice(0, 50);
+      return this.list.filter((t) => [t.key, t.title, t.project, t.assignee].some((v) => String(v || '').toLowerCase().includes(s))).slice(0, 50);
+    },
+  };
+
   // MARK: - Связь с Saturn (запрос → ответ)
 
   let post = () => {};
@@ -244,11 +263,32 @@
 
   /** Окно выбора страницы: поиск по названию, «Создать страницу». onPick({ id }) или onCreate(title). */
   function pagePicker(anchor, { onPick, onCreate, title = 'Ссылка на страницу' } = {}) {
+    return listPicker(anchor, {
+      title, placeholder: 'Найти страницу…', onPick, onCreate,
+      search: (q) => Pages.search(q),
+      row: (p) => `<span class="sp-ic sp-emoji">${p.icon ? esc(p.icon) : icons.page}</span>
+          <span class="sp-label">${esc(Pages.title(p))}${p.path ? `<small>${esc(p.path)}</small>` : ''}</span>`,
+      createLabel: (name) => (name ? `Новая страница «${esc(name)}»` : 'Новая страница'),
+    });
+  }
+
+  const TASK_STATUS = { todo: 'К выполнению', progress: 'В работе', done: 'Готово' };
+  /** Выбор задачи проекта по ключу, названию, проекту или исполнителю. */
+  function taskPicker(anchor, { onPick, title = 'Упомянуть задачу' } = {}) {
+    return listPicker(anchor, {
+      title, placeholder: 'Ключ или название задачи…', onPick, empty: 'Задач с ключами пока нет — создайте их в проекте',
+      search: (q) => Tasks.search(q),
+      row: (t) => `<span class="sp-ic sp-task-key sp-task-${esc(t.status)}">${esc(t.key)}</span>
+          <span class="sp-label">${esc(t.title)}<small>${esc([t.project, TASK_STATUS[t.status], t.assignee].filter(Boolean).join(' · '))}</small></span>`,
+    });
+  }
+
+  function listPicker(anchor, { onPick, onCreate, title, placeholder, search, row, createLabel, empty = 'Ничего не нашлось' }) {
     const root = document.createElement('div');
     root.className = 'sp-picker';
     root.innerHTML = `
       <div class="sp-picker-head">${esc(title)}</div>
-      <label class="sp-search">${icons.search}<input type="text" placeholder="Найти страницу…" spellcheck="false"></label>
+      <label class="sp-search">${icons.search}<input type="text" placeholder="${esc(placeholder)}" spellcheck="false"></label>
       <div class="sp-picker-list"></div>`;
     const input = root.querySelector('input');
     const list = root.querySelector('.sp-picker-list');
@@ -256,17 +296,16 @@
 
     const paint = () => {
       const q = input.value;
-      const found = Pages.search(q);
+      const found = search(q);
       list.innerHTML = '';
       rows = [];
-      if (!found.length && !onCreate) list.innerHTML = '<div class="sp-empty">Ничего не нашлось</div>';
+      if (!found.length && !onCreate) list.innerHTML = `<div class="sp-empty">${esc(empty)}</div>`;
       found.forEach((p, i) => {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'sp-item sp-page';
         b.style.animationDelay = Math.min(i, 10) * 14 + 'ms';
-        b.innerHTML = `<span class="sp-ic sp-emoji">${p.icon ? esc(p.icon) : icons.page}</span>
-          <span class="sp-label">${esc(Pages.title(p))}${p.path ? `<small>${esc(p.path)}</small>` : ''}</span>`;
+        b.innerHTML = row(p);
         b.addEventListener('click', () => { pop.close(); onPick?.(p); });
         rows.push(b);
         list.appendChild(b);
@@ -276,7 +315,7 @@
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'sp-item sp-create';
-        b.innerHTML = `<span class="sp-ic">${icons.plus}</span><span class="sp-label">${name ? `Новая страница «${esc(name)}»` : 'Новая страница'}</span>`;
+        b.innerHTML = `<span class="sp-ic">${icons.plus}</span><span class="sp-label">${createLabel(name)}</span>`;
         b.addEventListener('click', () => { pop.close(); onCreate(name); });
         if (rows.length) list.appendChild(Object.assign(document.createElement('hr'), { className: 'sp-sep' }));
         rows.push(b);
@@ -330,5 +369,5 @@
     });
   }
 
-  window.SaturnUI = { esc, uid, icons, Pages, Bridge, Editors, Pop, menu, submenu, pagePicker, prompt, flip };
+  window.SaturnUI = { esc, uid, icons, Pages, Tasks, TASK_STATUS, Bridge, Editors, Pop, menu, submenu, pagePicker, taskPicker, prompt, flip };
 })();

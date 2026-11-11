@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Главное окно: сайдбар слева (прячется ⌘\), сверху — вкладки и пользователь, ниже — содержимое активной вкладки.
+/// Главное окно: панель разделов и сайдбар пространства слева (сайдбар прячется ⌘\), сверху — вкладки и пользователь,
+/// ниже — содержимое активной вкладки.
 struct AppShell: View {
     static let sidebarHiddenKey = "saturn.sidebar.collapsed"
     @EnvironmentObject var profiles: ProfileStore
@@ -12,7 +13,7 @@ struct AppShell: View {
         HStack(spacing: 0) {
             if !sidebarHidden {
                 Sidebar()
-                    .frame(width: 256)
+                    .frame(width: 272)
                     .background(Theme.sidebar)
                     .transition(.move(edge: .leading).combined(with: .opacity))
                 Rectangle().fill(Theme.line).frame(width: 1)
@@ -50,7 +51,7 @@ struct AppShell: View {
         case .page(let id): PageView(pageID: id).id(id)
         case .mail: MailView()
         case .calendar: CalendarView()
-        case .news: NewsView()
+        case .tasks: TasksView()
         case .apps: AppsView()
         case .mcp: MCPView()
         case .settings: DashboardView() // старые сохранённые вкладки; «Настройки» теперь окно поверх
@@ -87,7 +88,7 @@ struct RouteLabel {
         case .meetings: (symbol, emoji, title) = ("waveform", "", "Встречи")
         case .mail: (symbol, emoji, title) = ("envelope", "", "Почта")
         case .calendar: (symbol, emoji, title) = ("calendar", "", "Календарь")
-        case .news: (symbol, emoji, title) = ("newspaper", "", "Новости")
+        case .tasks: (symbol, emoji, title) = ("checklist", "", "Задачи")
         case .apps: (symbol, emoji, title) = ("puzzlepiece.extension", "", "Приложения")
         case .mcp: (symbol, emoji, title) = ("point.3.connected.trianglepath.dotted", "", "Saturn MCP")
         case .settings: (symbol, emoji, title) = ("gearshape", "", "Настройки")

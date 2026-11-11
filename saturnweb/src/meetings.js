@@ -125,7 +125,9 @@ async function process(tracks, started, ended) {
 
   const now = new Date(started);
   const meta = { service: event?.link ? new URL(event.link).hostname.replace(/^www\./, '') : 'Встреча', started, ended, calendarTitle: event?.title || null, attendees: event?.attendees || [] };
-  const space = S.db.spaces.find((s) => s.name === 'Встречи')?.id || S.createSpace('Встречи', '🎙️');
+  // Записи встреч — личное хранилище: служебное пространство, которого нет в переключателе.
+  const space = S.db.spaces.find((s) => !s.shared && S.isMeetingsSpace(s))?.id || S.createSpace('Встречи', '🎙️', 'meetings');
+  const context = S.activeSpaceId();
   const when = now.toLocaleString('ru', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
   const minutes = Math.max(1, Math.round((ended - started) / 60000));
   let info = `<b>${esc(meta.service)}</b> · ${when} · ${minutes} мин`;
@@ -137,7 +139,8 @@ async function process(tracks, started, ended) {
   const pageId = S.createPage(space, null, meta.calendarTitle || `${meta.service} · ${when}`, toJson(content));
   S.savePage(pageId, { icon: '🎙️' });
   const id = uid();
-  await S.put('meeting', { id, pageId, ...meta, phrases, audio, summary: null });
+  // В каком пространстве записали: по нему встречу легче найти и упомянуть на страницах его проектов.
+  await S.put('meeting', { id, pageId, ...meta, spaceId: context, phrases, audio, summary: null });
   await S.flushPages();
   open({ type: 'meetings', id: pageId });
   if (analyze) summarize(id).catch((e) => toast(`Саммари не получилось: ${e.message}`, true));

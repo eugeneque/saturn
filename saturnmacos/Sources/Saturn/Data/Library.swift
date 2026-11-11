@@ -5,14 +5,78 @@ struct Space: Identifiable, Hashable {
     let id: String
     var name: String
     var icon: String
+    /// personal — только вы, team — общее (участники и доступы), meetings — служебное хранилище записей встреч.
+    var type: String = ""
+    /// Своя иконка-SVG (data-URI), как в вебе; поверх эмодзи.
+    var iconImage: String = ""
 }
 
+/// Папка или проект. Проект — корневая папка пространства со своей структурой и кодом задач (SYNT-12).
 struct Folder: Identifiable, Hashable {
     let id: String
     let spaceId: String
     var parentId: String?
     var name: String
+    var kind: String = "folder"
+    var code: String = ""
+
+    var isProject: Bool { kind == "project" && parentId == nil }
 }
+
+/// Задача проекта — как в вебе (saturnweb/src/tasks.js): статус, исполнитель, срок, приоритет, теги, подзадачи.
+/// Ключ — код проекта и номер от сервера (SYNT-12). Хранится JSON-ом, как запись `task` на сервере.
+struct TaskItem: Identifiable, Hashable {
+    struct Subtask: Hashable { var title: String; var done: Bool }
+    let id: String
+    var title: String
+    var notes = ""
+    var status = "todo"
+    var spaceId: String?
+    var projectId: String?
+    var number: Int?
+    var assignee: String?
+    var due: Date?
+    var priority = "none"
+    var tags: [String] = []
+    var subtasks: [Subtask] = []
+    var created = Date()
+    var sort: Double = 0
+
+    var done: Bool { status == "done" }
+
+    init(id: String, title: String) { self.id = id; self.title = title }
+
+    init(id: String, json: [String: Any], sort: Double) {
+        self.id = id
+        title = json["title"] as? String ?? ""
+        notes = json["notes"] as? String ?? ""
+        status = json["status"] as? String ?? ((json["done"] as? Bool) == true ? "done" : "todo")
+        spaceId = json["spaceId"] as? String
+        projectId = json["projectId"] as? String
+        number = (json["number"] as? NSNumber)?.intValue
+        assignee = json["assignee"] as? String
+        due = (json["due"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
+        priority = json["priority"] as? String ?? "none"
+        tags = json["tags"] as? [String] ?? []
+        subtasks = (json["subtasks"] as? [[String: Any]] ?? []).map { Subtask(title: $0["title"] as? String ?? "", done: $0["done"] as? Bool ?? false) }
+        created = (json["created"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) } ?? Date()
+        self.sort = sort
+    }
+
+    /// Поля для сервера; номер не отправляем — его назначает сервер.
+    var json: [String: Any] {
+        var o: [String: Any] = ["title": title, "notes": notes, "status": status, "done": done, "priority": priority, "tags": tags,
+                                "subtasks": subtasks.map { ["title": $0.title, "done": $0.done] },
+                                "spaceId": spaceId ?? NSNull(), "projectId": projectId ?? NSNull(), "assignee": assignee ?? NSNull(),
+                                "due": due.map { ($0.timeIntervalSince1970 * 1000).rounded() } ?? NSNull(),
+                                "created": (created.timeIntervalSince1970 * 1000).rounded()]
+        if let number { o["number"] = number }
+        return o
+    }
+}
+
+/// Участник общего пространства — для исполнителей задач.
+struct SpaceMember: Identifiable, Hashable { let id: String; let name: String; let email: String; var title: String { name.isEmpty ? email : name } }
 
 /// Страница без содержимого — для списков и сайдбара.
 struct PageInfo: Identifiable, Hashable {
@@ -104,6 +168,16 @@ enum Schema {
         db.exec("ALTER TABLE mail_accounts ADD COLUMN color TEXT NOT NULL DEFAULT ''")
         // Обложка страницы — JSON: градиент из галереи, ссылка или файл из папки covers профиля.
         db.exec("ALTER TABLE pages ADD COLUMN cover TEXT NOT NULL DEFAULT ''")
+        // Проекты: корневые папки с кодом задач; тип пространства (личное, общее, хранилище встреч).
+        db.exec("ALTER TABLE folders ADD COLUMN kind TEXT NOT NULL DEFAULT 'folder'")
+        db.exec("ALTER TABLE folders ADD COLUMN code TEXT NOT NULL DEFAULT ''")
+        db.exec("ALTER TABLE spaces ADD COLUMN type TEXT NOT NULL DEFAULT ''")
+        db.exec("ALTER TABLE spaces ADD COLUMN icon_image TEXT NOT NULL DEFAULT ''")
+        // Триггер синхронизации папок следит и за типом с кодом — пересоздаётся ниже с новым списком колонок.
+        db.exec("DROP TRIGGER IF EXISTS sync_folders_u")
+        db.exec("DROP TRIGGER IF EXISTS sync_spaces_u")
+        // Задачи проектов: JSON записи `task` с сервера, синхронизируются как остальные записи.
+        db.exec("CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, data TEXT NOT NULL DEFAULT '{}', sort REAL NOT NULL DEFAULT 0)")
         // Календарь Saturn: события из заметок и встреч (page_id — откуда), и куда каждое отправлено в интеграции.
         // cal_calendars — календари подключённых аккаунтов: в них можно записывать.
         db.exec("""
@@ -152,6 +226,7 @@ final class Library: ObservableObject {
     @Published private(set) var folders: [Folder] = []
     @Published private(set) var pages: [PageInfo] = []
     @Published private(set) var widgets: [Widget] = []
+    @Published private(set) var tasks: [TaskItem] = []
     /// Страницы, которые только что пришли с сервера изменёнными, — открытый редактор перечитывает их.
     var prepareRemoteEditors: [String: () async -> Bool] = [:]
     var finishRemoteEditors: [String: (Bool) -> Void] = [:]
@@ -164,20 +239,25 @@ final class Library: ObservableObject {
         Schema.migrate(db)
         // Словаря имён больше нет — сохранённые в нём фамилии удаляем.
         db.run("DELETE FROM settings WHERE key = ?", ["meetings.glossary"])
+        // Раздела «Новости» больше нет — его виджеты убираем.
+        db.run("DELETE FROM widgets WHERE kind = ?", ["news"])
         if db.scalar("SELECT COUNT(*) FROM spaces") == 0 { seed() }
         reload()
     }
 
     func reload() {
-        spaces = db.query("SELECT id, name, icon FROM spaces ORDER BY sort, created") {
-            Space(id: $0.text(0), name: $0.text(1), icon: $0.text(2))
+        spaces = db.query("SELECT id, name, icon, type, icon_image FROM spaces ORDER BY sort, created") {
+            Space(id: $0.text(0), name: $0.text(1), icon: $0.text(2), type: $0.text(3), iconImage: $0.text(4))
         }
-        folders = db.query("SELECT id, space_id, parent_id, name FROM folders ORDER BY sort, name COLLATE NOCASE") {
-            Folder(id: $0.text(0), spaceId: $0.text(1), parentId: $0.optText(2), name: $0.text(3))
+        folders = db.query("SELECT id, space_id, parent_id, name, kind, code FROM folders ORDER BY sort, name COLLATE NOCASE") {
+            Folder(id: $0.text(0), spaceId: $0.text(1), parentId: $0.optText(2), name: $0.text(3), kind: $0.text(4), code: $0.text(5))
         }
         pages = db.query("SELECT id, space_id, folder_id, title, icon, created, updated FROM pages ORDER BY sort, created") {
             PageInfo(id: $0.text(0), spaceId: $0.text(1), folderId: $0.optText(2), title: $0.text(3), icon: $0.text(4),
                      created: $0.date(5), updated: $0.date(6))
+        }
+        tasks = db.query("SELECT id, data, sort FROM tasks ORDER BY sort") { row in
+            TaskItem(id: row.text(0), json: (try? JSONSerialization.jsonObject(with: Data(row.text(1).utf8))) as? [String: Any] ?? [:], sort: row.double(2))
         }
         widgets = db.query("SELECT id, kind, span, config FROM widgets ORDER BY sort") {
             Widget(id: $0.text(0), kind: WidgetKind(rawValue: $0.text(1)) ?? .recent, span: Int($0.int(2)), config: $0.text(3))
@@ -215,13 +295,123 @@ final class Library: ObservableObject {
 
     var recent: [PageInfo] { pages.sorted { $0.updated > $1.updated } }
 
+    // MARK: - Задачи
+
+    func task(_ id: String) -> TaskItem? { tasks.first { $0.id == id } }
+
+    /// Ключ задачи: SYNT-12; без проекта с кодом или пока сервер не выдал номер — пусто.
+    func key(of t: TaskItem) -> String {
+        guard let p = t.projectId.flatMap(folder), !p.code.isEmpty, let n = t.number else { return "" }
+        return "\(p.code)-\(n)"
+    }
+
+    func task(key: String) -> TaskItem? { tasks.first { self.key(of: $0) == key.uppercased() } }
+
+    @discardableResult
+    func createTask(_ t: TaskItem) -> TaskItem {
+        var t = t
+        t.sort = Date().timeIntervalSince1970 * 1000
+        saveTask(t)
+        return t
+    }
+
+    func saveTask(_ t: TaskItem) {
+        let data = (try? JSONSerialization.data(withJSONObject: t.json)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+        db.run("INSERT INTO tasks(id, data, sort) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, sort = excluded.sort", [t.id, data, t.sort])
+        reload()
+    }
+
+    func deleteTask(_ id: String) { db.run("DELETE FROM tasks WHERE id = ?", [id]); reload() }
+
+    /// Участники общих пространств — приходят с сервера при синхронизации.
+    func members(of space: String) -> [SpaceMember] {
+        guard let raw = setting("sync.members"), let all = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: [[String: Any]]] else { return [] }
+        return (all[space] ?? []).map { SpaceMember(id: $0["id"] as? String ?? "", name: $0["name"] as? String ?? "", email: $0["email"] as? String ?? "") }
+    }
+
+    // MARK: - Проекты
+
+    func projects(in space: String) -> [Folder] { folders.filter { $0.spaceId == space && $0.isProject } }
+
+    /// Проект, в котором лежит папка (корень цепочки папок), или nil.
+    func project(of folder: String?) -> Folder? {
+        guard let root = path(of: folder).first, root.isProject else { return nil }
+        return root
+    }
+
+    /// Папка со всеми вложенными: id для подсчёта того, что удалится вместе с ней.
+    func folderTree(_ id: String) -> [String] {
+        var ids = [id]
+        var i = 0
+        while i < ids.count { ids += folders.filter { $0.parentId == ids[i] }.map(\.id); i += 1 }
+        return ids
+    }
+
+    @discardableResult
+    func createProject(space: String, name: String, code: String) -> String {
+        let id = UUID().uuidString
+        db.run("INSERT INTO folders(id, space_id, parent_id, name, kind, code, created) VALUES(?,?,?,?,?,?,?)",
+               [id, space, nil, name, "project", code.uppercased(), Date()])
+        reload()
+        return id
+    }
+
+    func setProjectCode(_ id: String, _ code: String) {
+        db.run("UPDATE folders SET code = ? WHERE id = ? AND kind = 'project'", [code.uppercased(), id]); reload()
+    }
+
+    /// Перенос папки внутрь другой папки того же пространства; проект остаётся в корне, папка — не внутрь себя.
+    func move(folder id: String, parent: String?) {
+        guard let f = folder(id), !f.isProject else { return }
+        if let parent, folderTree(id).contains(parent) { return }
+        db.run("UPDATE folders SET parent_id = ? WHERE id = ?", [parent, id]); reload()
+    }
+
+    private static let translit: [Character: String] = [
+        "а": "A", "б": "B", "в": "V", "г": "G", "д": "D", "е": "E", "ё": "E", "ж": "ZH", "з": "Z", "и": "I", "й": "Y", "к": "K",
+        "л": "L", "м": "M", "н": "N", "о": "O", "п": "P", "р": "R", "с": "S", "т": "T", "у": "U", "ф": "F", "х": "KH", "ц": "TS",
+        "ч": "CH", "ш": "SH", "щ": "SCH", "ъ": "", "ы": "Y", "ь": "", "э": "E", "ю": "YU", "я": "YA",
+    ]
+
+    /// Варианты кода задач по названию проекта — как в вебе (store.js suggestCodes): «Карат» → KART, KRT, KARA…
+    func suggestCodes(_ name: String, space: String, except: String? = nil) -> [String] {
+        let latin = name.lowercased().map { Self.translit[$0] ?? String($0).uppercased() }.joined()
+            .map { $0.isASCII && ($0.isLetter || $0.isNumber) ? String($0) : " " }.joined()
+        let words = latin.split(separator: " ").map(String.init)
+        guard !words.isEmpty else { return [] }
+        let all = words.joined()
+        let vowels = Set("AEIOUY")
+        let consonants = { (w: String) in String(w.prefix(1)) + w.dropFirst().filter { !vowels.contains($0) } }
+        var out: [String] = []
+        if words.count > 1 {
+            out.append(String(words.map { $0.prefix(1) }.joined().prefix(5)))
+            out.append(String((String(words[0].prefix(2)) + words.dropFirst().map { $0.prefix(1) }.joined()).prefix(5)))
+        }
+        out.append(String(all.prefix(3)) + String(all.dropFirst(3).filter { !vowels.contains($0) }.prefix(1)))
+        out += [String(consonants(all).prefix(4)), String(all.prefix(4)), String(consonants(all).prefix(3)), String(all.prefix(5))]
+        let taken = Set(projects(in: space).filter { $0.id != except }.map(\.code))
+        var result: [String] = []
+        for c in out where Self.validCode(c) && !taken.contains(c) && !result.contains(c) { result.append(c) }
+        var n = 2
+        while result.count < 3 && n < 10 {
+            let c = String((String(consonants(all).prefix(3)) + "\(n)").prefix(5))
+            if Self.validCode(c) && !taken.contains(c) && !result.contains(c) { result.append(c) }
+            n += 1
+        }
+        return Array(result.prefix(4))
+    }
+
+    static func validCode(_ c: String) -> Bool {
+        c.range(of: "^[A-Z][A-Z0-9]{1,4}$", options: .regularExpression) != nil
+    }
+
     // MARK: - Пространства
 
     @discardableResult
-    func createSpace(name: String, icon: String = "") -> String {
+    func createSpace(name: String, icon: String = "", type: String = "personal") -> String {
         let id = UUID().uuidString
         let sort = (db.query("SELECT MAX(sort) FROM spaces") { $0.double(0) }.first ?? 0) + 1
-        db.run("INSERT INTO spaces(id, name, icon, sort, created) VALUES(?,?,?,?,?)", [id, name, icon, sort, Date()])
+        db.run("INSERT INTO spaces(id, name, icon, sort, created, type) VALUES(?,?,?,?,?,?)", [id, name, icon, sort, Date(), type])
         reload()
         return id
     }
@@ -231,7 +421,15 @@ final class Library: ObservableObject {
     }
 
     func setSpaceIcon(_ id: String, _ icon: String) {
-        db.run("UPDATE spaces SET icon = ? WHERE id = ?", [icon, id]); reload()
+        db.run("UPDATE spaces SET icon = ?, icon_image = '' WHERE id = ?", [icon, id]); reload()
+    }
+
+    func setSpaceIconImage(_ id: String, _ dataURI: String) {
+        db.run("UPDATE spaces SET icon_image = ? WHERE id = ?", [dataURI, id]); reload()
+    }
+
+    func setSpaceType(_ id: String, _ type: String) {
+        db.run("UPDATE spaces SET type = ? WHERE id = ?", [type, id]); reload()
     }
 
     func deleteSpace(_ id: String) {

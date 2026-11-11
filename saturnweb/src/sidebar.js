@@ -1,8 +1,10 @@
-// Сайдбар: поиск, панель главных разделов (активный разъезжается с подписью), ближайшие события, пространства —
-// как в Notion: «Командные» (кого-то пригласили) и «Личные» (доступ только у вас), инструменты,
-// внизу — «Что нового?» и настройки — как UI/Sidebar.swift. Пользователь — в правом верхнем углу (usermenu.js).
-// Любой раздел и группу можно спрятать (правый клик или «Настроить сайдбар»); выбор хранится в настройках
-// аккаунта, поэтому одинаков на любом компьютере. Плашки обновления нет: веб всегда последней версии.
+// Сайдбар в двух режимах.
+// Пространство: вверху — плашка пространства (иконка, название, тип) — по клику панель переключения пространств
+// (⌃1…⌃9 — сразу), поиск, «Общее» (главная, почта, календарь, задачи, настройки пространства; в «⋯» — встречи,
+// приложения, Saturn MCP, «Что нового?»), проекты с цветными значками, страницы пространства, «Сторонние».
+// Проект: открыта страница проекта — вверху плашка проекта (цветная буква, название, код) с выходом в пространство,
+// меню проекта (обзор, задачи) и только его структура папок и страниц.
+// Любой пункт и группу можно спрятать (правый клик или «Настроить сайдбар»); выбор хранится в аккаунте.
 import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
 import { isPro } from './account.js';
 import { latest, SEEN_KEY } from './changelog.js';
@@ -10,29 +12,27 @@ import { calendars, useCalendars } from './calendar/center.js';
 import { connectCalendar } from './calendar/sheets.js';
 import { FirstSteps } from './firststeps.js';
 import { mail, useMail } from './mail.js';
-import { isMeetingPage, MeetingControl } from './meetings.js';
+import { isMeetingPage } from './meetings.js';
 import { DATABASE } from './seed.js';
+import { newProjectDialog, removeFolder, spaceSettings, SpaceIcon } from './spacesettings.js';
 import * as S from './store.js';
-import { confirmBox, highlighted, html, Icon, menu, modal, Mono, Moment, popover, Toggle } from './ui.js';
+import { highlighted, html, Icon, menu, modal, Mono, Moment, popover, Toggle } from './ui.js';
 import { activeRoute, open, prune, useWorkspace } from './workspace.js';
 
 const isOn = (r, type, id) => r.type === type && (id == null || r.id === id);
 
-// MARK: - Что можно спрятать (как SidebarItem / SidebarGroup в SidebarParts.swift)
+// MARK: - Что можно спрятать
 
-const GROUPS = { main: 'Панель разделов', events: 'Ближайшие события', spaces: 'Страницы', ext: 'Сторонние', tools: 'Инструменты', bottom: 'Внизу' };
-/** «Настройки» не прячутся: через них всё возвращают. «Задачи» есть только в командном пространстве. */
+const GROUPS = { general: 'Общее', events: 'Ближайшие события', projects: 'Проекты', spaces: 'Страницы', ext: 'Сторонние', bottom: 'Внизу' };
+/** «Главная» и настройки не прячутся: через них всё возвращают. Встречи, приложения, MCP — в «⋯» группы «Общее». */
 const ITEMS = [
-  { id: 'dashboard', group: 'main', icon: 'house', title: 'Главная' },
-  { id: 'mail', group: 'main', icon: 'mail', title: 'Почта' },
-  { id: 'calendar', group: 'main', icon: 'calendar', title: 'Календарь' },
-  { id: 'tasks', group: 'main', icon: 'list-checks', title: 'Задачи', teamOnly: true },
-  { id: 'news', group: 'main', icon: 'newspaper', title: 'Новости' },
+  { id: 'mail', group: 'general', icon: 'mail', title: 'Почта' },
+  { id: 'calendar', group: 'general', icon: 'calendar', title: 'Календарь' },
+  { id: 'tasks', group: 'general', icon: 'list-checks', title: 'Задачи' },
   { id: 'events', group: 'events', icon: 'calendar', title: 'Ближайшие события' },
-  { id: 'meetings', group: 'tools', icon: 'audio-lines', title: 'Встречи' },
-  { id: 'apps', group: 'tools', icon: 'puzzle', title: 'Приложения' },
-  { id: 'mcp', group: 'tools', icon: 'waypoints', title: 'Saturn MCP' },
-  { id: 'whatsNew', group: 'bottom', icon: 'gift', title: 'Что нового?' },
+  { id: 'projects', group: 'projects', icon: 'kanban', title: 'Проекты' },
+  { id: 'spaces', group: 'spaces', icon: 'file-text', title: 'Страницы' },
+  { id: 'ext', group: 'ext', icon: 'users', title: 'Сторонние' },
   { id: 'pro', group: 'bottom', icon: 'sparkles', title: 'Карточка Saturn Pro' },
 ];
 /** Иконки на выбор при создании пространства. */
@@ -69,19 +69,19 @@ function Customizer() {
         <${Toggle} on=${!h.has(i.id)} onChange=${(v) => setVisible([i.id], v)} />
       </label>`)}`)}
     <div class="row" style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px">
-      <span class="grow faint" style="font-size:11.5px">Настройки всегда на месте</span>
+      <span class="grow faint" style="font-size:11.5px">Главная и настройки всегда на месте</span>
       <button class="btn small" disabled=${!h.size} onClick=${() => save('sidebar.hidden', new Set())}>Показать всё</button>
     </div>
   </div>`;
 }
 
-/** Создание пространства: имя, иконка и тип — личное или командное (выбор, как в Notion). */
+/** Создание пространства: имя, иконка и тип — личное (только вы) или общее (участники и доступы). */
 function NewSpaceDialog({ close, onCreated }) {
   const [name, setName] = useState('');
   const [icon, setIcon] = useState(SPACE_ICONS[0]);
   const [type, setType] = useState('personal');
   const submit = () => {
-    const n = name.trim() || (type === 'team' ? 'Командное пространство' : 'Личное пространство');
+    const n = name.trim() || (type === 'team' ? 'Общее пространство' : 'Личное пространство');
     const id = S.createSpace(n, icon, type);
     close(); onCreated?.(id);
   };
@@ -91,7 +91,7 @@ function NewSpaceDialog({ close, onCreated }) {
       <div class="space-icon-pick">${SPACE_ICONS.map((i) => html`<button type="button" key=${i} class=${'space-icon' + (icon === i ? ' on' : '')} onClick=${() => setIcon(i)}>${i}</button>`)}</div>
       <input class="input" value=${name} onInput=${(e) => setName(e.target.value)} placeholder=${type === 'team' ? 'Например, «Команда продукта»' : 'Например, «Личное»'} autofocus />
       <div class="space-type">
-        ${[{ id: 'personal', ic: 'lock-keyhole', t: 'Личное', d: 'Только вы. Раздела «Задачи» нет.' }, { id: 'team', ic: 'users', t: 'Командное', d: 'Задачи, исполнители и общие страницы.' }].map((o) => html`
+        ${[{ id: 'personal', ic: 'lock-keyhole', t: 'Личное', d: 'Только вы: заметки, проекты, задачи.' }, { id: 'team', ic: 'users', t: 'Общее', d: 'Приглашайте людей и открывайте им нужные проекты.' }].map((o) => html`
           <button type="button" key=${o.id} class=${'space-type-card' + (type === o.id ? ' on' : '')} onClick=${() => setType(o.id)}>
             <span class="ico"><${Icon} name=${o.ic} /></span>
             <span class="st-title">${o.t}</span>
@@ -109,14 +109,14 @@ function NewSpaceDialog({ close, onCreated }) {
 export const newSpaceDialog = (onCreated) => modal((close) => html`<${NewSpaceDialog} close=${close} onCreated=${onCreated} />`);
 
 /** Заголовок группы, как в Notion: тихий текст, по наведению — шеврон и действия; клик сворачивает. */
-const GroupHead = ({ group, ids, children }) => {
+const GroupHead = ({ group, ids, title, children }) => {
   const isFolded = folded().has(group);
   return html`<div class=${'side-group' + (isFolded ? ' folded' : '')} onClick=${() => fold(group)}
     onContextMenu=${(e) => { e.preventDefault(); menu(e, [
       { label: isFolded ? 'Развернуть' : 'Свернуть', action: () => fold(group) },
       { label: 'Скрыть группу', action: () => setVisible(ids, false) },
       { label: 'Настроить сайдбар…', action: customizeSidebar }]); }}>
-    <span>${GROUPS[group]}</span><${Icon} name="chevron-down" class="chev" />
+    <span>${title || GROUPS[group]}</span><${Icon} name="chevron-down" class="chev" />
     <span class="grow"></span><span class="trail" onClick=${(e) => e.stopPropagation()}>${children}</span>
   </div>`;
 };
@@ -124,20 +124,61 @@ const GroupHead = ({ group, ids, children }) => {
 /** Сворачиваемое содержимое: высота анимируется через grid-template-rows, свёрнутое не ловит фокус. */
 const Fold = ({ open: isOpen, children }) => html`<div class=${'fold' + (isOpen ? ' open' : '')} inert=${!isOpen}><div>${children}</div></div>`;
 
-/** Панель главных разделов: значки в ряд, активный разъезжается в «пилюлю» с подписью. */
-function Dock({ items, route, go, taskCount }) {
-  if (!items.length) return null;
-  return html`<nav class="dock">
-    ${items.map((i) => { const on = isOn(route, i.id); const unread = i.id === 'mail' ? mail.unread() : i.id === 'tasks' ? taskCount : 0; return html`
-      <button key=${i.id} class=${'dock-btn' + (on ? ' on' : '')} title=${i.title} aria-current=${on ? 'page' : null} onClick=${() => go({ type: i.id })}
-        onContextMenu=${(e) => { e.preventDefault(); menu(e, [{ label: `Скрыть «${i.title}»`, action: () => setVisible([i.id], false) }, { label: 'Настроить сайдбар…', action: customizeSidebar }]); }}>
-        <span class="dock-ico"><${Icon} name=${i.icon} />${unread > 0 && !on ? html`<span class="dock-dot"></span>` : null}</span>
-        <span class="dock-label">${i.title}${unread > 0 && on ? html`<span class="dock-count">${unread}</span>` : null}</span>
-      </button>`; })}
-  </nav>`;
+// MARK: - Цвета и плашки
+
+const TILE_COLORS = ['#8F80FF', '#E06BA8', '#2FA87A', '#D9921B', '#4D8DFF', '#E5764A', '#1F9AA8'];
+/** Цвет проекта — стабильный по id: одна и та же буква на одном и том же цвете в вебе и macOS. */
+export function tileColor(id) {
+  let h = 0;
+  for (const c of String(id || '')) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return TILE_COLORS[h % TILE_COLORS.length];
+}
+export const ProjectTile = ({ p, size = 22 }) => html`<span class="proj-tile" style=${{ '--tc': tileColor(p.id), width: size + 'px', height: size + 'px', fontSize: Math.round(size * 0.5) + 'px' }}>${(p.name || '?').trim()[0]?.toUpperCase() || '?'}</span>`;
+
+const memberCount = (s) => Math.max(1, (S.db.members[s.id] || []).length);
+const people = (n) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'участник' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'участника' : 'участников'}`;
+/** Порядок в панели пространств: сначала общие, потом личные — по нему же ⌃1…⌃9. */
+const orderedSpaces = () => { const all = S.workSpaces(); return [...all.filter((s) => S.spaceType(s) === 'team'), ...all.filter((s) => S.spaceType(s) !== 'team')]; };
+const spaceSub = (s) => (S.spaceType(s) === 'team' ? `Общее · ${people(memberCount(s))}` : 'Личное пространство');
+
+// MARK: - Переключение пространств
+
+/**
+ * Панель пространств вместо выпадающего списка: у каждого — иконка, тип, участники, число проектов и ⌃1…⌃9.
+ * Внизу — настройки текущего и создание нового.
+ */
+function SpaceSwitcher({ close, pick }) {
+  S.useData();
+  const [q, setQ] = useState('');
+  const act = S.activeSpace();
+  const all = orderedSpaces();
+  const needle = q.trim().toLowerCase();
+  const list = needle ? all.filter((s) => s.name.toLowerCase().includes(needle)) : all;
+  const groups = [['Общие', list.filter((s) => S.spaceType(s) === 'team')], ['Личные', list.filter((s) => S.spaceType(s) !== 'team')]];
+  const row = (s) => {
+    const n = all.indexOf(s) + 1;
+    const projects = S.projects(s.id).length;
+    return html`<button key=${s.id} class=${'sw-row' + (s.id === act?.id ? ' on' : '')} onClick=${() => { close(); pick(s.id); }}>
+      <${SpaceIcon} s=${s} size=${30} />
+      <span class="grow sw-text"><span class="ellipsis sw-name">${s.name}</span>
+        <span class="ellipsis sw-sub">${spaceSub(s)}${projects ? ` · ${projects} ${projects % 10 === 1 && projects % 100 !== 11 ? 'проект' : projects % 10 >= 2 && projects % 10 <= 4 && (projects % 100 < 10 || projects % 100 >= 20) ? 'проекта' : 'проектов'}` : ''}</span></span>
+      ${s.id === act?.id ? html`<${Icon} name="check" />` : n <= 9 ? html`<kbd class="sw-key">⌃${n}</kbd>` : null}
+    </button>`;
+  };
+  return html`<div class="switcher">
+    ${all.length > 5 ? html`<label class="field sw-search"><${Icon} name="search" /><input value=${q} onInput=${(e) => setQ(e.target.value)} placeholder="Найти пространство" autofocus /></label>` : null}
+    ${groups.map(([title, items]) => items.length ? html`<div class="sw-h">${title}</div>${items.map(row)}` : null)}
+    ${!list.length ? html`<div class="tree-empty" style="padding:8px 10px">Ничего не нашлось</div>` : null}
+    <div class="sw-foot">
+      ${act ? html`<button class="sw-act" onClick=${() => { close(); spaceSettings(act.id); }}><${Icon} name="settings" />${S.isSpaceOwner(act) ? 'Настройки пространства' : 'О пространстве'}</button>` : null}
+      <button class="sw-act" onClick=${() => { close(); newSpaceDialog(pick); }}><${Icon} name="plus" />Новое пространство</button>
+    </div>
+  </div>`;
 }
 
-export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, onNavigate }) {
+// MARK: - Сайдбар пространства (второй слой)
+
+export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, onNavigate, onToggleSide }) {
   const db = S.useData();
   useWorkspace();
   const route = activeRoute();
@@ -146,8 +187,8 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
   const [collapsed, setCollapsed] = useState(() => new Set(JSON.parse(localStorage.getItem('saturn.collapsed') || '[]')));
   const [renaming, setRenaming] = useState(null);
   const [dropTarget, setDropTarget] = useState(null);
-  useMail();
   useCalendars();
+  useMail();
 
   useEffect(() => {
     const q = query.trim();
@@ -155,6 +196,12 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
     const t = setTimeout(() => S.search(q).then(setHits).catch(() => setHits([])), 150);
     return () => clearTimeout(t);
   }, [query]);
+
+  // Где открыта страница, папка или пространство — то пространство и активно в сайдбаре.
+  const routeSpace = route.type === 'space' ? route.id : route.type === 'folder' ? S.folder(route.id)?.spaceId : route.type === 'page' ? S.page(route.id)?.spaceId : null;
+  useEffect(() => {
+    if (routeSpace && routeSpace !== S.activeSpaceId() && S.workSpaces().some((s) => s.id === routeSpace)) S.setActiveSpace(routeSpace);
+  }, [routeSpace]);
 
   const go = (r) => { open(r); onNavigate?.(); };
   const toggle = (id) => {
@@ -168,16 +215,21 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
   const newPage = (space, folder) => { expand(space, folder); go({ type: 'page', id: S.createPage(space, folder) }); };
   const newDatabase = (space, folder) => { expand(space, folder); go({ type: 'page', id: S.createPage(space, folder, 'Новая база', DATABASE) }); };
   const newFolder = (space, parent) => { expand(space, parent); const id = S.createFolder(space, parent); setRenaming(id); };
-  const newProject = (space) => { expand(space); const id = S.createFolder(space, null, 'Новый проект', 'project'); setRenaming(id); };
+  const newProject = (space) => newProjectDialog(space, (id) => go({ type: 'folder', id }));
 
   const cleanup = () => prune((r) => r.type === 'space' ? !!S.space(r.id) : r.type === 'folder' ? !!S.folder(r.id) : r.type === 'page' ? !!S.page(r.id) : true);
   async function remove(kind, item) {
-    const name = kind === 'page' ? S.title(item) : item.name;
-    const what = { space: 'пространство', folder: 'папку', page: 'страницу' }[kind];
-    if (!await confirmBox(`Удалить ${what} «${name}»?`, 'Всё содержимое будет удалено без возможности восстановления.')) return;
-    if (kind === 'space') S.deleteSpace(item.id); else if (kind === 'folder') S.deleteFolder(item.id); else S.deletePage(item.id);
+    if (kind === 'folder') { if (await removeFolder(item)) cleanup(); return; }
+    const { confirmBox } = await import('./ui.js');
+    if (!await confirmBox(`Удалить страницу «${S.title(item)}»?`, 'Страница будет удалена без возможности восстановления.')) return;
+    S.deletePage(item.id);
     cleanup();
   }
+
+  const act = S.activeSpace();
+  const actTeam = S.spaceType(act) === 'team';
+  const owner = S.isSpaceOwner(act);
+  const limited = !!act?.projects; // участнику открыты только некоторые проекты
 
   const addMenu = (e, space, folder) => {
     e.stopPropagation();
@@ -186,12 +238,31 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
       { label: 'База данных', icon: 'table', action: () => newDatabase(space, folder) },
       { label: 'Папка', icon: 'folder', action: () => newFolder(space, folder) },
     ];
-    // Проект — только командное пространство и только в его корне (папка может лежать в проекте, а не наоборот).
-    if (S.spaceType(S.space(space)) === 'team' && !folder) items.push({ label: 'Проект', icon: 'kanban', action: () => newProject(space) });
+    if (!folder && S.isSpaceOwner(S.space(space))) items.push({ label: 'Проект', icon: 'kanban', action: () => newProject(space) });
     menu(e.currentTarget, items);
   };
 
-  // Перетаскивание страниц между папками и пространствами.
+  /** «Переместить в…»: корень пространства, проекты и папки того же пространства. */
+  const moveMenu = (e, kind, item) => {
+    const spaceId = item.spaceId;
+    const self = kind === 'folder' ? item.id : null;
+    const inside = (f) => self && S.folderPath(f.id).some((x) => x.id === self);
+    const targets = S.db.folders.filter((f) => f.spaceId === spaceId && !inside(f))
+      .map((f) => ({ f, path: S.folderPath(f.id).map((x) => x.name).join(' / ') }))
+      .sort((a, b) => a.path.localeCompare(b.path, 'ru'));
+    const current = kind === 'page' ? item.folderId ?? null : item.parentId ?? null;
+    const put = (folderId) => {
+      if (kind === 'page') S.movePage(item.id, spaceId, folderId); else S.moveFolder(item.id, folderId);
+      expand(folderId);
+    };
+    menu(e, [
+      { header: 'Переместить в' },
+      ...(limited ? [] : [{ label: 'Корень пространства', icon: 'layers', key: current === null ? '✓' : undefined, action: () => put(null) }]),
+      ...targets.map(({ f, path }) => ({ label: path, icon: f.type === 'project' ? 'kanban' : 'folder', key: current === f.id ? '✓' : undefined, action: () => put(f.id) })),
+    ], { width: 260 });
+  };
+
+  // Перетаскивание страниц между папками.
   const dragProps = (p) => ({ draggable: true, onDragStart: (e) => { e.dataTransfer.setData('text/saturn-page', p.id); e.dataTransfer.effectAllowed = 'move'; } });
   const dropProps = (key, space, folder) => ({
     onDragOver: (e) => { if (e.dataTransfer.types.includes('text/saturn-page')) { e.preventDefault(); setDropTarget(key); } },
@@ -199,14 +270,14 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
     onDrop: (e) => {
       const id = e.dataTransfer.getData('text/saturn-page');
       setDropTarget(null);
-      if (id) { e.preventDefault(); S.movePage(id, space, folder); expand(space, folder); }
+      if (id && S.page(id)?.spaceId === space) { e.preventDefault(); S.movePage(id, space, folder); expand(space, folder); }
     },
   });
 
   const Rename = ({ value, commit }) => {
     const ref = useRef();
     useEffect(() => { ref.current?.focus(); ref.current?.select(); }, []);
-    const done = (save) => { const v = ref.current.value.trim(); if (save && v) commit(v); setRenaming(null); };
+    const done = (ok) => { const v = ref.current.value.trim(); if (ok && v) commit(v); setRenaming(null); };
     return html`<input ref=${ref} value=${value} onKeyDown=${(e) => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); }} onBlur=${() => done(true)} onClick=${(e) => e.stopPropagation()} />`;
   };
 
@@ -220,76 +291,53 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
     </div>`;
 
   const emoji = (e, fallback) => (e ? html`<span style="font-size:13px">${e}</span>` : html`<${Icon} name=${fallback} />`);
+  const plus = (space, folder) => html`<button class="icon-btn" style="width:20px;height:20px;font-size:11px" onClick=${(e) => addMenu(e, space, folder)} title="Добавить"><${Icon} name="plus" /></button>`;
 
-  function children(space, parent, depth) {
-    const folders = S.foldersIn(space, parent), pages = S.pagesIn(space, parent).filter((p) => !isMeetingPage(p.id));
+  function folderRow(space, f, depth) {
+    const exp = !collapsed.has(f.id);
     return html`
-      ${folders.map((f) => { const exp = !collapsed.has(f.id); return html`
-        <${Row} key=${f.id} depth=${depth} expandable expanded=${exp} selected=${isOn(route, 'folder', f.id)} dropKey=${f.id}
-          onToggle=${() => toggle(f.id)} onOpen=${() => go({ type: 'folder', id: f.id })}
-          icon=${f.type === 'project' ? html`<${Icon} name="kanban" />` : html`<${Icon} name=${exp ? 'folder-open' : 'folder'} />`}
-          name=${renaming === f.id ? html`<${Rename} value=${f.name} commit=${(v) => S.renameFolder(f.id, v)} />` : html`<span class="name">${f.name}</span>`}
-          trailing=${html`<button class="icon-btn" style="width:20px;height:20px;font-size:11px" onClick=${(e) => addMenu(e, space, f.id)} title="Добавить"><${Icon} name="plus" /></button>`}
-          onContext=${(e) => menu(e, [
-            { label: 'Новая страница', action: () => newPage(space, f.id) },
-            { label: 'Новая база данных', action: () => newDatabase(space, f.id) },
-            { label: 'Новая вложенная папка', action: () => newFolder(space, f.id) }, '-',
-            { label: 'Переименовать', action: () => setRenaming(f.id) },
-            { label: 'Удалить', danger: true, action: () => remove('folder', f) }])}
-          extra=${dropProps(f.id, space, f.id)} />
-        <${Fold} open=${exp}>${children(space, f.id, depth + 1)}<//>`; })}
+      <${Row} key=${f.id} depth=${depth} expandable expanded=${exp} selected=${isOn(route, 'folder', f.id)} dropKey=${f.id}
+        onToggle=${() => toggle(f.id)} onOpen=${() => go({ type: 'folder', id: f.id })}
+        icon=${html`<${Icon} name=${exp ? 'folder-open' : 'folder'} />`}
+        name=${renaming === f.id ? html`<${Rename} value=${f.name} commit=${(v) => S.renameFolder(f.id, v)} />` : html`<span class="name">${f.name}</span>`}
+        trailing=${plus(space, f.id)}
+        onContext=${(e) => menu(e, [
+          { label: 'Новая страница', action: () => newPage(space, f.id) },
+          { label: 'Новая база данных', action: () => newDatabase(space, f.id) },
+          { label: 'Новая вложенная папка', action: () => newFolder(space, f.id) }, '-',
+          { label: 'Переименовать', action: () => setRenaming(f.id) },
+          { label: 'Переместить в…', action: () => moveMenu(e, 'folder', f) },
+          { label: 'Удалить', danger: true, action: () => remove('folder', f) }])}
+        extra=${dropProps(f.id, space, f.id)} />
+      <${Fold} open=${exp}>${children(space, f.id, depth + 1)}<//>`;
+  }
+
+  function children(space, parent, depth, { skipProjects = false } = {}) {
+    const folders = S.foldersIn(space, parent).filter((f) => !(skipProjects && f.type === 'project'));
+    const pages = S.pagesIn(space, parent).filter((p) => !isMeetingPage(p.id));
+    return html`
+      ${folders.map((f) => folderRow(space, f, depth))}
       ${pages.map((p) => html`
-        <${Row} key=${p.id} depth=${depth} selected=${isOn(route, 'page', p.id)} onOpen=${(e) => go({ type: 'page', id: p.id })}
+        <${Row} key=${p.id} depth=${depth} selected=${isOn(route, 'page', p.id)} onOpen=${() => go({ type: 'page', id: p.id })}
           icon=${emoji(p.icon, 'file-text')} name=${html`<span class=${'name' + (p.title ? '' : ' empty')}>${S.title(p)}</span>`}
-          onContext=${(e) => menu(e, [{ label: 'Открыть', action: () => go({ type: 'page', id: p.id }) }, { label: 'Удалить', danger: true, action: () => remove('page', p) }])}
+          onContext=${(e) => menu(e, [
+            { label: 'Открыть', action: () => go({ type: 'page', id: p.id }) },
+            { label: 'Переместить в…', action: () => moveMenu(e, 'page', p) },
+            { label: 'Удалить', danger: true, action: () => remove('page', p) }])}
           extra=${dragProps(p)} />`)}
       ${!folders.length && !pages.length ? html`<div class="tree-empty" style=${{ paddingLeft: depth * 16 + 24 + 'px' }}>Внутри пока пусто</div>` : null}`;
   }
 
-  // Активное пространство (переключатель внизу сайдбара): дерево показываем только его.
-  const act = S.activeSpace();
-  const actTeam = S.spaceType(act) === 'team';
-  const meId = S.me()?.id;
-  /** Мои невыполненные задачи в активном командном пространстве — бейдж на пункте «Задачи». */
-  const myOpenTasks = () => db.tasks.filter((t) => t.spaceId === S.activeSpaceId() && !t.done && t.assignee === meId).length;
-  const MAIN = ITEMS.filter((i) => i.group === 'main' && shows(i.id) && (i.id !== 'tasks' || actTeam));
-  // Служебное пространство, где лежат только записи встреч, в дереве не нужно: у встреч свой раздел.
-  const visibleSpace = (sp) => {
-    const pages = db.pages.filter((p) => p.spaceId === sp.id);
-    return !pages.length || !pages.every((p) => isMeetingPage(p.id)) || db.folders.some((f) => f.spaceId === sp.id);
-  };
-  const tools = ITEMS.filter((i) => i.group === 'tools' && shows(i.id));
+  // Проект, в котором открыта страница или папка: сайдбар показывает только его.
+  const routeFolder = route.type === 'folder' ? route.id : route.type === 'page' ? S.page(route.id)?.folderId : null;
+  const project = routeFolder ? S.projectOf(routeFolder) : null;
+
   const soon = calendars.upcoming(3);
   const time = (e) => {
     const d = new Date(e.start), today = new Date().toDateString() === d.toDateString();
     const day = today ? 'Сегодня' : d.toLocaleDateString('ru', { weekday: 'short', day: 'numeric', month: 'short' });
     return e.allDay ? day : `${day}, ${d.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })}`;
   };
-
-  // Пространство в дереве: значок на плашке, как у Teamspaces в Notion; внутри — папки, страницы и «Добавить».
-  const spaceTree = (s, isTeam) => { const exp = !collapsed.has(s.id); return html`
-    <${Row} key=${s.id} depth=${0} expandable expanded=${exp} selected=${isOn(route, 'space', s.id)} dropKey=${s.id}
-      onToggle=${() => toggle(s.id)} onOpen=${() => go({ type: 'space', id: s.id })}
-      icon=${isTeam ? html`<span class="space-tile">${s.icon || html`<${Icon} name="users" />`}</span>` : emoji(s.icon, 'layers')}
-      name=${renaming === s.id ? html`<${Rename} value=${s.name} commit=${(v) => S.updateSpace(s.id, { name: v })} />` : html`<span class="name">${s.name}</span>`}
-      trailing=${html`<button class="icon-btn" style="width:20px;height:20px;font-size:11px" onClick=${(e) => addMenu(e, s.id, null)} title="Добавить"><${Icon} name="plus" /></button>`}
-      onContext=${(e) => menu(e, [
-        { label: 'Новая страница', action: () => newPage(s.id, null) },
-        { label: 'Новая база данных', action: () => newDatabase(s.id, null) },
-        { label: 'Новая папка', action: () => newFolder(s.id, null) },
-        ...(S.spaceType(s) === 'team' ? [{ label: 'Новый проект', action: () => newProject(s.id) }] : []), '-',
-        { label: 'Переименовать', action: () => setRenaming(s.id) },
-        ...(s.shared ? [] : [{ label: 'Удалить', danger: true, action: () => remove('space', s) }])])}
-      extra=${dropProps(s.id, s.id, null)} />
-    <${Fold} open=${exp}>${children(s.id, null, 1)}
-      <button class="tree-add" style=${{ paddingLeft: 16 + 24 + 'px' }} onClick=${(e) => addMenu(e, s.id, null)}><${Icon} name="plus" /><span>Добавить</span></button><//>`; };
-  const sectionFor = (i) => html`
-    <button key=${i.id} class=${'side-row' + (isOn(route, i.id) ? ' on' : '')} onClick=${() => go({ type: i.id })}
-      onContextMenu=${(e) => { e.preventDefault(); menu(e, [{ label: `Скрыть «${i.title}»`, action: () => setVisible([i.id], false) }, { label: 'Настроить сайдбар…', action: customizeSidebar }]); }}>
-      <span class="ico"><${Icon} name=${i.icon} /></span><span class="grow ellipsis">${i.title}</span>
-      ${i.id === 'mail' && mail.unread() ? html`<span class="count">${mail.unread()}</span>` : null}
-      ${i.id === 'tasks' && myOpenTasks() ? html`<span class="count">${myOpenTasks()}</span>` : null}
-    </button>`;
 
   // «Настроить сайдбар» — всплывающее окно у кнопки внизу; открывается и ссылкой из «Что нового?».
   const customBtn = useRef();
@@ -299,35 +347,127 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
     return () => removeEventListener('saturn:customize-sidebar', show);
   }, []);
 
-  // Переключатель пространств, как в Notion: строка внизу сайдбара, меню со списком и созданием нового.
-  const switchSpace = (e) => {
-    const pick = (id) => { S.setActiveSpace(id); setCollapsed(new Set()); };
-    const team = db.spaces.filter((s) => S.spaceType(s) === 'team');
-    const personal = db.spaces.filter((s) => S.spaceType(s) !== 'team');
-    const row = (s) => ({ label: s.name, icon: html`<span>${s.icon || ''}</span>`, key: s.id === act?.id ? '✓' : undefined, action: () => pick(s.id) });
-    const items = [
-      ...(team.length ? [{ header: 'Командные' }, ...team.map(row)] : []),
-      ...(personal.length ? [{ header: 'Личные' }, ...personal.map(row)] : []),
-      ...(team.length || personal.length ? ['-'] : []),
-      { label: 'Новое пространство…', icon: 'plus', action: () => newSpaceDialog(pick) },
-    ];
-    menu(e.currentTarget, items, { width: 230 });
-  };
+  // Выбор пространства — вверху сайдбара: общие и личные, настройки текущего, новое пространство.
+  const pick = (id) => { S.setActiveSpace(id); setCollapsed(new Set()); go({ type: 'space', id }); };
+  const switchSpace = (e) => popover(e.currentTarget, (close) => html`<${SpaceSwitcher} close=${close} pick=${pick} />`, { width: 300, padding: 6 });
+  // ⌃1…⌃9 — сразу в пространство по порядку в панели.
+  useEffect(() => {
+    const key = (e) => {
+      if (!e.ctrlKey || e.metaKey || e.altKey || !/^Digit[1-9]$/.test(e.code)) return;
+      const s = orderedSpaces()[Number(e.code.slice(5)) - 1];
+      if (s) { e.preventDefault(); pick(s.id); }
+    };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  }, []);
+  const more = (e) => menu(e.currentTarget, [
+    { label: 'Встречи', icon: 'audio-lines', action: () => go({ type: 'meetings' }) },
+    { label: 'Приложения', icon: 'puzzle', action: () => go({ type: 'apps' }) },
+    { label: 'Saturn MCP', icon: 'waypoints', action: () => go({ type: 'mcp' }) },
+    '-',
+    { label: 'Что нового?', icon: 'gift', key: S.setting(SEEN_KEY) !== latest.version ? '●' : undefined, action: () => go({ type: 'whatsNew' }) },
+    { label: 'Настройки Saturn', icon: 'settings', action: () => go({ type: 'settings', id: 'general' }) },
+    { label: 'Настроить сайдбар…', icon: 'sliders-horizontal', action: customizeSidebar },
+  ], { width: 220 });
+  const meId = S.me()?.id;
+  const myTasks = db.tasks.filter((t) => !t.done && t.assignee === meId && t.spaceId === act?.id).length;
+  const navRow = (id, icon, title, count, onClick) => html`<button key=${id} class=${'side-row nav-row' + (isOn(route, id) ? ' on' : '')} onClick=${onClick || (() => go({ type: id }))}
+      onContextMenu=${ITEMS.some((i) => i.id === id) ? (e) => { e.preventDefault(); menu(e, [{ label: `Скрыть «${title}»`, action: () => setVisible([id], false) }, { label: 'Настроить сайдбар…', action: customizeSidebar }]); } : null}>
+    <span class="ico"><${Icon} name=${icon} /></span><span class="grow ellipsis">${title}</span>${count ? html`<span class="nav-count">${count}</span>` : null}</button>`;
+  const general = () => html`<${GroupHead} group="general" ids=${[]} >
+      <button class="icon-btn" style="width:22px;height:20px" title="Ещё: встречи, приложения, Saturn MCP" onClick=${more}><${Icon} name="ellipsis" />${S.setting(SEEN_KEY) !== latest.version ? html`<span class="more-dot"></span>` : null}</button><//>
+    <${Fold} open=${!folded().has('general')}>
+      ${navRow('dashboard', 'house', 'Главная')}
+      ${shows('mail') ? navRow('mail', 'mail', 'Почта', mail.unread()) : null}
+      ${shows('calendar') ? navRow('calendar', 'calendar', 'Календарь') : null}
+      ${shows('tasks') ? navRow('tasks', 'list-checks', 'Задачи', myTasks, () => { S.setSetting('tasks.project', 'all'); go({ type: 'tasks' }); }) : null}
+      ${act ? navRow('space-settings', 'users', S.isSpaceOwner(act) ? 'Настройки пространства' : 'О пространстве', 0, () => spaceSettings(act.id, S.spaceType(act) === 'team' ? 'members' : 'general')) : null}
+    <//>`;
 
   const pro = isPro();
+  const spaceProjects = act ? S.projects(act.id) : [];
+
+  const projectMenu = (e, p) => menu(e.currentTarget, [
+    { header: 'Проекты пространства' },
+    ...S.projects(p.spaceId).map((x) => ({ label: x.name, icon: html`<${ProjectTile} p=${x} size=${16} />`, key: x.id === p.id ? '✓' : x.code, action: () => go({ type: 'folder', id: x.id }) })),
+    '-',
+    { label: `Выйти в «${S.space(p.spaceId)?.name || 'пространство'}»`, icon: 'arrow-left', action: () => go({ type: 'space', id: p.spaceId }) },
+    ...(S.isSpaceOwner(S.space(p.spaceId)) ? [{ label: 'Настройки проекта…', icon: 'settings', action: () => spaceSettings(p.spaceId, 'projects') }] : []),
+  ], { width: 250 });
+  const projectNav = (p) => {
+    const open = db.tasks.filter((t) => t.projectId === p.id && !t.done).length;
+    const mine = db.tasks.filter((t) => t.projectId === p.id && !t.done && t.assignee === meId).length;
+    const tasksOf = () => { S.setSetting('tasks.project', p.id); go({ type: 'tasks' }); };
+    return html`
+      <div class="side-group static">Меню проекта</div>
+      <button class=${'side-row pill-row' + (isOn(route, 'folder', p.id) ? ' on' : '')} onClick=${() => go({ type: 'folder', id: p.id })}><span class="ico"><${Icon} name="layout-grid" /></span><span class="grow">Обзор</span></button>
+      <button class=${'side-row pill-row' + (isOn(route, 'tasks') ? ' on' : '')} onClick=${tasksOf}><span class="ico"><${Icon} name="list-checks" /></span><span class="grow">Задачи</span>${open ? html`<span class="nav-count">${open}</span>` : null}<${Icon} name="chevron-right" class="pill-chev" /></button>
+      ${mine ? html`<button class="side-row pill-row" onClick=${tasksOf}><span class="ico"><${Icon} name="user" /></span><span class="grow">Мои задачи</span><span class="nav-count">${mine}</span></button>` : null}
+      <div class="side-sep"></div>
+      <div class="side-group static"><span class="grow">Структура</span>${plus(p.spaceId, p.id)}</div>
+      <div class="proj-tree" ...${dropProps(p.id, p.spaceId, p.id)}>${children(p.spaceId, p.id, 0)}</div>`;
+  };
+
+  const spaceView = () => html`
+    ${general()}
+    ${act && shows('projects') && (spaceProjects.length || owner) ? html`<${GroupHead} group="projects" ids=${['projects']}>
+        ${owner ? html`<button class="icon-btn" style="width:20px;height:20px;font-size:11px" title="Новый проект" onClick=${() => newProject(act.id)}><${Icon} name="plus" /></button>` : null}<//>
+      <${Fold} open=${!folded().has('projects')}>
+        ${spaceProjects.map((p) => html`<button key=${p.id} class=${'side-row proj-row' + (S.projectOf(routeFolder)?.id === p.id ? ' on' : '')} onClick=${() => go({ type: 'folder', id: p.id })}
+            onContextMenu=${(e) => { e.preventDefault(); menu(e, [
+              { label: 'Открыть', action: () => go({ type: 'folder', id: p.id }) },
+              { label: 'Задачи проекта', action: () => { S.setSetting('tasks.project', p.id); go({ type: 'tasks' }); } },
+              ...(owner ? ['-', { label: 'Настройки проекта…', action: () => spaceSettings(act.id, 'projects') }, { label: 'Удалить проект', danger: true, action: () => remove('folder', p) }] : [])]); }}
+            ...${dropProps(p.id, act.id, p.id)}>
+          <span class="grip" aria-hidden="true"><${Icon} name="grip-vertical" /></span>
+          <${ProjectTile} p=${p} size=${20} /><span class="grow ellipsis">${p.name}</span>
+          ${p.code ? html`<span class="proj-code">${p.code}</span>` : null}
+        </button>`)}
+        ${!spaceProjects.length ? html`<button class="tree-add" onClick=${() => newProject(act.id)}><${Icon} name="plus" /><span>Создать проект</span></button>` : null}
+      <//>` : null}
+    ${act && shows('spaces') && !limited ? html`<${GroupHead} group="spaces" ids=${['spaces']} title="Страницы">${plus(act.id, null)}<//>
+      <${Fold} open=${!folded().has('spaces')}><div ...${dropProps(act.id, act.id, null)}>${children(act.id, null, 0, { skipProjects: true })}</div>
+        <button class="tree-add" onClick=${(e) => addMenu(e, act.id, null)}><${Icon} name="plus" /><span>Добавить</span></button><//>` : null}
+    ${shows('ext') && db.sharedPages.length ? html`<${GroupHead} group="ext" ids=${['ext']} />
+      <${Fold} open=${!folded().has('ext')}>${db.sharedPages.map((p) => html`
+        <button key=${p.id} class=${'side-row side-ext' + (isOn(route, 'page', p.id) ? ' on' : '')} onClick=${() => go({ type: 'page', id: p.id })} title=${`От ${p.owner?.name || p.owner?.email || 'владельца'}`}>
+          <span class="ico">${p.icon ? html`<span>${p.icon}</span>` : html`<${Icon} name="file-text" />`}</span>
+          <span class="grow side-ext-text"><span class="ellipsis">${S.title(p)}</span><span class="side-ext-owner">${p.owner?.name || p.owner?.email || ''}</span></span>
+        </button>`)}<//>` : null}
+    ${shows('events') ? html`<${GroupHead} group="events" ids=${['events']} />
+      <${Fold} open=${!folded().has('events')}>${!S.db.calAccounts.length
+        ? html`<button class="side-row side-muted" onClick=${connectCalendar}><span class="ico"><${Icon} name="plus" /></span><span class="grow ellipsis">Подключить календарь</span></button>`
+        : soon.length ? soon.map((e) => html`<button key=${e.id} class="side-event" onClick=${() => go({ type: 'calendar' })} title=${e.title}>
+            <span class="side-event-bar" style=${{ background: e.color || 'var(--accent)' }}></span>
+            <span class="grow"><span class="ellipsis side-event-title">${e.title || 'Без названия'}</span><span class="side-event-time">${time(e)}</span></span></button>`)
+        : html`<div class="tree-empty" style="padding-left:9px">Ближайших событий нет</div>`}<//>` : null}`;
 
   return html`<aside class=${'sidebar' + (mobileOpen ? ' open' : '') + (hiddenSide ? ' collapsed' : '')} inert=${hiddenSide && !mobileOpen}>
     <div class="side-inner">
     <div class="side-top">
-      <div class="side-brand">
-        <span class="side-logo" aria-hidden="true"></span><span class="grow">saturn</span>
-        <button class="icon-btn side-collapse" title="Скрыть сайдбар (⌘\\)" onClick=${onCollapse}><${Icon} name="panel-left" /></button>
-      </div>
+      ${project ? html`<div class="side-head proj-card">
+        <${ProjectTile} p=${project} size=${36} />
+        <button class="grow head-text" onClick=${(e) => projectMenu(e, project)} title="Проекты пространства">
+          <span class="head-name ellipsis">${project.name}<${Icon} name="chevron-down" /></span>
+          <span class="head-sub ellipsis">Проект${project.code ? ' · ' + project.code : ''} · ${S.space(project.spaceId)?.name || ''}</span>
+        </button>
+        <button class="icon-btn head-btn" title="Выйти в пространство" aria-label="Выйти в пространство" onClick=${() => go({ type: 'space', id: project.spaceId })}><${Icon} name="arrow-left" /></button>
+        <button class="icon-btn head-btn side-collapse" title="Скрыть сайдбар (⌘\\)" onClick=${onCollapse}><${Icon} name="panel-left" /></button>
+      </div>` : html`<div class="side-head">
+        <button class="space-card" onClick=${switchSpace} title="Переключить пространство (⌃1…⌃9)">
+          <${SpaceIcon} s=${act} size=${36} />
+          <span class="grow head-text">
+            <span class="head-name ellipsis">${act?.name || 'Пространство'}</span>
+            <span class="head-sub ellipsis">${act ? spaceSub(act) : ''}</span>
+          </span>
+          <${Icon} name="chevrons-up-down" class="head-chev" />
+        </button>
+        <button class="icon-btn head-btn side-collapse" title="Скрыть сайдбар (⌘\\)" onClick=${onCollapse}><${Icon} name="panel-left" /></button>
+      </div>`}
       <label class="field side-search"><${Icon} name="search" style=${{ color: 'var(--muted)', fontSize: '13px' }} />
         <input value=${query} onInput=${(e) => setQuery(e.target.value)} placeholder="Поиск" onKeyDown=${(e) => { if (e.key === 'Escape') { setQuery(''); e.target.blur(); } }} />
         ${query ? html`<button class="icon-btn" style="width:18px;height:18px" onClick=${() => setQuery('')}><${Icon} name="x" /></button>` : html`<kbd>⌘K</kbd>`}
       </label>
-      ${!hits ? html`<${Dock} items=${MAIN} route=${route} go=${go} taskCount=${myOpenTasks()} />` : null}
     </div>
     <div class="side-scroll">
       ${hits ? html`<div class="side-hits">
@@ -336,25 +476,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
           <div class="row" style="gap:6px">${h.page.icon ? html`<span>${h.page.icon}</span>` : null}<span class="ellipsis" style="font-weight:500;font-size:13px">${S.title(h.page)}</span></div>
           ${h.snippet ? html`<div class="muted" style="font-size:11.5px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${highlighted(h.snippet)}</div>` : null}
         </button>`)}
-      </div>` : html`
-        ${shows('events') ? html`<${GroupHead} group="events" ids=${['events']} />
-          <${Fold} open=${!folded().has('events')}>${!S.db.calAccounts.length
-            ? html`<button class="side-row side-muted" onClick=${connectCalendar}><span class="ico"><${Icon} name="plus" /></span><span class="grow ellipsis">Подключить календарь</span></button>`
-            : soon.length ? soon.map((e) => html`<button key=${e.id} class="side-event" onClick=${() => go({ type: 'calendar' })} title=${e.title}>
-                <span class="side-event-bar" style=${{ background: e.color || 'var(--accent)' }}></span>
-                <span class="grow"><span class="ellipsis side-event-title">${e.title || 'Без названия'}</span><span class="side-event-time">${time(e)}</span></span></button>`)
-            : html`<div class="tree-empty" style="padding-left:9px">Ближайших событий нет</div>`}<//>` : null}
-        ${shows('spaces') && act && visibleSpace(act) ? html`<${GroupHead} group="spaces" ids=${['spaces']} />
-          <${Fold} open=${!folded().has('spaces')}>${spaceTree(act, actTeam)}<//>` : null}
-        ${shows('ext') && db.sharedPages.length ? html`<${GroupHead} group="ext" ids=${['ext']} />
-          <${Fold} open=${!folded().has('ext')}>${db.sharedPages.map((p) => html`
-            <button key=${p.id} class=${'side-row side-ext' + (isOn(route, 'page', p.id) ? ' on' : '')} onClick=${() => go({ type: 'page', id: p.id })} title=${`От ${p.owner?.name || p.owner?.email || 'владельца'}`}>
-              <span class="ico">${p.icon ? html`<span>${p.icon}</span>` : html`<${Icon} name="file-text" />`}</span>
-              <span class="grow side-ext-text"><span class="ellipsis">${S.title(p)}</span><span class="side-ext-owner">${p.owner?.name || p.owner?.email || ''}</span></span>
-            </button>`)}<//>` : null}
-        ${tools.length ? html`<${GroupHead} group="tools" ids=${tools.map((i) => i.id)} />
-          <${Fold} open=${!folded().has('tools')}>${tools.map(sectionFor)}<//>` : null}
-      `}
+      </div>` : project ? projectNav(project) : spaceView()}
     </div>
     <div class="side-bottom">
       <${FirstSteps} go=${go} />
@@ -362,21 +484,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
         onContextMenu=${(e) => { e.preventDefault(); menu(e, [{ label: 'Скрыть «Карточка Saturn Pro»', action: () => setVisible(['pro'], false) }]); }}>
         <${Moment}><div class="pro-strip"><span>Saturn <em>Pro</em></span><span class="grow"></span><span class="pro-note">ИИ и синхронизация</span><${Icon} name="arrow-up-right" /></div><//>
       </button>` : null}
-      <${MeetingControl} />
-      ${shows('whatsNew') ? html`<button class=${'side-row' + (isOn(route, 'whatsNew') ? ' on' : '')} onClick=${() => go({ type: 'whatsNew' })}
-        onContextMenu=${(e) => { e.preventDefault(); menu(e, [{ label: 'Скрыть «Что нового?»', action: () => setVisible(['whatsNew'], false) }, { label: 'Настроить сайдбар…', action: customizeSidebar }]); }}>
-        <span class="ico"><${Icon} name="gift" /></span><span class="grow ellipsis">Что нового?</span>
-        ${S.setting(SEEN_KEY) !== latest.version ? html`<span class="side-dot"></span>` : null}
-      </button>` : null}
-      <button class="side-row space-switch" onClick=${switchSpace} title="Переключить пространство">
-        <span class="ico">${act?.icon ? html`<span>${act.icon}</span>` : html`<${Icon} name=${actTeam ? 'users' : 'lock-keyhole'} />`}</span>
-        <span class="grow ellipsis">${act?.name || 'Пространство'}</span>
-        <${Icon} name="chevrons-up-down" style=${{ color: 'var(--muted)', flex: 'none' }} />
-      </button>
-      <div class="row" style="gap:2px">
-        <button class="side-row" onClick=${() => go({ type: 'settings', id: 'general' })}><span class="ico"><${Icon} name="settings" /></span>Настройки</button>
-        <button class="icon-btn" ref=${customBtn} style="width:30px;height:30px" title="Настроить сайдбар" onClick=${customizeSidebar}><${Icon} name="sliders-horizontal" /></button>
-      </div>
+      <button class="side-row side-customize" ref=${customBtn} onClick=${customizeSidebar}><span class="ico"><${Icon} name="sliders-horizontal" /></span><span class="grow ellipsis">Настроить сайдбар</span></button>
     </div>
     </div>
   </aside>`;

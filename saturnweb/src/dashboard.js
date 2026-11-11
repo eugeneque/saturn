@@ -4,7 +4,7 @@ import * as S from './store.js';
 import { WidgetCard } from './legacy-dashboard.js';
 import { KINDS as REGISTRY, defaultSize } from './widgets/kinds.js';
 import { open } from './workspace.js';
-const CURATED = ['weather', 'mail', 'calendar', 'news'];
+const CURATED = ['weather', 'mail', 'calendar', 'rates'];
 const KINDS = Object.keys(REGISTRY);
 const TITLES = Object.fromEntries(Object.entries(REGISTRY).map(([k, v]) => [k, v[0]]));
 export function DashboardView() {

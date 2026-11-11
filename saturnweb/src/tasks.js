@@ -1,12 +1,12 @@
-// Раздел «Задачи»: канбан командного пространства — колонки «К выполнению / В работе / Готово»,
-// карточки с тегами, исполнителем, сроком и подзадачами, перетаскивание между колонками и drawer
-// деталей справа. В личном пространстве раздел скрыт из инструментов (сайдбар), по прямой ссылке —
-// предложение переключиться на командное. Любую задачу можно «Превратить в страницу».
+// Раздел «Задачи»: канбан пространства — колонки «К выполнению / В работе / Готово», карточки с тегами,
+// исполнителем, сроком и подзадачами, перетаскивание между колонками и drawer деталей справа.
+// Задачи привязаны к проектам: у каждой — ключ вида SYNT-12 (код проекта + номер, номер выдаёт сервер),
+// его можно упомянуть на странице. Вверху — фильтр по проекту. Любую задачу можно «Превратить в страницу».
 import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
 import { fromMarkdown, toJson } from './blocks.js';
-import { newSpaceDialog } from './sidebar.js';
+import { newProjectDialog } from './spacesettings.js';
 import * as S from './store.js';
-import { confirmBox, html, Icon, menu, popover, SaturnMascot, SectionHead, toast, useInterval } from './ui.js';
+import { confirmBox, html, Icon, menu, popover, SectionHead, toast, useInterval } from './ui.js';
 import { open } from './workspace.js';
 
 // MARK: - Модель
@@ -41,6 +41,23 @@ const COLUMNS = [
   { id: 'done', title: 'Готово', color: '#30D158' },
 ];
 const statusOf = (t) => t.status || (t.done ? 'done' : 'todo');
+
+/** Открыть задачу из упоминания на странице: доска нужного проекта и карточка справа. */
+let pendingOpen = null;
+export function openTask(t) {
+  if (!t) return;
+  pendingOpen = t.id;
+  if (t.spaceId && t.spaceId !== S.activeSpaceId()) S.setActiveSpace(t.spaceId);
+  if (t.projectId) S.setSetting('tasks.project', t.projectId);
+  open({ type: 'tasks' });
+  dispatchEvent(new Event('saturn:open-task'));
+}
+
+/** Задачи для упоминаний в редакторе: только с ключом (в проекте с кодом). */
+export const taskIndex = () => S.db.tasks.filter((t) => S.taskKey(t)).map((t) => {
+  const who = t.assignee && Object.values(S.db.members).flat().find((m) => m.id === t.assignee);
+  return { key: S.taskKey(t), title: t.title, status: statusOf(t), project: S.folder(t.projectId)?.name || '', assignee: who ? who.name || who.email : '' };
+});
 
 const byDue = (a, b) => (a.due ?? Infinity) - (b.due ?? Infinity) || (a.created ?? 0) - (b.created ?? 0);
 
@@ -121,6 +138,7 @@ function BoardCard({ t, index, fresh, members, onOpen }) {
       onClick=${() => onOpen(t)} tabindex="0"
       onKeyDown=${(e) => { if (e.key === 'Enter') onOpen(t); }}>
     ${t.tags?.length ? html`<div class="board-tags">${t.tags.map((tag) => html`<span key=${tag} class="tag-chip" style=${{ '--tc': tagColor(tag) }}>${tag}</span>`)}</div>` : null}
+    ${S.taskKey(t) ? html`<div class="task-key">${S.taskKey(t)}</div>` : null}
     <div class="board-title">${t.title}</div>
     ${t.notes ? html`<div class="board-notes">${t.notes}</div>` : null}
     <div class="row board-foot">
@@ -194,6 +212,20 @@ function Drawer({ t, space, close, onConvert }) {
           onKeyDown=${(e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.target.blur(); } }}
           onBlur=${(e) => { const v = e.target.value.trim(); if (v && v !== t.title) patch({ title: v }); else e.target.value = t.title; fitTitle(e.target); }} />
         <button class="icon-btn" onClick=${close} title="Закрыть"><${Icon} name="x" size=${16} /></button>
+      </div>
+
+      ${S.taskKey(t) ? html`<div class="row" style="gap:8px;margin-top:-6px">
+        <button class="task-key as-btn" title="Скопировать ключ" onClick=${() => navigator.clipboard.writeText(S.taskKey(t)).then(() => toast(`Ключ ${S.taskKey(t)} скопирован — вставьте его на страницу`))}>${S.taskKey(t)} <${Icon} name="copy" size=${10} /></button></div>` : null}
+
+      <div class="drawer-sec">
+        <span class="drawer-label">Проект</span>
+        <button class="drawer-row as-btn" onClick=${(e) => menu(e.currentTarget, [
+          ...(space.projects ? [] : [{ label: 'Без проекта', icon: 'circle', action: () => patch({ projectId: null }) }]),
+          ...S.projects(space.id).map((p) => ({ label: p.name, icon: 'kanban', key: p.code, action: () => patch({ projectId: p.id }) }))])}>
+          <${Icon} name="kanban" size=${14} style=${{ color: 'var(--muted)' }} />
+          <span class="grow ellipsis">${S.folder(t.projectId)?.name || 'Без проекта'}</span>
+          <${Icon} name="chevron-down" size=${13} style=${{ color: 'var(--muted)' }} />
+        </button>
       </div>
 
       <div class="drawer-sec">
@@ -278,7 +310,7 @@ function Drawer({ t, space, close, onConvert }) {
 
 // MARK: - Композер
 
-function Composer({ spaceId, onAdd, inputRef }) {
+function Composer({ spaceId, projectId, onAdd, inputRef }) {
   const [title, setTitle] = useState('');
   const [priority, setPriority] = useState('none');
   const [due, setDue] = useState(null);
@@ -286,7 +318,7 @@ function Composer({ spaceId, onAdd, inputRef }) {
   const submit = () => {
     const v = title.trim();
     if (!v) return;
-    onAdd({ title: v, priority, due, status: 'todo', spaceId });
+    onAdd({ title: v, priority, due, status: 'todo', spaceId, projectId: projectId || null });
     setTitle(''); setPriority('none'); setDue(null);
   };
   return html`<div class="task-composer">
@@ -307,7 +339,12 @@ function Composer({ spaceId, onAdd, inputRef }) {
 
 function Board({ space }) {
   const db = S.useData();
-  const [openId, setOpenId] = useState(null);
+  const [openId, setOpenId] = useState(() => { const id = pendingOpen; pendingOpen = null; return id; });
+  useEffect(() => {
+    const take = () => { if (pendingOpen) { setOpenId(pendingOpen); pendingOpen = null; } };
+    addEventListener('saturn:open-task', take);
+    return () => removeEventListener('saturn:open-task', take);
+  }, []);
   const [doneOpen, setDoneOpen] = useState(false);
   const [overCol, setOverCol] = useState(null);
   const [quick, setQuick] = useState(null); // колонка быстрого добавления через «+»
@@ -322,7 +359,12 @@ function Board({ space }) {
     return now - entered.current.get(key) < 700;
   };
 
-  const tasks = db.tasks.filter((t) => t.spaceId === space.id);
+  const projects = S.projects(space.id);
+  const chosen = S.setting('tasks.project');
+  // Фильтр по проекту: выбранный, «все» или (участнику с доступом к части проектов) — первый доступный.
+  const filter = projects.some((p) => p.id === chosen) ? chosen : space.projects ? projects[0]?.id ?? null : null;
+  const setFilter = (id) => S.setSetting('tasks.project', id || 'all');
+  const tasks = db.tasks.filter((t) => t.spaceId === space.id && (!filter || t.projectId === filter));
   const members = db.members[space.id] || [];
   const meId = S.me()?.id;
   const myCount = tasks.filter((t) => !t.done && t.assignee === meId).length;
@@ -330,7 +372,7 @@ function Board({ space }) {
   /** Задача → страница: содержимое задачи становится страницей в этом пространстве, задача закрывается. */
   const convert = (t) => {
     const content = t.notes ? toJson(fromMarkdown(t.notes)) : '';
-    const id = S.createPage(t.spaceId || space.id, null, t.title, content);
+    const id = S.createPage(t.spaceId || space.id, t.projectId || null, t.title, content);
     S.deleteTask(t.id);
     setOpenId(null);
     open({ type: 'page', id });
@@ -352,7 +394,7 @@ function Board({ space }) {
   const submitQuick = () => {
     const v = quickTitle.trim();
     if (!v) { setQuick(null); return; }
-    const t = S.createTask({ title: v, status: quick, spaceId: space.id });
+    const t = S.createTask({ title: v, status: quick, spaceId: space.id, projectId: filter });
     setQuick(null); setOpenId(t.id);
   };
 
@@ -360,10 +402,15 @@ function Board({ space }) {
   const openTask = openId ? db.tasks.find((t) => t.id === openId) : null;
 
   return html`<div class="scroll"><div class="tasks-view board-view">
-    <${SectionHead} label="Командная работа" title="Задачи" italic=${space.name}
-      subtitle="Канбан пространства: перетаскивайте карточки между колонками, назначайте исполнителей, сроки и теги. Нажмите на карточку, чтобы открыть детали.">
+    <${SectionHead} label=${filter ? `Проект · ${S.folder(filter)?.code || ''}` : 'Задачи пространства'} title="Задачи" italic=${filter ? S.folder(filter)?.name : space.name}
+      subtitle="Перетаскивайте карточки между колонками, назначайте исполнителей и сроки. Ключ задачи (например, SYNT-12) можно упомянуть на странице — через «/» → «Упомянуть задачу».">
       ${myCount ? html`<span class="task-chip" title="Назначено на вас"><${Icon} name="user" size=${11} /> На мне: ${myCount}</span>` : null}<//>
-    <${Composer} spaceId=${space.id} inputRef=${composerRef} onAdd=${(data) => S.createTask(data)} />
+    <div class="task-projects">
+      ${space.projects ? null : html`<button class=${'code-chip' + (!filter ? ' on' : '')} onClick=${() => setFilter(null)}>Все</button>`}
+      ${projects.map((p) => html`<button key=${p.id} class=${'code-chip' + (filter === p.id ? ' on' : '')} onClick=${() => setFilter(p.id)}>${p.code ? p.code + ' · ' : ''}${p.name}</button>`)}
+      ${S.isSpaceOwner(space) ? html`<button class="code-chip" title="Новый проект" onClick=${() => newProjectDialog(space.id, (id) => setFilter(id))}><${Icon} name="plus" size=${11} /> Проект</button>` : null}
+    </div>
+    <${Composer} spaceId=${space.id} projectId=${filter} inputRef=${composerRef} onAdd=${(data) => S.createTask(data)} />
     <div class="board">
         ${COLUMNS.map((c) => {
           const list = colTasks(c);
@@ -397,29 +444,12 @@ function Board({ space }) {
   </div></div>`;
 }
 
-// MARK: - Личное пространство: раздел недоступен
-
-function TasksUpsell() {
-  const team = S.db.spaces.filter((s) => S.spaceType(s) === 'team');
-  return html`<div class="scroll"><div class="tasks-view">
-    <div class="tasks-empty">
-      <${SaturnMascot} size=${56} planet=${S.setting('saturn.planet') || 'sky'} ring=${S.setting('saturn.ring') || 'violet'} />
-      <div style="font-weight:600">Задачи — часть командного пространства</div>
-      <div class="muted" style="max-width:360px;text-align:center">Переключитесь на командное пространство внизу сайдбара — там доска с колонками, исполнителями, сроками и тегами.</div>
-      ${team.length
-        ? html`<div class="row" style="gap:8px;flex-wrap:wrap;justify-content:center">
-            ${team.map((s) => html`<button key=${s.id} class="btn" onClick=${() => S.setActiveSpace(s.id)}>${s.icon ? html`<span>${s.icon} </span>` : null}${s.name}</button>`)}</div>`
-        : html`<button class="btn primary" onClick=${() => newSpaceDialog((id) => S.setActiveSpace(id))}>Создать командное пространство</button>`}
-    </div>
-  </div></div>`;
-}
-
 // MARK: - Раздел
 
 export function TasksView() {
   S.useData();
   useInterval(() => S.pullChanges(), 60_000);
   const space = S.activeSpace();
-  if (S.spaceType(space) !== 'team') return html`<${TasksUpsell} />`;
+  if (!space) return html`<div class="empty-state">Нет пространства</div>`;
   return html`<${Board} key=${space.id} space=${space} />`;
 }

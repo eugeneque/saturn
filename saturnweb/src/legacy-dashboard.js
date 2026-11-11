@@ -58,7 +58,7 @@ export function WidgetCard({ w, editing, onDrag, dragging, onDropOn }) {
 
 function shift(w, by) {
   const ids = S.db.widgets.map((x) => x.id);
-  const visible = S.db.widgets.filter(x => ['weather','mail','calendar','news'].includes(x.kind)).map(x => x.id);
+  const visible = S.db.widgets.filter(x => ['weather','mail','calendar','rates'].includes(x.kind)).map(x => x.id);
   const at = visible.indexOf(w.id), next = at + by;
   if (next < 0 || next >= visible.length) return;
   const i = ids.indexOf(w.id), j = ids.indexOf(visible[next]);
@@ -75,7 +75,7 @@ function Gallery({ close, excluded = [] }) {
   const [q, setQ] = useState('');
   const [size, setSize] = useState(2);
   const [style, setStyle] = useState('color');
-  const list = Object.keys(KINDS).filter((k) => ['weather','mail','calendar','news'].includes(k) && !excluded.includes(k) && (cat === 'all' || kindInfo(k).category === cat) &&
+  const list = Object.keys(KINDS).filter((k) => ['weather','mail','calendar','rates'].includes(k) && !excluded.includes(k) && (cat === 'all' || kindInfo(k).category === cat) &&
     (!q || (kindInfo(k).title + ' ' + kindInfo(k).subtitle).toLowerCase().includes(q.toLowerCase())));
   return html`<div class="modal-head row"><div class="grow"><div style="font:700 26px var(--sans)">Библиотека виджетов</div>
       <div class="muted">4 виджета, у каждого три размера и два стиля</div></div>
@@ -115,7 +115,7 @@ export function DashboardView() {
   const groups = [
     { title: 'Продолжить работу', description: 'Страницы и записи, к которым легко вернуться', kinds: ['recent', 'quickNote', 'dailyNote', 'spaces', 'search', 'discovery'] },
     { title: 'На сегодня', description: 'Задачи, встречи и входящие', kinds: ['tasks', 'calendar', 'mail', 'focus', 'quickActions'] },
-    { title: 'Обзор', description: 'Дополнительная информация и инструменты', kinds: ['greeting', 'saturn', 'weather', 'rates', 'worldClock', 'news', 'stats', 'system', 'music'] },
+    { title: 'Обзор', description: 'Дополнительная информация и инструменты', kinds: ['greeting', 'saturn', 'weather', 'rates', 'worldClock', 'stats', 'system', 'music'] },
   ];
   const known = new Set(groups.flatMap((g) => g.kinds));
   const renderGrid = (items) => html`<div class="wgrid" onDragEnd=${end} onDrop=${(e) => { e.preventDefault(); end(); }}>

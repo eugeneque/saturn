@@ -10,7 +10,7 @@ import { toast } from './ui.js';
 export const db = {
   spaces: [], folders: [], pages: [], invitations: [], team: [], widgets: [], settings: {}, events: [], models: [],
   mailAccounts: [], mailFolders: [], calAccounts: [], meetings: [], secrets: new Set(), tasks: [],
-  sharedPages: [], members: {},
+  sharedPages: [], members: {}, linkedPages: [],
 };
 
 let version = 0;
@@ -40,7 +40,7 @@ const send = (path, body) => {
 export async function reload() {
   const b = await api('/v1/w/bootstrap');
   db.invitations = b.invitations || [];
-  /** Пространства, где кроме вас есть люди (или приглашения): в сайдбаре — «Командные». */
+  /** Пространства, где кроме вас есть люди (или приглашения): в переключателе — «Общие». */
   db.team = b.team || [];
   db.spaces = b.space.sort(bySort);
   db.folders = b.folder.sort((a, b2) => bySort(a, b2) || a.name.localeCompare(b2.name));
@@ -51,7 +51,9 @@ export async function reload() {
   // Время правки каждой страницы на сервере: что стало новее — изменили на другом устройстве.
   const remote = new Set(b.pages.filter((p) => serverUpdated.has(p.id) && p.updated > serverUpdated.get(p.id)).map((p) => p.id));
   serverUpdated = new Map(b.pages.map((p) => [p.id, p.updated]));
-  db.widgets = b.widget.sort(bySort);
+  // Раздела «Новости» больше нет — его виджеты убираем и с сервера.
+  for (const w of b.widget.filter((x) => x.kind === 'news')) deleteRecord('widget', w.id);
+  db.widgets = b.widget.filter((x) => x.kind !== 'news').sort(bySort);
   db.settings = Object.fromEntries(b.setting.map((s) => [s.id, s.value]));
   // Словаря имён больше нет — сохранённые в нём фамилии удаляем с сервера.
   if ('meetings.glossary' in db.settings) { delete db.settings['meetings.glossary']; deleteRecord('setting', 'meetings.glossary'); }
@@ -68,6 +70,9 @@ export async function reload() {
   // Чужие страницы, открытые мне по приглашению: живут в списке «Сторонние», но открываются как обычные.
   // spaceId у них — чужое пространство, поэтому ни в одно дерево не попадут.
   db.pages = [...db.pages, ...db.sharedPages.filter((sp) => !db.pages.some((p) => p.id === sp.id))];
+  // Записи встреч коллег, упомянутые на страницах наших пространств: только чтение, в деревьях их нет.
+  db.linkedPages = b.linkedPages || [];
+  db.pages = [...db.pages, ...db.linkedPages.filter((lp) => !db.pages.some((p) => p.id === lp.id))];
   changed();
   if ([...sync().pages.keys()].some(id => sync().busy(id))) { clearTimeout(flushTimer); flushTimer = setTimeout(flushPages, 1000); }
   if (remote.size) remoteListeners.forEach((fn) => fn(remote));
@@ -113,12 +118,29 @@ export function pageCount(folderId) {
 }
 
 // Пространства
-/** Тип: личное (только вы) или командное (раздел «Задачи», приглашения). Явное поле type, иначе — по участникам. */
-export const spaceType = (s) => (s ? (s.type || ((s.shared || db.team.includes(s.id)) ? 'team' : 'personal')) : 'personal');
-/** Пространство, выбранное в переключателе внизу сайдбара. */
+/** Тип: личное (только вы) или общее (участники, приглашения). Явное поле type, иначе — по участникам. */
+export const spaceType = (s) => (s ? (s.type === 'meetings' ? 'personal' : s.type || ((s.shared || db.team.includes(s.id)) ? 'team' : 'personal')) : 'personal');
+/**
+ * Служебное хранилище записей встреч: личное, в переключателе пространств его нет — у встреч свой раздел.
+ * Старые аккаунты: пространство «Встречи», где нет ничего, кроме записей встреч.
+ */
+export function isMeetingsSpace(s) {
+  if (!s) return false;
+  if (s.type === 'meetings') return true;
+  if (s.shared || s.name !== 'Встречи') return false;
+  const meetingPages = new Set(db.meetings.map((m) => m.pageId));
+  const pages = db.pages.filter((p) => p.spaceId === s.id);
+  return !db.folders.some((f) => f.spaceId === s.id) && pages.every((p) => meetingPages.has(p.id));
+}
+/** Пространства для переключателя: без служебного хранилища встреч. */
+export const workSpaces = () => db.spaces.filter((s) => !isMeetingsSpace(s));
+/** Создатель пространства — его администратор: настройки, участники, доступы, удаление проектов. */
+export const isSpaceOwner = (s) => !!s && !s.shared;
+/** Пространство, выбранное в переключателе вверху сайдбара. */
 export const activeSpaceId = () => {
   const id = setting('space.active');
-  return db.spaces.some((s) => s.id === id) ? id : (db.spaces[0]?.id ?? null);
+  const list = workSpaces();
+  return list.some((s) => s.id === id) ? id : (list[0]?.id ?? db.spaces[0]?.id ?? null);
 };
 export const activeSpace = () => space(activeSpaceId());
 export function setActiveSpace(id) { if (space(id)) setSetting('space.active', id); }
@@ -144,10 +166,10 @@ export function deleteSpace(id) {
   changed(); deleteRecord('space', id);
 }
 
-// Папки
-/** type: 'folder' (может быть вложена в проект) или 'project' (только корень пространства). */
-export function createFolder(spaceId, parentId = null, name = 'Новая папка', type = 'folder') {
-  const f = { id: uid(), spaceId, parentId, name, type: type === 'project' ? 'project' : 'folder', sort: Date.now() };
+// Папки и проекты
+/** type: 'folder' (может быть вложена в проект) или 'project' (только корень пространства, со своим кодом задач). */
+export function createFolder(spaceId, parentId = null, name = 'Новая папка', type = 'folder', extra = {}) {
+  const f = { id: uid(), spaceId, parentId, name, type: type === 'project' ? 'project' : 'folder', ...extra, sort: Date.now() };
   db.folders.push(f); changed(); putRecord('folder', f, f.sort);
   return f.id;
 }
@@ -155,6 +177,60 @@ export function renameFolder(id, name) {
   const f = folder(id); if (!f) return;
   f.name = name; changed(); putRecord('folder', f, f.sort);
 }
+export function updateFolder(id, patch) {
+  const f = folder(id); if (!f) return;
+  Object.assign(f, patch); changed(); return putRecord('folder', f, f.sort);
+}
+/** Перенос папки в другую папку того же пространства (проект остаётся в корне). */
+export function moveFolder(id, parentId) {
+  const f = folder(id); if (!f || f.type === 'project' || f.id === parentId) return;
+  if (parentId && folderPath(parentId).some((x) => x.id === id)) return;
+  f.parentId = parentId ?? null; changed(); putRecord('folder', f, f.sort);
+}
+/** Проекты пространства. */
+export const projects = (spaceId) => db.folders.filter((f) => f.spaceId === spaceId && f.type === 'project' && !f.parentId);
+/** Проект, в котором лежит папка или страница (корень цепочки папок), или null. */
+export function projectOf(folderId) {
+  const root = folderPath(folderId)[0];
+  return root?.type === 'project' ? root : null;
+}
+export const projectOfPage = (p) => (p ? projectOf(p.folderId) : null);
+/** Все страницы проекта, включая вложенные папки. */
+export const pagesOfProject = (projectId) => db.pages.filter((p) => projectOf(p.folderId)?.id === projectId);
+
+const TRANSLIT = { а: 'A', б: 'B', в: 'V', г: 'G', д: 'D', е: 'E', ё: 'E', ж: 'ZH', з: 'Z', и: 'I', й: 'Y', к: 'K', л: 'L', м: 'M', н: 'N', о: 'O', п: 'P', р: 'R', с: 'S', т: 'T', у: 'U', ф: 'F', х: 'KH', ц: 'TS', ч: 'CH', ш: 'SH', щ: 'SCH', ъ: '', ы: 'Y', ь: '', э: 'E', ю: 'YU', я: 'YA' };
+const latin = (s) => [...s.toLowerCase()].map((c) => TRANSLIT[c] ?? c.toUpperCase()).join('').replace(/[^A-Z0-9 ]/g, ' ');
+/**
+ * Варианты кода задач по названию проекта: «Синетрон» → SINT, SNTR, SINET…; «Карат» → KART, KRT, KARAT.
+ * Только свободные в пространстве, от 2 до 5 символов, с буквы.
+ */
+export function suggestCodes(name, spaceId, exceptId = null) {
+  const words = latin(name || '').split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const all = words.join('');
+  const consonants = (w) => w[0] + w.slice(1).replace(/[AEIOUY]/g, '');
+  const out = [];
+  const single = [];
+  single.push(all.slice(0, 3) + (all.slice(3).replace(/[AEIOUY]/g, '')[0] || ''), consonants(all).slice(0, 4), all.slice(0, 4), consonants(all).slice(0, 3), all.slice(0, 5));
+  // Несколько слов — сначала аббревиатуры, затем варианты по первому слову.
+  if (words.length > 1) out.push(words.map((w) => w[0]).join('').slice(0, 5), (words[0].slice(0, 2) + words.slice(1).map((w) => w[0]).join('')).slice(0, 5));
+  out.push(...single);
+  const taken = new Set(projects(spaceId).filter((p) => p.id !== exceptId).map((p) => String(p.code || '').toUpperCase()));
+  const valid = (c) => /^[A-Z][A-Z0-9]{1,4}$/.test(c) && !taken.has(c);
+  const unique = [...new Set(out.map((c) => c.replace(/[^A-Z0-9]/g, '')))].filter(valid);
+  // Все варианты заняты — добавляем цифру.
+  for (let i = 2; unique.length < 3 && i < 10; i++) { const c = (consonants(all).slice(0, 3) + i).slice(0, 5); if (valid(c) && !unique.includes(c)) unique.push(c); }
+  return unique.slice(0, 4);
+}
+export function createProject(spaceId, name, code) {
+  return createFolder(spaceId, null, name, 'project', { code: (code || '').toUpperCase() });
+}
+/** Ключ задачи: SYNT-12; у задачи без проекта ключа нет. */
+export function taskKey(t) {
+  const p = t?.projectId && folder(t.projectId);
+  return p?.code && t.number ? `${p.code}-${t.number}` : '';
+}
+export const taskByKey = (key) => db.tasks.find((t) => taskKey(t) === String(key).toUpperCase());
 export function deleteFolder(id) {
   const ids = [id];
   for (let i = 0; i < ids.length; i++) for (const f of db.folders) if (f.parentId === ids[i]) ids.push(f.id);
@@ -267,9 +343,10 @@ export function setAllWidgetsStyle(style) {
 export function createTask(data) {
   const now = Date.now();
   const status = data.status || (data.done ? 'done' : 'todo');
-  const t = { notes: '', done: false, due: null, priority: 'none', spaceId: null, pageId: null, assignee: null, tags: [], subtasks: [], ...data, status, done: status === 'done', id: uid(), created: now, sort: now };
+  const t = { notes: '', done: false, due: null, priority: 'none', spaceId: null, projectId: null, pageId: null, assignee: null, tags: [], subtasks: [], ...data, status, done: status === 'done', id: uid(), created: now, sort: now };
   db.tasks.push(t); changed();
-  putRecord('task', t, t.sort);
+  // Номер в проекте назначает сервер (ключи вида SYNT-12 не повторяются) — забираем его из ответа.
+  putRecord('task', t, t.sort).then((r) => { if (r?.number && t.number !== r.number) { t.number = r.number; changed(); } });
   return t;
 }
 export function updateTask(id, patch) {
@@ -277,14 +354,25 @@ export function updateTask(id, patch) {
   Object.assign(t, patch);
   if ('status' in patch) t.done = t.status === 'done';
   if ('done' in patch && !('status' in patch)) t.status = t.done ? 'done' : (t.status === 'done' ? 'todo' : t.status);
+  if ('projectId' in patch) delete t.number;
   changed();
-  putRecord('task', t, t.sort);
+  putRecord('task', t, t.sort).then((r) => { if (r && t.number !== r.number) { t.number = r.number; changed(); } });
 }
 export function deleteTask(id) {
   db.tasks = db.tasks.filter((t) => t.id !== id);
   changed(); deleteRecord('task', id);
 }
 export const taskById = (id) => db.tasks.find((t) => t.id === id);
+
+// MARK: - Пространство: участники и доступ к проектам (только создатель)
+export const spaceAccess = (id) => api(`/v1/w/spaces/${encodeURIComponent(id)}/access`);
+export const setMemberAccess = (id, userId, projects) => api(`/v1/w/spaces/${encodeURIComponent(id)}/access`, { userId, projects });
+export const removeMember = (id, userId) => api(`/v1/w/spaces/${encodeURIComponent(id)}/members/remove`, { userId });
+export const cancelInvite = (id, inviteId) => api(`/v1/w/spaces/${encodeURIComponent(id)}/invites/cancel`, { inviteId });
+export const inviteToSpace = (spaceId, email, projects = null) => api('/v1/w/invites', { spaceId, email, projects });
+export const leaveSpace = (id) => api(`/v1/w/spaces/${encodeURIComponent(id)}/leave`, {}).then(() => reload());
+/** Запись встречи, упомянутая на странице пространства, становится доступна его участникам (чтение и комментарии). */
+export const grantMeeting = (pageId, spaceId) => api(`/v1/w/pages/${encodeURIComponent(pageId)}/grant`, { spaceId });
 
 // MARK: - Доступ к странице по приглашению («Сторонние»)
 export const pageShares = (id) => api(`/v1/w/pages/${encodeURIComponent(id)}/shares`).then((r) => r.shares);
@@ -313,7 +401,7 @@ export async function setSecret(key, value) {
 
 // MARK: - Первый вход
 
-export const DEFAULT_WIDGETS = ['weather', 'mail', 'calendar', 'news'];
+export const DEFAULT_WIDGETS = ['weather', 'mail', 'calendar', 'rates'];
 
 /** Пустой аккаунт: пространства из онбординга (или «Личное» и «Работа»), приветствие и виджеты — как seed() в macOS. */
 export async function seed(spaces) {
@@ -338,7 +426,7 @@ export async function seed(spaces) {
 
 /** Пространства, добавленные на втором шаге онбординга уже после первого входа. */
 export async function addSpaces(list) {
-  for (const s of list) if (!db.spaces.some((x) => x.name.toLowerCase() === s.name.toLowerCase())) createSpace(s.name, s.icon);
+  for (const s of list) if (!db.spaces.some((x) => x.name.toLowerCase() === s.name.toLowerCase())) createSpace(s.name, s.icon, s.type || 'personal');
 }
 
 // Задачи, поиск, статистика — на сервере: содержимое всех страниц браузер не держит.
