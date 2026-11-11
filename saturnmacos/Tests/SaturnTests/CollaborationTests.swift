@@ -28,12 +28,18 @@ final class CollaborationTests: XCTestCase {
         }
         XCTFail("Editor condition timed out")
     }
+    /// Страница открывается для чтения — как пользователь, нажимаем «Редактировать» и ждём готовый редактор.
+    @MainActor func startEditing(_ editor: EditorController) async throws {
+        editor.setEditing(true)
+        try await waitUntil { (try? await editor.webView.evaluateJavaScript("document.body.classList.contains('editing')")) as? Bool == true }
+    }
     @MainActor func testOpenWKEditorReceivesRemoteAndProtectsTyping() async throws {
         let (library, sync, id) = try fixture()
         let editor = EditorController()
         editor.webView.frame = NSRect(x: 0, y: 0, width: 900, height: 700)
         editor.open(id, library: library, accent: .blue)
         try await waitUntil { (try? await editor.webView.evaluateJavaScript("document.querySelector('.ce-paragraph')?.textContent")) as? String == "Initial" }
+        try await startEditing(editor)
         try await waitUntil { (try? await editor.webView.evaluateJavaScript("var ok=window.saturn.prepareRemote(); if(ok) window.saturn.cancelRemote(); ok")) as? Bool == true }
         try await sync.apply(["pages": [remote(library, id, "Remote")]], token: "test")
         try await waitUntil { (try? await editor.webView.evaluateJavaScript("document.querySelector('.ce-paragraph')?.textContent")) as? String == "Remote" }
@@ -238,6 +244,7 @@ extension CollaborationTests {
             editor.webView.frame = NSRect(x: 0, y: 0, width: 900, height: 700)
             editor.open(id, library: library, accent: .blue)
             try await waitUntil { (try? await editor.webView.evaluateJavaScript("var ok=window.saturn?.prepareRemote(); if(ok) window.saturn.cancelRemote(); ok")) as? Bool == true }
+            try await startEditing(editor)
         }
         func type(_ editor: EditorController, _ block: Int, _ text: String) async throws {
             // Programmatic DOM edits bypass inert; wait just as a real keyboard user must.
