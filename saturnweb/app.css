@@ -1264,3 +1264,29 @@ button.head-text:hover { background: var(--hover); }
 .project-settings .project-row { padding: 0; border: 0; flex-wrap: wrap; }
 .project-settings .project-row > .grow { flex-basis: 180px; }
 .project-list-row > .icon-btn { flex-shrink: 0; }
+
+.proj-tile { background: transparent; border: 0; box-shadow: none; }
+.proj-tile img { width: 100%; height: 100%; }
+.project-settings h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.project-settings p { margin: 6px 0 12px; }
+.project-settings .modal-body { gap: 20px !important; }
+.project-fields { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: 10px 16px; }
+.project-fields label { gap: 8px; min-width: 0; }
+.project-stats { grid-column: 1 / -1; }
+.project-members, .project-danger { border-top: 1px solid var(--line); padding-top: 20px; }
+.project-member { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.project-member:last-child { border-bottom: 0; }
+.project-member-info { min-width: 0; display: flex; flex-direction: column; gap: 5px; overflow-wrap: anywhere; }
+.project-member-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; max-width: 60%; }
+.project-member-buttons { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.project-member-actions .select { max-width: 100%; }
+.project-danger { display: flex; align-items: center; gap: 16px; justify-content: space-between; }
+.project-danger .btn { flex-shrink: 0; }
+@media(max-width: 600px) {
+  .project-fields { grid-template-columns: minmax(0, 1fr); }
+  .project-member, .project-danger { flex-direction: column; }
+  .project-member-actions { max-width: 100%; align-items: flex-start; }
+  .project-member-buttons { justify-content: flex-start; }
+}
+.project-settings { display: flex; flex-direction: column; min-height: 0; height: min(820px, calc(100dvh - 48px)); }
+@media(max-width: 600px) { .project-settings { height: calc(100dvh - 24px); } }

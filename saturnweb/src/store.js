@@ -450,3 +450,8 @@ export const search = (q) => api('/v1/w/search?q=' + encodeURIComponent(q)).then
 export const tasks = () => api('/v1/w/tasks').then((r) => r.tasks);
 export const setTask = (t, done) => api('/v1/w/tasks', { pageId: t.pageId, block: t.block, path: t.path, title: t.title, done });
 export const stats = () => api('/v1/w/stats');
+
+export const projectAccess = id => api(`/v1/w/projects/${encodeURIComponent(id)}/access`);
+export const setProjectAccess = (id, userId, permission) => api(`/v1/w/projects/${encodeURIComponent(id)}/access`, { userId, permission });
+export const setSpaceRole = (id, userId, role) => api(`/v1/w/spaces/${encodeURIComponent(id)}/role`, { userId, role });
+export const transferSpace = (id, userId) => api(`/v1/w/spaces/${encodeURIComponent(id)}/transfer`, { userId });

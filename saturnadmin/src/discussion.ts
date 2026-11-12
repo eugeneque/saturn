@@ -1,7 +1,7 @@
 import { member } from './api.ts';
 import { all, db, one, run, tx } from './db.ts';
 import { HttpError, json, str } from './http.ts';
-import { logPageActivity, newId, pageAccess, pageRow, setting, ws } from './workspace.ts';
+import { assertPageWritable, logPageActivity, newId, pageAccess, pageRow, setting, ws } from './workspace.ts';
 
 /**
  * Обсуждение страницы: комментарии в конце документа, ответы на них, эмодзи-реакции и уведомления об ответах.
@@ -168,6 +168,7 @@ ws.on('GET', '/v1/w/pages/:id/comments', (c) => {
 ws.on('POST', '/v1/w/pages/:id/comments', (c) => {
     const user = member(c), pageId = str(c.params.id, 200);
     const { owner } = pageAccess(user.id, pageId);
+    assertPageWritable(owner, pageId, user.id);
     const text = textOf(c.body.text);
     let parent: string | null = null, replyTo: string | null = null, target: CommentRow | undefined;
     if (c.body.replyTo) {
@@ -189,6 +190,7 @@ ws.on('POST', '/v1/w/pages/:id/comments', (c) => {
 
 ws.on('POST', '/v1/w/comments/:id', (c) => {
     const user = member(c), row = commentFor(user.id, c.params.id);
+    assertPageWritable(row.owner_id, row.page_id, user.id);
     if (row.author_id !== user.id || row.deleted_at) throw new HttpError(403, 'Изменить можно только свой комментарий');
     run('UPDATE w_comments SET text=?, edited_at=? WHERE id=?', textOf(c.body.text), Date.now(), row.id);
     json(c.res, 200, discussion(user.id, row.page_id));
@@ -196,6 +198,7 @@ ws.on('POST', '/v1/w/comments/:id', (c) => {
 
 ws.on('POST', '/v1/w/comments/:id/delete', (c) => {
     const user = member(c), row = commentFor(user.id, c.params.id);
+    assertPageWritable(row.owner_id, row.page_id, user.id);
     // Удалить может автор и владелец страницы.
     if (row.author_id !== user.id && row.owner_id !== user.id) throw new HttpError(403, 'Удалить можно только свой комментарий');
     tx(() => {
@@ -208,6 +211,7 @@ ws.on('POST', '/v1/w/comments/:id/delete', (c) => {
 
 ws.on('POST', '/v1/w/comments/:id/react', (c) => {
     const user = member(c), row = commentFor(user.id, c.params.id);
+    assertPageWritable(row.owner_id, row.page_id, user.id);
     if (row.deleted_at) throw new HttpError(404, 'Комментарий удалён');
     const emoji = emojiOf(c.body.emoji);
     const had = one('SELECT 1 FROM w_comment_reactions WHERE comment_id=? AND user_id=? AND emoji=?', row.id, user.id, emoji);

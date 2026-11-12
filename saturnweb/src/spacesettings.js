@@ -149,7 +149,7 @@ function AccessPicker({ spaceId, value, onChange }) {
   </div>`;
 }
 
-function Members({ s, owner }) {
+function Members({ s, owner, close }) {
   const [data, setData] = useState(null);
   const [email, setEmail] = useState('');
   const [access, setAccess] = useState(null);
@@ -178,6 +178,15 @@ function Members({ s, owner }) {
     if (projects && !projects.length) { setData({ ...data, members: data.members.map((x) => (x.id === m.id ? { ...x, projects } : x)) }); return; }
     try { await S.setMemberAccess(s.id, m.id, projects); await load(); } catch (e) { toast(e.message, true); }
   };
+  const roleChange = async m => {
+    try { await S.setSpaceRole(s.id, m.id, m.role === 'moderator' ? 'member' : 'moderator'); await load(); }
+    catch (e) { toast(e.message, true); }
+  };
+  const transfer = async m => {
+    if (!await confirmBox('Передать пространство?', `${m.name || m.email} станет Архитектором пространства «${s.name}». Вы станете обычным участником.`, { ok: 'Передать пространство', danger: false })) return;
+    try { await S.transferSpace(s.id, m.id); await S.reload(); close(); toast('Пространство передано'); }
+    catch (e) { toast(e.message, true); }
+  };
   const kick = async (m) => {
     if (!await confirmBox(`Исключить ${m.name || m.email}?`, 'Человек потеряет доступ ко всем проектам и страницам пространства.', { ok: 'Исключить' })) return;
     try { await S.removeMember(s.id, m.id); await load(); await S.reload(); } catch (e) { toast(e.message, true); }
@@ -191,10 +200,11 @@ function Members({ s, owner }) {
     </form>
     ${!data ? html`<div class="muted">Загрузка…</div>` : html`
       <div class="set-group">
-        <div class="set-row"><div class="grow"><div>${data.owner.name || data.owner.email} <span class="faint">· вы</span></div><div>Создатель — доступ ко всему</div></div></div>
+        <div class="set-row"><div class="grow"><div>${data.owner.name || data.owner.email} <span class="faint">· вы</span></div><div>Архитектор — доступ ко всему</div></div></div>
         ${data.members.map((m) => html`<div key=${m.id} class="set-row member-row"><div class="grow col" style="gap:8px">
-            <div class="row"><div class="grow"><div>${m.name || m.email}</div><div>${m.email}</div></div>
+            <div class="row"><div class="grow"><div>${m.name || m.email}</div><div>${m.email} · ${m.role === 'moderator' ? 'Модератор' : 'Участник'}</div></div>
               <button class="btn small danger-ghost" onClick=${() => kick(m)}>Исключить</button></div>
+            <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn small" onClick=${() => roleChange(m)}>${m.role === 'moderator' ? 'Снять модератора' : 'Назначить модератором'}</button><button class="btn small" onClick=${() => transfer(m)}>Передать пространство</button></div>
             <${AccessPicker} spaceId=${s.id} value=${m.projects} onChange=${(v) => change(m, v)} />
           </div></div>`)}
         ${!data.members.length ? html`<div class="set-row"><div class="muted">Пока никого — пригласите коллег по почте.</div></div>` : null}
@@ -216,14 +226,12 @@ function ProjectFields({ p, owner }) {
     if (tasks && !await confirmBox('Сменить код задач?', `Ключи ${tasks} ${plural(tasks, 'задачи', 'задач', 'задач')} изменятся: ${p.code || '—'}-1 → ${code}-1. Старые упоминания на страницах перестанут находить задачи.`, { ok: 'Сменить', danger: false })) { setCode(p.code || ''); return; }
     S.updateFolder(p.id, { code });
   };
-  return html`<div class="set-row project-row">
-    <${ProjectTile} p=${p} size=${32} />
-    <div class="grow col" style="gap:4px;min-width:0">
-      <input class="input" value=${name} disabled=${!owner} onInput=${(e) => setName(e.target.value)} onBlur=${() => { const v = name.trim(); if (v && v !== p.name) S.renameFolder(p.id, v); else if (!v) setName(p.name); }} aria-label="Название проекта" />
-      <span class="muted small">${pages} ${plural(pages, 'страница', 'страницы', 'страниц')} · ${tasks} ${plural(tasks, 'задача', 'задачи', 'задач')}</span>
-    </div>
-    <input class="input mono code-mini" value=${code} maxLength="5" disabled=${!owner} aria-label="Код задач"
-      onInput=${(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5))} onBlur=${saveCode} onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); }} />
+  return html`<div class="project-fields">
+    <label class="col"><span class="drawer-label">Название проекта</span>
+      <input class="input" value=${name} disabled=${!owner} onInput=${e => setName(e.target.value)} onBlur=${() => { const v = name.trim(); if (v && v !== p.name) S.renameFolder(p.id, v); else if (!v) setName(p.name); }} onKeyDown=${e => { if (e.key === 'Enter') e.target.blur(); }} aria-label="Название проекта" /></label>
+    <label class="col"><span class="drawer-label">Код задач</span>
+      <input class="input mono" value=${code} maxLength="5" disabled=${!owner} aria-label="Код задач" onInput=${e => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5))} onBlur=${saveCode} onKeyDown=${e => { if (e.key === 'Enter') e.target.blur(); }} /></label>
+    <span class="muted small project-stats">${pages} ${plural(pages, 'страница', 'страницы', 'страниц')} · ${tasks} ${plural(tasks, 'задача', 'задачи', 'задач')}</span>
   </div>`;
 }
 
@@ -239,6 +247,49 @@ function ProjectRow({ p, owner }) {
     </button>
     ${owner ? html`<button class="icon-btn" title="Удалить проект" onClick=${() => removeFolder(p)}><${Icon} name="trash-2" /></button>` : null}
   </div>`;
+}
+
+function ProjectMembers({ p }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = () => S.projectAccess(p.id).then(setData).catch(e => setError(e.message));
+  useEffect(() => { load(); }, [p.id]);
+  const change = async action => {
+    setBusy(true); setError('');
+    try { await action(); await load(); await S.reload(); } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  };
+  const transfer = async m => {
+    if (!await confirmBox('Передать пространство?', `${m.name || m.email} станет Архитектором всего пространства «${S.space(p.spaceId)?.name}». Вы станете участником и потеряете управление доступом и ролями.`, { ok: 'Передать пространство', danger: false })) return;
+    await change(() => S.transferSpace(p.spaceId, m.id));
+  };
+  const revoke = async m => {
+    if (!await confirmBox('Отозвать доступ к проекту?', `${m.name || m.email} больше не сможет открывать этот проект. Доступ к другим проектам сохранится.`, { ok: 'Отозвать доступ' })) return;
+    await change(() => S.setProjectAccess(p.id, m.id, 'none'));
+  };
+  const roles = { architect: 'Архитектор', moderator: 'Модератор', member: 'Участник' };
+  const permissions = { read: 'Только чтение', write: 'Чтение и редактирование', none: 'Нет доступа' };
+  return html`<section class="project-members">
+    <h3>Участники и доступ</h3><p class="muted small">Роль действует во всём пространстве. Права чтения и редактирования — только в этом проекте.</p>
+    ${error ? html`<div class="field-error" role="alert">${error}</div>` : null}
+    ${!data ? html`<p class="muted">Загрузка участников…</p>` : html`<div class="project-member-list">${data.members.map(m => {
+      const architect = data.role === 'architect', manage = ['architect', 'moderator'].includes(data.role) && m.role !== 'architect';
+      return html`<div class="project-member" key=${m.id}>
+        <div class="project-member-info"><strong>${m.name || m.email}${m.id === S.me()?.id ? ' · вы' : ''}</strong><span class="muted small">${m.email}</span>
+          <span class="small">${roles[m.role]}</span></div>
+        <div class="project-member-actions">
+          ${manage && m.permission !== 'none' ? html`<select class="select" aria-label=${`Права: ${m.name || m.email}`} disabled=${busy} value=${m.permission} onChange=${e => change(() => S.setProjectAccess(p.id, m.id, e.target.value))}>
+            <option value="read">Только чтение</option><option value="write">Чтение и редактирование</option></select>` : html`<span class="muted small">${permissions[m.permission]}</span>`}
+          ${architect && m.role !== 'architect' ? html`<div class="project-member-buttons">
+            <button class="btn small" disabled=${busy} onClick=${() => change(() => S.setSpaceRole(p.spaceId, m.id, m.role === 'moderator' ? 'member' : 'moderator'))}>${m.role === 'moderator' ? 'Снять модератора' : 'Назначить модератором'}</button>
+            ${m.permission === 'none' ? html`<button class="btn small" disabled=${busy} onClick=${() => change(() => S.setProjectAccess(p.id, m.id, 'read'))}>Предоставить доступ</button>` : html`<button class="btn small danger-ghost" disabled=${busy} onClick=${() => revoke(m)}>Отозвать доступ</button>`}
+            <button class="btn small" disabled=${busy} onClick=${() => transfer(m)}>Передать пространство</button>
+          </div>` : null}
+        </div>
+      </div>`;
+    })}</div>`}
+  </section>`;
 }
 
 function ProjectSettings({ id, close }) {
@@ -262,19 +313,21 @@ function ProjectSettings({ id, close }) {
       <div class="grow col" style="min-width:0"><strong>Настройки проекта</strong><span class="muted small ellipsis">${p.name} · ${s?.name || ''}</span></div>
       <button class="icon-btn" title="Закрыть" onClick=${close}><${Icon} name="x" /></button></div>
     <div class="modal-body col" style="gap:18px">
-      <div class="drawer-label">Название и код задач</div>
+      <h3>Основные настройки</h3>
       <${ProjectFields} key=${id + (p.code || '')} p=${p} owner=${owner} />
       ${owner ? html`<div class="col" style="gap:8px"><div class="drawer-label">Аватарка проекта</div>
         <div class="space-icon-pick">${['🪐', '💼', '🏠', '🚀', '📚', '🎯', '🌿', '🧪', '🎨', '🛠️'].map(i => html`<button type="button" aria-label=${i} class=${'space-icon' + (p.icon === i && !p.iconImage ? ' on' : '')} onClick=${() => S.updateFolder(id, { icon: i, iconImage: '' })}>${i}</button>`)}</div>
         <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" onClick=${uploadSvg}>Загрузить SVG</button>
           <button class="btn" onClick=${() => S.updateFolder(id, { icon: '', iconImage: '' })}>Вернуть букву проекта</button></div>
         <span class="muted small">SVG до 64 КБ</span></div>
-        <div><button class="btn danger-ghost" onClick=${async () => { if (await removeFolder(p)) close(); }}>Удалить проект</button></div>` : html`<span class="muted small">Только просмотр</span>`}
+        ` : html`<span class="muted small">Основные настройки меняет Архитектор пространства</span>`}
+      <${ProjectMembers} p=${p} />
+      ${owner ? html`<section class="project-danger"><div><strong>Удалить проект</strong><p class="muted small">Страницы и папки проекта будут удалены без возможности восстановления.</p></div><button class="btn danger-ghost" onClick=${async () => { if (await removeFolder(p)) close(); }}>Удалить проект</button></section>` : null}
     </div>
     <div class="modal-foot"><button class="btn" onClick=${close}>Готово</button></div>
   </div>`;
 }
-export const projectSettings = id => modal(close => html`<${ProjectSettings} id=${id} close=${close} />`);
+export const projectSettings = id => modal(close => html`<${ProjectSettings} id=${id} close=${close} />`, { size: 'wide' });
 
 function Projects({ s, owner }) {
   S.useData();

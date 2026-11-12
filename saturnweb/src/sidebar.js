@@ -386,7 +386,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
     ...S.projects(p.spaceId).map((x) => ({ label: x.name, icon: html`<${ProjectTile} p=${x} size=${16} />`, key: x.id === p.id ? '✓' : x.code, action: () => go({ type: 'folder', id: x.id }) })),
     '-',
     { label: `Выйти в «${S.space(p.spaceId)?.name || 'пространство'}»`, icon: 'arrow-left', action: () => go({ type: 'space', id: p.spaceId }) },
-    ...(S.isSpaceOwner(S.space(p.spaceId)) ? [{ label: 'Настройки проекта…', icon: 'settings', action: () => projectSettings(p.id) }] : []),
+    { label: 'Настройки проекта…', icon: 'settings', action: () => projectSettings(p.id) },
   ], { width: 250 });
   const projectNav = (p) => {
     const open = db.tasks.filter((t) => t.projectId === p.id && !t.done).length;
@@ -411,7 +411,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
             onContextMenu=${(e) => { e.preventDefault(); menu(e, [
               { label: 'Открыть', action: () => go({ type: 'folder', id: p.id }) },
               { label: 'Задачи проекта', action: () => go({ type: 'tasks', id: p.id }) },
-              ...(owner ? ['-', { label: 'Настройки проекта…', action: () => projectSettings(p.id) }, { label: 'Удалить проект', danger: true, action: () => remove('folder', p) }] : [])]); }}
+              '-', { label: 'Настройки проекта…', action: () => projectSettings(p.id) }, ...(owner ? [{ label: 'Удалить проект', danger: true, action: () => remove('folder', p) }] : [])]); }}
             ...${dropProps(p.id, act.id, p.id)}>
           <span class="grip" aria-hidden="true"><${Icon} name="grip-vertical" /></span>
           <${ProjectTile} p=${p} size=${20} /><span class="grow ellipsis">${p.name}</span>

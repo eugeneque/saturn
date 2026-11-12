@@ -125,7 +125,7 @@ const pickAssignee = (anchor, space, current, onPick) => {
 
 // MARK: - Карточка на доске
 
-function BoardCard({ t, index, fresh, members, filter, onOpen }) {
+function BoardCard({ t, index, fresh, members, filter, onOpen, readOnly }) {
   const pri = PRIORITY[t.priority];
   const due = dueInfo(t);
   const assignee = t.assignee ? members.find((m) => m.id === t.assignee) : null;
@@ -135,7 +135,7 @@ function BoardCard({ t, index, fresh, members, filter, onOpen }) {
   const mine = t.assignee && t.assignee === S.me()?.id;
   return html`<div class=${'board-card' + (t.done ? ' is-done' : '') + (fresh ? ' task-in' : '') + (mine ? ' mine' : '')}
       style=${{ '--d': Math.min(index, 12) * 30 + 'ms' }}
-      draggable=${true}
+      draggable=${!readOnly}
       onDragStart=${(e) => { e.dataTransfer.setData('text/saturn-task', t.id); e.dataTransfer.effectAllowed = 'move'; e.stopPropagation(); }}
       onClick=${() => onOpen(t)} tabindex="0"
       onKeyDown=${(e) => { if (e.key === 'Enter') onOpen(t); }}>
@@ -183,7 +183,7 @@ function TaskTitleInput({ inputRef, ...props }) {
   return html`<textarea ...${props} ref=${ref} rows="1" onInput=${(e) => { fitTitle(e.currentTarget); props.onInput?.(e); }} />`;
 }
 
-function Drawer({ t, space, close, onConvert }) {
+function Drawer({ t, space, close, onConvert, readOnly }) {
   const db = S.useData();
   const members = db.members[space.id] || [];
   const [tagInput, setTagInput] = useState('');
@@ -208,6 +208,16 @@ function Drawer({ t, space, close, onConvert }) {
     patch({ subtasks: [...subs, { title: v, done: false }] });
     setSubInput('');
   };
+
+  if (readOnly) return html`<div class="task-drawer-back" onMouseDown=${e => { if (e.target === e.currentTarget) close(); }}><div class="task-drawer" role="dialog" aria-label="Детали задачи">
+    <div class="row"><strong class="grow">${t.title}</strong><button class="icon-btn" title="Закрыть" onClick=${close}><${Icon} name="x" /></button></div>
+    <span class="muted small">Только чтение · ${S.taskKey(t)}</span>
+    <div>${COLUMNS.find(c => c.id === statusOf(t))?.title} · ${assignee?.name || assignee?.email || 'Не назначена'}</div>
+    <div>${pri?.title || 'Без приоритета'}${t.due ? ' · ' + due.label : ''}</div>
+    <div class="drawer-tags">${(t.tags || []).map(tag => html`<span class="tag-chip">${tag}</span>`)}</div>
+    <p style="white-space:pre-wrap">${t.notes || ''}</p>
+    ${subs.map(sub => html`<div>${sub.done ? '✓' : '○'} ${sub.title}</div>`)}
+  </div></div>`;
 
   return html`<div class="task-drawer-back" onMouseDown=${(e) => { if (e.target === e.currentTarget) close(); }}>
     <div class="task-drawer" role="dialog" aria-label="Детали задачи">
@@ -363,6 +373,7 @@ function Board({ space, project }) {
   };
 
   const filter = project.id;
+  const readOnly = space.shared && space.projectPermissions?.[filter] === 'read';
   const tasks = db.tasks.filter((t) => t.spaceId === space.id && t.projectId === filter);
   const members = db.members[space.id] || [];
   const meId = S.me()?.id;
@@ -385,7 +396,7 @@ function Board({ space, project }) {
     onDrop: (e) => {
       const id = e.dataTransfer.getData('text/saturn-task');
       setOverCol(null);
-      if (id) S.updateTask(id, { status: c.id });
+      if (!readOnly && tasks.some(t => t.id === id)) S.updateTask(id, { status: c.id });
     },
   });
 
@@ -404,7 +415,7 @@ function Board({ space, project }) {
     <${SectionHead} label=${`Проект · ${project.code || ''}`} title="Задачи" italic=${project.name}
       subtitle="Перетаскивайте карточки между колонками, назначайте исполнителей и сроки. Ключ задачи (например, SYNT-12) можно упомянуть на странице — через «/» → «Упомянуть задачу».">
       ${myCount ? html`<span class="task-chip" title="Назначено на вас"><${Icon} name="user" size=${11} /> На мне: ${myCount}</span>` : null}<//>
-    <${Composer} spaceId=${space.id} projectId=${filter} inputRef=${composerRef} onAdd=${(data) => S.createTask(data)} />
+    ${readOnly ? html`<p class="muted">Только чтение</p>` : html`<${Composer} spaceId=${space.id} projectId=${filter} inputRef=${composerRef} onAdd=${(data) => S.createTask(data)} />`}
     <div class="board">
         ${COLUMNS.map((c) => {
           const list = colTasks(c);
@@ -418,7 +429,7 @@ function Board({ space, project }) {
               ${c.id === 'done'
                 ? html`<button class="icon-btn" style="width:22px;height:22px" title=${folded ? 'Развернуть' : 'Свернуть'} onClick=${() => setDoneOpen(!doneOpen)}>
                     <${Icon} name=${folded ? 'chevron-right' : 'chevron-down'} size=${13} /></button>`
-                : html`<button class="icon-btn" style="width:22px;height:22px" title="Быстрая задача" onClick=${() => startQuick(c)}>
+                : readOnly ? null : html`<button class="icon-btn" style="width:22px;height:22px" title="Быстрая задача" onClick=${() => startQuick(c)}>
                     <${Icon} name="plus" size=${13} /></button>`}
             </div>
             ${folded ? null : html`<div class="board-list">
@@ -428,13 +439,13 @@ function Board({ space, project }) {
                     onKeyDown=${(e) => { if (e.key === 'Enter') submitQuick(); if (e.key === 'Escape') setQuick(null); }}
                     onBlur=${submitQuick} />
                 </div>` : null}
-              ${list.map((t, i) => html`<${BoardCard} key=${t.id} t=${t} index=${i} fresh=${isFresh(t.id)} members=${members} filter=${filter} onOpen=${(x) => setOpenId(x.id)} />`)}
+              ${list.map((t, i) => html`<${BoardCard} key=${t.id} t=${t} index=${i} fresh=${isFresh(t.id)} members=${members} filter=${filter} readOnly=${readOnly} onOpen=${(x) => setOpenId(x.id)} />`)}
               ${!list.length && c.id !== quick ? html`<div class="board-col-empty">${c.id === 'done' ? 'Готовых пока нет' : 'Перетащите задачу сюда'}</div>` : null}
             </div>`}
           </div>`;
         })}
     </div>
-    ${openTask ? html`<${Drawer} t=${openTask} space=${space} close=${() => setOpenId(null)} onConvert=${convert} />` : null}
+    ${openTask ? html`<${Drawer} t=${openTask} space=${space} readOnly=${readOnly} close=${() => setOpenId(null)} onConvert=${convert} />` : null}
   </div></div>`;
 }
 

@@ -80,6 +80,8 @@ db.exec('CREATE INDEX IF NOT EXISTS w_pages_changed ON w_pages(user_id, changed_
 
 // Доступ участника к проектам пространства: NULL — ко всему пространству, JSON-массив id проектов — только к ним.
 addColumn('w_space_members', 'projects', 'TEXT');
+addColumn('w_space_members', 'role', "TEXT NOT NULL DEFAULT 'member'");
+addColumn('w_space_members', 'permissions', "TEXT NOT NULL DEFAULT '{}'");
 addColumn('w_space_email_invites', 'projects', 'TEXT');
 // Запись встречи, упомянутая на странице пространства: читать (и комментировать) её могут все, у кого есть доступ к пространству.
 // Кто правил страницу: последняя правка каждого участника и нажатия «Сохранить» (с соавторами сеанса).
@@ -121,6 +123,7 @@ export function record(userId: string, kind: string, id: string) {
 }
 
 export function putRecord(userId: string, kind: string, id: string, data: Record<string, unknown>, sort?: number, actor = userId) {
+    assertRecordWritable(userId, kind, id, data, actor);
     const old = kind === 'task' ? record(userId, kind, id) : undefined;
     const { id: _id, sort: _sort, updated: _u, ...rest } = data;
     run('DELETE FROM w_deleted WHERE user_id = ? AND kind = ? AND id = ?', userId, kind, id);
@@ -199,6 +202,10 @@ export function savePage(userId: string, id: string, f: Record<string, unknown>,
         sort: Number(pick('sort', old?.sort ?? now / 1000)) || 0,
     };
     if (!row.space_id) throw new HttpError(400, 'Нужно пространство');
+    if (actor !== userId && membership(userId, row.space_id, actor)) {
+        if (old) assertWritable(userId, old.space_id, actor, old.folder_id);
+        assertWritable(userId, row.space_id, actor, row.folder_id);
+    }
     // Только содержимое и заголовок считаются правкой страницы; перенос в папку дату не трогает.
     const edited = 'content' in f || 'title' in f || 'icon' in f || 'cover' in f || !old;
     run('DELETE FROM w_deleted WHERE user_id = ? AND kind = ? AND id = ?', userId, 'page', id);
@@ -240,6 +247,7 @@ function folderTree(userId: string, folderId: string) {
 }
 
 export function deletePage(userId: string, id: string, actor = userId) {
+    assertPageWritable(userId, id, actor);
     logPageActivity(userId, id, 'page.deleted', actor);
     const old = pageRow(userId, id);
     if (old) notifyDeleted(userId, old.space_id, 'page', id);
@@ -262,6 +270,7 @@ function deleteFolders(userId: string, ids: string[], actor = userId) {
 
 /** Удаление записи. Пространство и папка уносят с собой всё содержимое, как в macOS (ON DELETE CASCADE). Вызывать в tx. */
 function removeRecord(userId: string, kind: string, id: string, actor = userId) {
+    assertRecordWritable(userId, kind, id, record(userId, kind, id) || {}, actor);
     if (kind === 'space') {
         deleteFolders(userId, records(userId, 'folder').filter((f) => f.spaceId === id).map((f) => f.id), actor);
         deletePagesWhere(userId, 'space_id', id, actor);
@@ -367,7 +376,8 @@ function projectIn(folders: Map<string, any>, folderId: string | null | undefine
 export function allowedProjects(owner: string, spaceId: string, userId: string): string[] | null {
     if (owner === userId) return null;
     const r = one<{ projects: string | null }>('SELECT projects FROM w_space_members WHERE owner_id=? AND space_id=? AND user_id=?', owner, spaceId, userId);
-    if (!r?.projects) return null;
+    if (!r) return [];
+    if (!r.projects) return null;
     try { const list = JSON.parse(r.projects); return Array.isArray(list) ? list.map(String) : null; } catch { return null; }
 }
 
@@ -386,7 +396,7 @@ export function scopeOf(owner: string, spaceId: string, userId: string) {
 /** Участник с ограниченным доступом пишет только внутрь разрешённых проектов. */
 function assertWritable(owner: string, spaceId: string, userId: string, folderId: string | null | undefined) {
     const s = scopeOf(owner, spaceId, userId);
-    if (s.allowed && !s.pageOk(folderId)) throw new HttpError(403, 'Нет доступа к этому разделу пространства');
+    if (projectPermission(owner, spaceId, userId, s.projectOf(folderId)) !== 'write') throw new HttpError(403, 'Доступ только для чтения или отозван');
 }
 
 /** Код задач проекта: латиница и цифры, 2–5 символов, с буквы. */
@@ -552,9 +562,9 @@ function ownSpace(c: Ctx) {
 /** Участники пространства и их доступ к проектам — для настроек пространства. Видит только создатель. */
 ws.on('GET', '/v1/w/spaces/:id/access', c => {
     const { user, spaceId } = ownSpace(c);
-    const members = all<{ user_id: string; projects: string | null; name: string | null; email: string }>(
-        'SELECT m.user_id, m.projects, u.name, u.email FROM w_space_members m JOIN users u ON u.id = m.user_id WHERE m.owner_id=? AND m.space_id=? AND m.user_id<>? ORDER BY u.email', user.id, spaceId, user.id)
-        .map((m) => ({ id: m.user_id, name: m.name || '', email: m.email, projects: m.projects ? JSON.parse(m.projects) : null }));
+    const members = all<{ user_id: string; projects: string | null; role: string; name: string | null; email: string }>(
+        'SELECT m.user_id, m.projects, m.role, u.name, u.email FROM w_space_members m JOIN users u ON u.id = m.user_id WHERE m.owner_id=? AND m.space_id=? AND m.user_id<>? ORDER BY u.email', user.id, spaceId, user.id)
+        .map((m) => ({ id: m.user_id, name: m.name || '', email: m.email, role: m.role, projects: m.projects ? JSON.parse(m.projects) : null }));
     const invites = all<{ id: string; email: string; projects: string | null; created_at: number }>(
         "SELECT id, email, projects, created_at FROM w_space_email_invites WHERE owner_id=? AND space_id=? AND status='pending' ORDER BY created_at DESC", user.id, spaceId)
         .map((i) => ({ id: i.id, email: i.email, projects: i.projects ? JSON.parse(i.projects) : null, created: i.created_at }));
@@ -711,7 +721,7 @@ ws.on('GET', '/v1/w/bootstrap', (c) => {
     for (const k of KINDS) if (k !== 'mcpLog') out[k] = records(user.id, k);
     for (const m of shared(user.id)) {
         const scope = scopeOf(m.owner_id, m.space_id, user.id);
-        (out.space as any[]).push({ ...record(m.owner_id, 'space', m.space_id), shared: true, ...(scope.allowed ? { projects: scope.allowed } : {}) });
+        (out.space as any[]).push({ ...record(m.owner_id, 'space', m.space_id), shared: true, role: memberRole(m.owner_id, m.space_id, user.id), projectPermissions: JSON.parse(membership(m.owner_id, m.space_id, user.id)?.permissions || '{}'), ...(scope.allowed ? { projects: scope.allowed } : {}) });
         (out.folder as any[]).push(...records(m.owner_id, 'folder').filter(f => f.spaceId === m.space_id && scope.folderOk(f.id)));
         (out.pages as any[]).push(...pageList(m.owner_id).filter(p => p.spaceId === m.space_id && scope.pageOk(p.folderId)));
         (out.task as any[]).push(...records(m.owner_id, 'task').filter(t => t.spaceId === m.space_id && (!scope.allowed || scope.allowed.includes(String(t.projectId)))));
@@ -810,12 +820,14 @@ ws.on('POST', '/v1/w/batch', (c) => {
 ws.on('GET', '/v1/w/pages/:id/public', c => {
     const user = member(c), id = idOf(c.params.id), { owner, via } = pageAccess(user.id, id);
     if (via === 'share' || via === 'grant') throw new HttpError(403, 'Публиковать страницу может владелец');
+    assertPageWritable(owner, id, user.id);
     const link = one<{token: string}>('SELECT token FROM w_public_pages WHERE user_id=? AND page_id=?', owner, id);
     json(c.res, 200, { token: link?.token ?? null });
 });
 ws.on('POST', '/v1/w/pages/:id/public', c => {
     const user = member(c), id = idOf(c.params.id), { owner, via } = pageAccess(user.id, id);
     if (via === 'share' || via === 'grant') throw new HttpError(403, 'Публиковать страницу может владелец');
+    assertPageWritable(owner, id, user.id);
     if (c.body.revoke === true) {
         run('DELETE FROM w_public_pages WHERE user_id=? AND page_id=?', owner, id);
         return json(c.res, 200, { token: null });
@@ -870,7 +882,7 @@ ws.on('GET', '/v1/w/pages/:id', (c) => {
     const { owner, via } = pageAccess(user.id, c.params.id);
     const p = pageRow(owner, c.params.id);
     if (!p) throw new HttpError(404, 'Страница не найдена');
-    json(c.res, 200, { ...pageMeta(p), content: p.content, ...(via === 'grant' ? { readOnly: true } : {}) });
+    json(c.res, 200, { ...pageMeta(p), content: p.content, ...(via === 'grant' || (via === 'space' && projectPermission(owner, p.space_id, user.id, scopeOf(owner, p.space_id, user.id).projectOf(p.folder_id)) !== 'write') ? { readOnly: true } : {}) });
 });
 
 // MARK: - Доступ к странице по приглашению («Сторонние» у приглашённого)
@@ -879,6 +891,7 @@ ws.on('GET', '/v1/w/pages/:id', (c) => {
 ws.on('GET', '/v1/w/pages/:id/shares', c => {
     const user = member(c), id = idOf(c.params.id), { owner, via } = pageAccess(user.id, id);
     if (via === 'share' || via === 'grant') throw new HttpError(403, 'Управлять доступом может владелец страницы');
+    assertPageWritable(owner, id, user.id);
     const shares = all<{user_id: string; name: string | null; email: string}>(
         'SELECT s.user_id, u.name, u.email FROM w_page_shares s JOIN users u ON u.id = s.user_id WHERE s.owner_id = ? AND s.page_id = ? ORDER BY s.created_at', owner, id)
         .map(s => ({ userId: s.user_id, name: s.name || '', email: s.email }));
@@ -887,6 +900,7 @@ ws.on('GET', '/v1/w/pages/:id/shares', c => {
 ws.on('POST', '/v1/w/pages/:id/share', c => {
     const user = member(c), id = idOf(c.params.id), { owner, via } = pageAccess(user.id, id);
     if (via === 'share' || via === 'grant') throw new HttpError(403, 'Управлять доступом может владелец страницы');
+    assertPageWritable(owner, id, user.id);
     const email = str(c.body.email, 320).trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'Укажите корректную почту');
     if (email === user.email.toLowerCase()) throw new HttpError(400, 'Это ваша страница');
@@ -899,6 +913,7 @@ ws.on('POST', '/v1/w/pages/:id/share', c => {
 ws.on('POST', '/v1/w/pages/:id/share/delete', c => {
     const user = member(c), id = idOf(c.params.id), { owner, via } = pageAccess(user.id, id);
     if (via === 'share' || via === 'grant') throw new HttpError(403, 'Управлять доступом может владелец страницы');
+    assertPageWritable(owner, id, user.id);
     const email = str(c.body.email, 320).trim().toLowerCase();
     const target = one<{id: string}>('SELECT id FROM users WHERE lower(email) = ?', email);
     if (!target) throw new HttpError(404, 'Пользователь не найден');
@@ -1013,7 +1028,7 @@ ws.on('POST', '/v1/w/projects/:id/home', (c) => {
     const project = record(owner, 'folder', id);
     if (!project || project.type !== 'project') throw new HttpError(400, 'Это не проект');
     const page = `home-${id}`;
-    if (!pageRow(owner, page)) savePage(owner, page, { spaceId: project.spaceId, folderId: id, title: project.name || 'Проект', content: projectHomeContent() }, undefined, user.id);
+    if (!pageRow(owner, page)) savePage(owner, page, { spaceId: project.spaceId, folderId: id, title: project.name || 'Проект', content: projectHomeContent() }, undefined, owner);
     json(c.res, 200, { id: page });
 });
 
@@ -1104,7 +1119,7 @@ ws.on('GET', '/v1/w/changes', (c) => {
     for (const m of shared(user.id)) {
         const space = record(m.owner_id, 'space', m.space_id);
         const sc = scopeOf(m.owner_id, m.space_id, user.id);
-        if (space) recs.push({ kind: 'space', ...space, shared: true, ...(sc.allowed ? { projects: sc.allowed } : {}) });
+        if (space) recs.push({ kind: 'space', ...space, shared: true, role: memberRole(m.owner_id, m.space_id, user.id), projectPermissions: JSON.parse(membership(m.owner_id, m.space_id, user.id)?.permissions || '{}'), ...(sc.allowed ? { projects: sc.allowed } : {}) });
         recs.push(...records(m.owner_id, 'folder').filter(f => f.spaceId === m.space_id && sc.folderOk(f.id)).map(f => ({ kind: 'folder', ...f })));
         pages.push(...all<PageRow>('SELECT * FROM w_pages WHERE user_id=? AND space_id=?', m.owner_id, m.space_id).filter(p => sc.pageOk(p.folder_id)).map(p => ({ ...pageMeta(p), content: p.content })));
         recs.push(...records(m.owner_id, 'task').filter(t => t.spaceId === m.space_id && (!sc.allowed || sc.allowed.includes(String(t.projectId)))).map(t => ({ kind: 'task', ...t })));
@@ -1279,4 +1294,107 @@ ws.on('GET', '/v1/w/projects/:id/activity', c => {
         task: e.type.startsWith('task.') ? (() => { const t = record(owner, 'task', e.target_id); return t?.projectId === project ? `${folder.code}-${t.number}` : ''; })() : '',
         commentId: e.comment_id, ...activityComment(owner, project, e.target_id, e.comment_id),
     })) });
+});
+
+// Roles belong to a space; read/write permissions belong to a project.
+function membership(owner: string, space: string, user: string) {
+    return one<{role: string; permissions: string; projects: string | null}>('SELECT role, permissions, projects FROM w_space_members WHERE owner_id=? AND space_id=? AND user_id=?', owner, space, user);
+}
+function memberRole(owner: string, space: string, user: string) {
+    return owner === user ? 'architect' : membership(owner, space, user)?.role || 'member';
+}
+function projectPermission(owner: string, space: string, user: string, project: string | null) {
+    if (owner === user) return 'write';
+    const m = membership(owner, space, user);
+    if (!m) return 'none';
+    const allowed = allowedProjects(owner, space, user);
+    if (allowed && (!project || !allowed.includes(project))) return 'none';
+    return project ? JSON.parse(m.permissions || '{}')[project] || 'write' : 'write';
+}
+export function assertPageWritable(owner: string, id: string, actor: string) {
+    const p = pageRow(owner, id);
+    if (p && membership(owner, p.space_id, actor)) assertWritable(owner, p.space_id, actor, p.folder_id);
+}
+function assertRecordWritable(owner: string, kind: string, id: string, data: Record<string, any>, actor: string) {
+    if (owner === actor || !['folder', 'task'].includes(kind)) return;
+    const old = record(owner, kind, id);
+    for (const value of [old, data].filter(Boolean)) {
+        const folder = kind === 'task' ? value.projectId : value.type === 'project' ? id : value.parentId;
+        assertWritable(owner, String(value.spaceId || old?.spaceId || ''), actor, folder);
+    }
+}
+
+ws.on('GET', '/v1/w/projects/:id/access', c => {
+    const user = member(c), id = idOf(c.params.id), owner = itemOwner(user.id, 'folder', id);
+    const project = record(owner, 'folder', id);
+    if (project?.type !== 'project') throw new HttpError(404, 'Проект не найден');
+    const space = String(project.spaceId), role = memberRole(owner, space, user.id);
+    const architect = one<{id: string; name: string; email: string}>('SELECT id, name, email FROM users WHERE id=?', owner)!;
+    const members = all<{user_id: string; name: string; email: string; role: string}>('SELECT m.user_id, m.role, u.name, u.email FROM w_space_members m JOIN users u ON u.id=m.user_id WHERE m.owner_id=? AND m.space_id=? AND m.user_id<>? ORDER BY u.name, u.email', owner, space, owner)
+        .map(m => ({ id: m.user_id, name: m.name, email: m.email, role: m.role, permission: projectPermission(owner, space, m.user_id, id) }))
+        .filter(m => role === 'architect' || m.permission !== 'none');
+    json(c.res, 200, { role, members: [{ ...architect, role: 'architect', permission: 'write' }, ...members] });
+});
+ws.on('POST', '/v1/w/projects/:id/access', c => {
+    const user = member(c), id = idOf(c.params.id), owner = itemOwner(user.id, 'folder', id);
+    const p = record(owner, 'folder', id);
+    if (p?.type !== 'project') throw new HttpError(404, 'Проект не найден');
+    const space = String(p.spaceId), role = memberRole(owner, space, user.id), target = idOf(c.body.userId);
+    if (!['architect', 'moderator'].includes(role)) throw new HttpError(403, 'Права меняет Архитектор или Модератор');
+    if (target === owner) throw new HttpError(403, 'Права Архитектора нельзя изменить');
+    const m = membership(owner, space, target);
+    if (!m) throw new HttpError(404, 'Участник не найден');
+    const permission = c.body.permission;
+    if (!['none', 'read', 'write'].includes(String(permission))) throw new HttpError(400, 'Неверные права');
+    const previous = projectPermission(owner, space, target, id);
+    if (role !== 'architect' && (permission === 'none' || previous === 'none')) throw new HttpError(403, 'Доступ предоставляет и отзывает только Архитектор');
+    const permissions = JSON.parse(m.permissions || '{}');
+    permissions[id] = permission === 'read' ? 'read' : 'write';
+    let projects = allowedProjects(owner, space, target);
+    if (permission === 'none') projects = (projects || records(owner, 'folder').filter(f => f.spaceId === space && f.type === 'project').map(f => String(f.id))).filter(x => x !== id);
+    else if (projects && !projects.includes(id)) projects.push(id);
+    run('UPDATE w_space_members SET projects=?, permissions=? WHERE owner_id=? AND space_id=? AND user_id=?', projects ? JSON.stringify(projects) : null, JSON.stringify(permissions), owner, space, target);
+    json(c.res, 200, { ok: true });
+});
+ws.on('POST', '/v1/w/spaces/:id/role', c => {
+    const { user, spaceId } = ownSpace(c), target = idOf(c.body.userId);
+    if (target === user.id) throw new HttpError(403, 'Используйте передачу пространства');
+    if (!membership(user.id, spaceId, target)) throw new HttpError(404, 'Участник не найден');
+    if (!['member', 'moderator'].includes(String(c.body.role))) throw new HttpError(400, 'Неверная роль');
+    run('UPDATE w_space_members SET role=? WHERE owner_id=? AND space_id=? AND user_id=?', String(c.body.role), user.id, spaceId, target);
+    json(c.res, 200, { ok: true });
+});
+
+ws.on('POST', '/v1/w/spaces/:id/transfer', c => {
+    const { user, spaceId } = ownSpace(c), target = idOf(c.body.userId), owner = user.id;
+    if (target === owner || !membership(owner, spaceId, target)) throw new HttpError(400, 'Выберите другого участника пространства');
+    // Move the complete space atomically, preserving IDs, links, authors and history.
+    tx(() => {
+        db.exec('PRAGMA defer_foreign_keys = ON');
+        const pages = all<{id: string}>('SELECT id FROM w_pages WHERE user_id=? AND space_id=?', owner, spaceId);
+        const recs = all<{kind: string; id: string}>('SELECT kind, id FROM w_records WHERE user_id=? AND ((kind=\'space\' AND id=?) OR json_extract(data, \'$.spaceId\')=?)', owner, spaceId, spaceId);
+        for (const r of recs) if (record(target, r.kind, r.id)) throw new HttpError(409, 'У получателя уже есть запись с таким идентификатором');
+        for (const p of pages) if (pageRow(target, p.id)) throw new HttpError(409, 'У получателя уже есть страница с таким идентификатором');
+        for (const p of pages) {
+            const source = pageRow(owner, p.id)!;
+            for (const match of (source.content + ' ' + source.cover).matchAll(/\/v1\/f\/([A-Za-z0-9_.-]+)/g)) {
+                run('UPDATE w_files SET user_id=? WHERE user_id=? AND id=?', target, owner, match[1]);
+            }
+            for (const table of ['w_page_shares', 'w_page_edits', 'w_page_saves', 'w_page_grants', 'w_comments', 'w_notifications']) {
+                run(`UPDATE ${table} SET owner_id=? WHERE owner_id=? AND page_id=?`, target, owner, p.id);
+            }
+            run('UPDATE w_public_pages SET user_id=? WHERE user_id=? AND page_id=?', target, owner, p.id);
+            run('UPDATE w_page_recovery SET user_id=? WHERE user_id=? AND source_id=?', target, owner, p.id);
+        }
+        run('UPDATE w_pages SET user_id=?, changed_at=? WHERE user_id=? AND space_id=?', target, Date.now(), owner, spaceId);
+        for (const r of recs) {
+            run('UPDATE w_records SET user_id=?, updated_at=? WHERE user_id=? AND kind=? AND id=?', target, Date.now(), owner, r.kind, r.id);
+            if (r.kind === 'folder') run('UPDATE w_project_activity SET owner_id=? WHERE owner_id=? AND project_id=?', target, owner, r.id);
+        }
+        run("INSERT OR IGNORE INTO w_space_members(owner_id, space_id, user_id) VALUES(?,?,?)", owner, spaceId, owner);
+        run("UPDATE w_space_members SET role='member', projects=NULL, permissions='{}' WHERE owner_id=? AND space_id=? AND user_id IN (?,?)", owner, spaceId, owner, target);
+        for (const table of ['w_space_members', 'w_space_invites', 'w_space_email_invites']) run(`UPDATE ${table} SET owner_id=? WHERE owner_id=? AND space_id=?`, target, owner, spaceId);
+        run('UPDATE w_page_grants SET space_owner=? WHERE space_owner=? AND space_id=?', target, owner, spaceId);
+    });
+    json(c.res, 200, { ok: true });
 });

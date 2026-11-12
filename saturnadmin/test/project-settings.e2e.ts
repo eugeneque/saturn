@@ -29,6 +29,10 @@ test('project settings routes, avatars and layout', { timeout: 90_000 }, async (
         await api('/v1/w/records', { kind: 'space', id: 'team', data: { name: 'Команда', type: 'team' } });
         await api('/v1/w/records', { kind: 'setting', id: 'space.active', data: { value: 'team' } });
         await api('/v1/w/records', { kind: 'folder', id: 'project', data: { name: 'Тестовый проект', type: 'project', code: 'TEST', spaceId: 'team' } });
+        for (const id of ['reader', 'moderator']) {
+            run('INSERT INTO users(id, email, name, created_at, onboarded_at) VALUES(?, ?, ?, ?, ?)', id, id + '@test.local', id === 'reader' ? 'Читатель' : 'Модератор', Date.now(), Date.now());
+            run('INSERT INTO w_space_members(owner_id, space_id, user_id) VALUES(?,?,?)', 'dialogs', 'team', id);
+        }
         const me = await api('/v1/me');
         const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark', reducedMotion: 'reduce' });
         await page.addInitScript(({ token, me }) => {
@@ -46,6 +50,14 @@ test('project settings routes, avatars and layout', { timeout: 90_000 }, async (
         const dialog = page.locator('.project-settings');
         await expect(dialog).toBeVisible();
         await expect(page.locator('.space-settings')).toHaveCount(0);
+        await expect(dialog.getByText('Архитектор', { exact: true })).toBeVisible();
+        await expect(dialog.locator('.project-member')).toHaveCount(3);
+        const reader = dialog.locator('.project-member').filter({ hasText: 'reader@test.local' });
+        await reader.getByLabel('Права: Читатель').selectOption('read');
+        await expect(reader.getByLabel('Права: Читатель')).toHaveValue('read');
+        await reader.getByRole('button', { name: 'Назначить модератором' }).click();
+        await expect(reader.getByRole('button', { name: 'Снять модератора' })).toBeVisible();
+        await expect(dialog.locator('.proj-tile').first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
         await expect(dialog.getByLabel('Название проекта')).toHaveValue('Тестовый проект');
         await dialog.getByRole('button', { name: '🚀', exact: true }).click();
         await expect(row.locator('.proj-tile')).toHaveText('🚀');
@@ -73,6 +85,9 @@ test('project settings routes, avatars and layout', { timeout: 90_000 }, async (
         await page.getByRole('button', { name: 'Настройки проекта «Обновлённый проект»' }).click();
         await expect(dialog).toBeVisible();
         assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+        await page.screenshot({ path: '/tmp/project-settings-mobile.png', fullPage: true, animations: 'disabled' });
+        await page.setViewportSize({ width: 1280, height: 950 });
+        await page.screenshot({ path: '/tmp/project-settings-desktop.png', fullPage: true, animations: 'disabled' });
         await dialog.getByRole('button', { name: 'Вернуть букву проекта' }).click();
         await expect(dialog.locator('.proj-tile').first()).toHaveText('О');
         assert.deepEqual(errors, []);
