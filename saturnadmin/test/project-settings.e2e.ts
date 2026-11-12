@@ -62,6 +62,7 @@ test('project settings routes, avatars and layout', { timeout: 90_000 }, async (
         await expect(dialog.locator('.proj-tile img').first()).toBeVisible();
         await expect.poll(async () => (await api('/v1/w/bootstrap')).folder.find((p: any) => p.id === 'project').iconImage).toMatch(/^data:image/);
         await dialog.getByRole('button', { name: 'Готово' }).click();
+        // @ts-ignore — импорт по URL в браузере, tsc его не резолвит.
         await page.evaluate(async () => { const m = await import('/app/src/spacesettings.js'); m.spaceSettings('team', 'projects'); });
         await expect(page.locator('.project-list-row')).toHaveCount(1);
         await expect(page.locator('.project-list-row .proj-tile img')).toBeVisible();
