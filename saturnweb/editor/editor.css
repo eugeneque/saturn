@@ -1470,7 +1470,7 @@ body.read-only #editor .cols { outline-color: transparent; }
 .wg-event-identity { display: flex; align-items: flex-start; position: relative; padding-top: 1px; }
 .wg-event-avatar { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; background: color-mix(in srgb, var(--accent, #3478db) 18%, var(--bg)); color: var(--ink); font-size: 11px; font-weight: 600; overflow: hidden; position: relative; }
 .wg-event-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.wg-event-action { width: 25px; height: 25px; display: grid; place-items: center; margin: 5px 0 0 -3px; border-radius: 50%; background: var(--bg); color: var(--muted); z-index: 1; }
+.wg-event-action { width: 25px; height: 25px; display: grid; place-items: center; margin: 5px 0 0 -3px; border-radius: 50%; background: color-mix(in srgb, var(--ink) 14%, var(--bg)); color: var(--ink); box-shadow: 0 0 0 2px var(--bg); z-index: 1; }
 .wg-event-action svg, .wg-reply-context > svg { width: 15px; height: 15px; flex-shrink: 0; }
 .wg-reply-context { display: flex; gap: 8px; margin-top: 12px; color: var(--muted); font-size: 12px; }
 .wg-reply-context > div { min-width: 0; flex: 1; }
