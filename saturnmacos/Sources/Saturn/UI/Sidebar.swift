@@ -30,6 +30,7 @@ struct Sidebar: View {
     @State private var pendingDelete: Deletion?
     @State private var connectingCalendar = false
     @State private var newProject = false
+    @State private var avatarProject: Folder?
     @State private var newSpace = false
     @State private var hoveringTop = false
     /// Версия, плашку которой закрыли до следующего запуска.
@@ -101,6 +102,9 @@ struct Sidebar: View {
         .sheet(isPresented: $connectingCalendar) { ConnectCalendarSheet() }
         .sheet(isPresented: $newProject) {
             if let space = activeSpace { NewProjectSheet(space: space.id) { workspace.open(.folder($0)) } }
+        }
+        .sheet(item: $avatarProject) { project in
+            VStack { ProjectAvatarPicker(project: project); Button("Готово") { avatarProject = nil }.keyboardShortcut(.cancelAction) }.padding()
         }
         .sheet(isPresented: $newSpace) { NewSpaceSheet { pick($0) } }
         .sheet(item: Binding(get: { settingsSpace.map { SpaceRef(id: $0) } }, set: { settingsSpace = $0?.id })) { ref in
@@ -363,6 +367,7 @@ struct Sidebar: View {
                         Button("Открыть") { workspace.open(.folder(p.id)) }
                         if owner {
                             Divider()
+                            Button("Изменить аватарку…") { avatarProject = p }
                             Button("Переименовать") { startRename(p.id, p.name) }
                             Button("Удалить проект…", role: .destructive) { pendingDelete = .folder(p) }
                         }
@@ -769,7 +774,16 @@ struct ProjectTile: View {
             .fill(c.opacity(0.16))
             .overlay(RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).strokeBorder(c.opacity(0.25)))
             .frame(width: size, height: size)
-            .overlay { Text(String(project.name.trimmingCharacters(in: .whitespaces).prefix(1)).uppercased()).font(.system(size: size * 0.5, weight: .semibold)).foregroundStyle(c) }
+            .overlay {
+                if let image = SpaceBadge.image(project.iconImage) {
+                    Image(nsImage: image).resizable().scaledToFit().padding(size * 0.12)
+                } else if !project.icon.isEmpty {
+                    Text(project.icon).font(.system(size: size * 0.56))
+                } else {
+                    Text(String(project.name.trimmingCharacters(in: .whitespaces).prefix(1)).uppercased())
+                        .font(.system(size: size * 0.5, weight: .semibold)).foregroundStyle(c)
+                }
+            }
     }
 }
 

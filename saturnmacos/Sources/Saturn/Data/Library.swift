@@ -19,6 +19,8 @@ struct Folder: Identifiable, Hashable {
     var name: String
     var kind: String = "folder"
     var code: String = ""
+    var icon: String = ""
+    var iconImage: String = ""
 
     var isProject: Bool { kind == "project" && parentId == nil }
 }
@@ -175,6 +177,8 @@ enum Schema {
         // Проекты: корневые папки с кодом задач; тип пространства (личное, общее, хранилище встреч).
         db.exec("ALTER TABLE folders ADD COLUMN kind TEXT NOT NULL DEFAULT 'folder'")
         db.exec("ALTER TABLE folders ADD COLUMN code TEXT NOT NULL DEFAULT ''")
+        db.exec("ALTER TABLE folders ADD COLUMN icon TEXT NOT NULL DEFAULT ''")
+        db.exec("ALTER TABLE folders ADD COLUMN icon_image TEXT NOT NULL DEFAULT ''")
         db.exec("ALTER TABLE spaces ADD COLUMN type TEXT NOT NULL DEFAULT ''")
         db.exec("ALTER TABLE spaces ADD COLUMN icon_image TEXT NOT NULL DEFAULT ''")
         // Триггер синхронизации папок следит и за типом с кодом — пересоздаётся ниже с новым списком колонок.
@@ -253,8 +257,8 @@ final class Library: ObservableObject {
         spaces = db.query("SELECT id, name, icon, type, icon_image FROM spaces ORDER BY sort, created") {
             Space(id: $0.text(0), name: $0.text(1), icon: $0.text(2), type: $0.text(3), iconImage: $0.text(4))
         }
-        folders = db.query("SELECT id, space_id, parent_id, name, kind, code FROM folders ORDER BY sort, name COLLATE NOCASE") {
-            Folder(id: $0.text(0), spaceId: $0.text(1), parentId: $0.optText(2), name: $0.text(3), kind: $0.text(4), code: $0.text(5))
+        folders = db.query("SELECT id, space_id, parent_id, name, kind, code, icon, icon_image FROM folders ORDER BY sort, name COLLATE NOCASE") {
+            Folder(id: $0.text(0), spaceId: $0.text(1), parentId: $0.optText(2), name: $0.text(3), kind: $0.text(4), code: $0.text(5), icon: $0.text(6), iconImage: $0.text(7))
         }
         pages = db.query("SELECT id, space_id, folder_id, title, icon, created, updated FROM pages ORDER BY sort, created") {
             PageInfo(id: $0.text(0), spaceId: $0.text(1), folderId: $0.optText(2), title: $0.text(3), icon: $0.text(4),
@@ -391,6 +395,11 @@ final class Library: ObservableObject {
                [id, space, nil, name, "project", code.uppercased(), Date()])
         reload()
         return id
+    }
+
+    func setProjectAvatar(_ id: String, icon: String = "", image: String = "") {
+        db.run("UPDATE folders SET icon = ?, icon_image = ? WHERE id = ? AND kind = 'project'", [icon, image, id])
+        reload()
     }
 
     func setProjectCode(_ id: String, _ code: String) {

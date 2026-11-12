@@ -14,7 +14,7 @@ final class SyncCenter: ObservableObject {
     /// Таблицы, за которыми следят триггеры: вид записи на сервере, таблица, значимые колонки, фильтр строк.
     nonisolated static let tracked: [(kind: String, table: String, columns: String, filter: String?)] = [
         ("space", "spaces", "name, icon, sort, type, icon_image", nil),
-        ("folder", "folders", "space_id, parent_id, name, sort, kind, code", nil),
+        ("folder", "folders", "space_id, parent_id, name, sort, kind, code, icon, icon_image", nil),
         ("page", "pages", "title, icon, content, cover, space_id, folder_id, sort", nil),
         ("mailAccount", "mail_accounts", "email, name, provider, imap_host, imap_port, smtp_host, smtp_port, username, icon, color", nil),
         ("calAccount", "cal_accounts", "email, provider, server, username", nil),
@@ -275,10 +275,10 @@ final class SyncCenter: ObservableObject {
                 return op(data, sort: $0.double(2))
             }.first
         case "folder":
-            return db.query("SELECT space_id, parent_id, name, sort, kind, code FROM folders WHERE id = ?", [id]) {
+            return db.query("SELECT space_id, parent_id, name, sort, kind, code, icon, icon_image FROM folders WHERE id = ?", [id]) {
                 var data: [String: Any] = ["spaceId": $0.text(0), "parentId": $0.optText(1) ?? NSNull(), "name": $0.text(2)]
                 // Тип и код — только у проектов: сервер дополняет запись, а не заменяет, и проект не превратится в папку.
-                if $0.text(4) == "project" { data["type"] = "project"; data["code"] = $0.text(5) }
+                if $0.text(4) == "project" { data["type"] = "project"; data["code"] = $0.text(5); data["icon"] = $0.text(6); data["iconImage"] = $0.text(7) }
                 return op(data, sort: $0.double(3))
             }.first
         case "page":
@@ -449,11 +449,12 @@ final class SyncCenter: ObservableObject {
                     let parent = f["parentId"] as? String
                     if let parent, waiting.contains(parent), db.scalar("SELECT COUNT(*) FROM folders WHERE id = ?", [parent]) == 0 { return false }
                     db.run("""
-                        INSERT INTO folders(id, space_id, parent_id, name, sort, created, kind, code) VALUES(?,?,?,?,?,?,?,?)
+                        INSERT INTO folders(id, space_id, parent_id, name, sort, created, kind, code, icon, icon_image) VALUES(?,?,?,?,?,?,?,?,?,?)
                         ON CONFLICT(id) DO UPDATE SET space_id = excluded.space_id, parent_id = excluded.parent_id,
-                            name = excluded.name, sort = excluded.sort, kind = excluded.kind, code = excluded.code
+                            name = excluded.name, sort = excluded.sort, kind = excluded.kind, code = excluded.code,
+                            icon = excluded.icon, icon_image = excluded.icon_image
                         """, [f["id"] as? String, f["spaceId"] as? String ?? "", parent, f["name"] as? String ?? "", f["sort"] as? Double ?? 0, Date(),
-                              f["type"] as? String == "project" ? "project" : "folder", f["code"] as? String ?? ""])
+                              f["type"] as? String == "project" ? "project" : "folder", f["code"] as? String ?? "", f["icon"] as? String ?? "", f["iconImage"] as? String ?? ""])
                     return true
                 }
                 if folders.count == before { break }

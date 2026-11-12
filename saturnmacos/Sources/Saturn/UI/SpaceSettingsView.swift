@@ -396,11 +396,17 @@ private struct ProjectSettingsRow: View {
     @State private var name = ""
     @State private var code = ""
     @State private var confirm = false
+    @State private var avatarPicker = false
 
     var body: some View {
         let tasks = library.tasks.filter { $0.projectId == project.id }.count
         HStack(spacing: 10) {
-            ProjectTile(project: project, size: 28)
+            Button { avatarPicker = true } label: {
+                ProjectTile(project: project, size: 28)
+            }
+            .buttonStyle(.plain).disabled(!owner).help("Изменить аватарку проекта")
+            .accessibilityLabel("Изменить аватарку проекта")
+            .popover(isPresented: $avatarPicker) { ProjectAvatarPicker(project: project) }
             VStack(alignment: .leading, spacing: 3) {
                 TextField("Название", text: $name).textFieldStyle(.roundedBorder).disabled(!owner)
                     .onSubmit { let v = name.trimmingCharacters(in: .whitespaces); if !v.isEmpty { library.renameFolder(project.id, to: v) } }
@@ -424,5 +430,53 @@ private struct ProjectSettingsRow: View {
         } message: {
             Text("Ключи задач изменятся: \(project.code.isEmpty ? "—" : project.code)-1 → \(code)-1. Старые упоминания на страницах перестанут находить задачи.")
         }
+    }
+}
+
+
+struct ProjectAvatarPicker: View {
+    @EnvironmentObject var library: Library
+    @Environment(\.dismiss) private var dismiss
+    let project: Folder
+    @State private var error: String?
+    private let icons = ["🪐", "💼", "🏠", "🚀", "📚", "🎯", "🌿", "🧪", "🎨", "🛠️", "💡", "💻", "🎮", "🎵", "⭐️", "🔥", "🌍", "📦", "🧩", "⚡️"]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Аватарка проекта").font(.headline)
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(36)), count: 5), spacing: 6) {
+                ForEach(icons, id: \.self) { icon in
+                    Button {
+                        library.setProjectAvatar(project.id, icon: icon)
+                        dismiss()
+                    } label: {
+                        Text(icon).font(.system(size: 21)).frame(width: 36, height: 36)
+                            .background(RoundedRectangle(cornerRadius: 8).strokeBorder(project.icon == icon && project.iconImage.isEmpty ? Theme.ink.opacity(0.5) : Theme.line))
+                    }.buttonStyle(.plain).accessibilityLabel(icon)
+                }
+            }
+            Button("Загрузить SVG…", action: uploadSVG)
+            Text("SVG до 64 КБ").font(.caption).foregroundStyle(Theme.muted)
+            Button("Вернуть букву проекта") {
+                library.setProjectAvatar(project.id)
+                dismiss()
+            }
+            if let error { Text(error).font(.caption).foregroundStyle(.red) }
+        }.padding(16)
+    }
+
+    private func uploadSVG() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.svg]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try Data(contentsOf: url)
+            guard data.count <= 64 * 1024 else { error = "SVG больше 64 КБ — упростите файл"; return }
+            guard String(data: data, encoding: .utf8)?.range(of: "<svg", options: .caseInsensitive) != nil,
+                  NSImage(data: data) != nil else { error = "Не удалось прочитать SVG-файл"; return }
+            library.setProjectAvatar(project.id, image: "data:image/svg+xml;base64," + data.base64EncodedString())
+            dismiss()
+        } catch { self.error = "Не удалось открыть файл: \(error.localizedDescription)" }
     }
 }
