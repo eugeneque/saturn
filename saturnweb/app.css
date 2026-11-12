@@ -971,6 +971,9 @@ body { font-size: 15px; }
 .task-chip.as-btn:active { transform: scale(.93); }
 .task-chip.page-chip { color: var(--muted); max-width: 100%; }
 .task-chip.faint-chip { opacity: .75; }
+/* Чип проекта на карточке доски (показывается, когда доска не отфильтрована по этому проекту). */
+.task-chip.task-proj { max-width: 100%; }
+.task-chip.task-proj .proj-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--tc, var(--muted)); }
 
 /* Анимированный чекбокс — общий для раздела и виджета. */
 .task-check { border: 0; background: none; padding: 3px; margin: -3px; flex: none; cursor: pointer; border-radius: 9px; }
@@ -1252,3 +1255,12 @@ button.head-text:hover { background: var(--hover); }
 .page-editors-avatars { display: flex; }
 .page-editors-avatars i { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font: 600 10px/1 var(--sans, system-ui); font-style: normal; color: #fff; border: 2px solid var(--bg); margin-left: -7px; }
 .page-editors-avatars i:first-child { margin-left: 0; }
+
+/* Project settings and the space's compact project list share the same avatar. */
+.proj-tile img { width: 78%; height: 78%; object-fit: contain; }
+.project-settings-link { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; text-align: left; color: inherit; background: none; border: 0; padding: 4px 0; cursor: pointer; }
+.project-settings-link:hover { color: var(--accent); }
+.project-settings-link .col { align-items: flex-start; }
+.project-settings .project-row { padding: 0; border: 0; flex-wrap: wrap; }
+.project-settings .project-row > .grow { flex-basis: 180px; }
+.project-list-row > .icon-btn { flex-shrink: 0; }

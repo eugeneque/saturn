@@ -14,7 +14,7 @@ import { FirstSteps } from './firststeps.js';
 import { mail, useMail } from './mail.js';
 import { isMeetingPage } from './meetings.js';
 import { DATABASE } from './seed.js';
-import { newProjectDialog, removeFolder, spaceSettings, SpaceIcon } from './spacesettings.js';
+import { newProjectDialog, removeFolder, spaceSettings, projectSettings, SpaceIcon } from './spacesettings.js';
 import * as S from './store.js';
 import { highlighted, html, Icon, menu, modal, Mono, Moment, popover, Toggle } from './ui.js';
 import { activeRoute, open, prune, useWorkspace } from './workspace.js';
@@ -126,14 +126,8 @@ const Fold = ({ open: isOpen, children }) => html`<div class=${'fold' + (isOpen 
 
 // MARK: - Цвета и плашки
 
-const TILE_COLORS = ['#8F80FF', '#E06BA8', '#2FA87A', '#D9921B', '#4D8DFF', '#E5764A', '#1F9AA8'];
-/** Цвет проекта — стабильный по id: одна и та же буква на одном и том же цвете в вебе и macOS. */
-export function tileColor(id) {
-  let h = 0;
-  for (const c of String(id || '')) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return TILE_COLORS[h % TILE_COLORS.length];
-}
-export const ProjectTile = ({ p, size = 22 }) => html`<span class="proj-tile" style=${{ '--tc': tileColor(p.id), width: size + 'px', height: size + 'px', fontSize: Math.round(size * 0.5) + 'px' }}>${(p.name || '?').trim()[0]?.toUpperCase() || '?'}</span>`;
+export { tileColor, ProjectTile } from './project-tile.js';
+import { ProjectTile } from './project-tile.js';
 
 const memberCount = (s) => Math.max(1, (S.db.members[s.id] || []).length);
 const people = (n) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'участник' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'участника' : 'участников'}`;
@@ -392,12 +386,12 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
     ...S.projects(p.spaceId).map((x) => ({ label: x.name, icon: html`<${ProjectTile} p=${x} size=${16} />`, key: x.id === p.id ? '✓' : x.code, action: () => go({ type: 'folder', id: x.id }) })),
     '-',
     { label: `Выйти в «${S.space(p.spaceId)?.name || 'пространство'}»`, icon: 'arrow-left', action: () => go({ type: 'space', id: p.spaceId }) },
-    ...(S.isSpaceOwner(S.space(p.spaceId)) ? [{ label: 'Настройки проекта…', icon: 'settings', action: () => spaceSettings(p.spaceId, 'projects') }] : []),
+    ...(S.isSpaceOwner(S.space(p.spaceId)) ? [{ label: 'Настройки проекта…', icon: 'settings', action: () => projectSettings(p.id) }] : []),
   ], { width: 250 });
   const projectNav = (p) => {
     const open = db.tasks.filter((t) => t.projectId === p.id && !t.done).length;
     const mine = db.tasks.filter((t) => t.projectId === p.id && !t.done && t.assignee === meId).length;
-    const tasksOf = () => { S.setSetting('tasks.project', p.id); go({ type: 'tasks' }); };
+    const tasksOf = () => go({ type: 'tasks', id: p.id });
     return html`
       <div class="side-group static">Меню проекта</div>
       <button class=${'side-row pill-row' + (isOn(route, 'folder', p.id) ? ' on' : '')} onClick=${() => go({ type: 'folder', id: p.id })}><span class="ico"><${Icon} name="layout-grid" /></span><span class="grow">Обзор</span></button>
@@ -416,8 +410,8 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
         ${spaceProjects.map((p) => html`<button key=${p.id} class=${'side-row proj-row' + (S.projectOf(routeFolder)?.id === p.id ? ' on' : '')} onClick=${() => go({ type: 'folder', id: p.id })}
             onContextMenu=${(e) => { e.preventDefault(); menu(e, [
               { label: 'Открыть', action: () => go({ type: 'folder', id: p.id }) },
-              { label: 'Задачи проекта', action: () => { S.setSetting('tasks.project', p.id); go({ type: 'tasks' }); } },
-              ...(owner ? ['-', { label: 'Настройки проекта…', action: () => spaceSettings(act.id, 'projects') }, { label: 'Удалить проект', danger: true, action: () => remove('folder', p) }] : [])]); }}
+              { label: 'Задачи проекта', action: () => go({ type: 'tasks', id: p.id }) },
+              ...(owner ? ['-', { label: 'Настройки проекта…', action: () => projectSettings(p.id) }, { label: 'Удалить проект', danger: true, action: () => remove('folder', p) }] : [])]); }}
             ...${dropProps(p.id, act.id, p.id)}>
           <span class="grip" aria-hidden="true"><${Icon} name="grip-vertical" /></span>
           <${ProjectTile} p=${p} size=${20} /><span class="grow ellipsis">${p.name}</span>

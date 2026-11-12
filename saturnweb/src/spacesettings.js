@@ -5,6 +5,7 @@
 import { useEffect, useState } from '../vendor/preact-htm.js';
 import * as S from './store.js';
 import { confirmBox, html, Icon, modal, pickFile, toast, Toggle } from './ui.js';
+import { ProjectTile } from './project-tile.js';
 import { open, prune } from './workspace.js';
 
 const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? b : c; };
@@ -204,7 +205,7 @@ function Members({ s, owner }) {
   </div>`;
 }
 
-function ProjectRow({ p, owner }) {
+function ProjectFields({ p, owner }) {
   const [code, setCode] = useState(p.code || '');
   const [name, setName] = useState(p.name);
   const pages = S.pagesOfProject(p.id).length;
@@ -216,16 +217,64 @@ function ProjectRow({ p, owner }) {
     S.updateFolder(p.id, { code });
   };
   return html`<div class="set-row project-row">
-    <span class="ico"><${Icon} name="kanban" /></span>
+    <${ProjectTile} p=${p} size=${32} />
     <div class="grow col" style="gap:4px;min-width:0">
-      <input class="input" value=${name} disabled=${!owner} onInput=${(e) => setName(e.target.value)} onBlur=${() => { const v = name.trim(); if (v && v !== p.name) S.renameFolder(p.id, v); }} aria-label="Название проекта" />
+      <input class="input" value=${name} disabled=${!owner} onInput=${(e) => setName(e.target.value)} onBlur=${() => { const v = name.trim(); if (v && v !== p.name) S.renameFolder(p.id, v); else if (!v) setName(p.name); }} aria-label="Название проекта" />
       <span class="muted small">${pages} ${plural(pages, 'страница', 'страницы', 'страниц')} · ${tasks} ${plural(tasks, 'задача', 'задачи', 'задач')}</span>
     </div>
     <input class="input mono code-mini" value=${code} maxLength="5" disabled=${!owner} aria-label="Код задач"
       onInput=${(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5))} onBlur=${saveCode} onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); }} />
+  </div>`;
+}
+
+function ProjectRow({ p, owner }) {
+  const pages = S.pagesOfProject(p.id).length;
+  const tasks = S.db.tasks.filter((t) => t.projectId === p.id).length;
+  return html`<div class="set-row project-list-row">
+    <button class="project-settings-link" onClick=${() => projectSettings(p.id)} aria-label=${`Настройки проекта «${p.name}»`}>
+      <${ProjectTile} p=${p} size=${32} />
+      <span class="grow col" style="gap:4px;min-width:0"><span class="ellipsis">${p.name}</span>
+        <span class="muted small">${pages} ${plural(pages, 'страница', 'страницы', 'страниц')} · ${tasks} ${plural(tasks, 'задача', 'задачи', 'задач')}</span></span>
+      ${p.code ? html`<span class="proj-code">${p.code}</span>` : null}
+    </button>
     ${owner ? html`<button class="icon-btn" title="Удалить проект" onClick=${() => removeFolder(p)}><${Icon} name="trash-2" /></button>` : null}
   </div>`;
 }
+
+function ProjectSettings({ id, close }) {
+  S.useData();
+  const p = S.folder(id);
+  if (!p || p.type !== 'project') return html`<div class="modal-body">Проект удалён<button class="btn" onClick=${close}>Закрыть</button></div>`;
+  const s = S.space(p.spaceId), owner = S.isSpaceOwner(s);
+  const uploadSvg = async () => {
+    try {
+      const file = await pickFile('.svg,image/svg+xml');
+      if (!file) return;
+      if (file.size > SVG_LIMIT) return toast('SVG больше 64 КБ — упростите файл', true);
+      const text = await file.text();
+      const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+      if (doc.querySelector('parsererror') || doc.documentElement.localName !== 'svg') return toast('Это не SVG-файл', true);
+      S.updateFolder(id, { icon: '', iconImage: 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(text))) });
+    } catch (e) { toast('Не удалось загрузить SVG: ' + e.message, true); }
+  };
+  return html`<div class="project-settings">
+    <div class="modal-head row" style="gap:10px"><${ProjectTile} p=${p} size=${28} />
+      <div class="grow col" style="min-width:0"><strong>Настройки проекта</strong><span class="muted small ellipsis">${p.name} · ${s?.name || ''}</span></div>
+      <button class="icon-btn" title="Закрыть" onClick=${close}><${Icon} name="x" /></button></div>
+    <div class="modal-body col" style="gap:18px">
+      <div class="drawer-label">Название и код задач</div>
+      <${ProjectFields} key=${id + (p.code || '')} p=${p} owner=${owner} />
+      ${owner ? html`<div class="col" style="gap:8px"><div class="drawer-label">Аватарка проекта</div>
+        <div class="space-icon-pick">${['🪐', '💼', '🏠', '🚀', '📚', '🎯', '🌿', '🧪', '🎨', '🛠️'].map(i => html`<button type="button" aria-label=${i} class=${'space-icon' + (p.icon === i && !p.iconImage ? ' on' : '')} onClick=${() => S.updateFolder(id, { icon: i, iconImage: '' })}>${i}</button>`)}</div>
+        <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" onClick=${uploadSvg}>Загрузить SVG</button>
+          <button class="btn" onClick=${() => S.updateFolder(id, { icon: '', iconImage: '' })}>Вернуть букву проекта</button></div>
+        <span class="muted small">SVG до 64 КБ</span></div>
+        <div><button class="btn danger-ghost" onClick=${async () => { if (await removeFolder(p)) close(); }}>Удалить проект</button></div>` : html`<span class="muted small">Только просмотр</span>`}
+    </div>
+    <div class="modal-foot"><button class="btn" onClick=${close}>Готово</button></div>
+  </div>`;
+}
+export const projectSettings = id => modal(close => html`<${ProjectSettings} id=${id} close=${close} />`);
 
 function Projects({ s, owner }) {
   S.useData();

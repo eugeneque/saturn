@@ -114,17 +114,17 @@ test('задачи как сущности: канбан командного п
         await doneCol.getByTitle('Развернуть').click();
         await expect(doneCol.locator('.board-card', { hasText: 'Позвонить маме' })).toHaveCount(1);
 
-        // Личное пространство: «Задачи» пропадает из панели разделов, переключатель показывает его.
+        // Личное пространство: раздел «Задачи» тоже есть (проекты доступны и там).
         await api('/v1/w/records', { kind: 'space', id: 'personal', data: { name: 'Личное', type: 'personal' } });
         await api('/v1/w/records', { kind: 'setting', id: 'space.active', data: { value: 'personal' } });
         await page.reload();
-        await expect(page.locator('.dock-btn', { hasText: 'Задачи' })).toHaveCount(0);
-        await expect(page.locator('.space-switch')).toContainText('Личное');
-        // Переключатель возвращает на командное пространство — и «Задачи» на месте.
-        await page.locator('.space-switch').click();
+        await expect(page.locator('.nav-row', { hasText: 'Задачи' })).toHaveCount(1);
+        await expect(page.locator('.space-card')).toContainText('Личное');
+        // Переключатель возвращает на командное пространство.
+        await page.locator('.space-card').click();
         await page.locator('.pop').getByRole('button', { name: /Команда/ }).click();
-        await expect(page.locator('.dock-btn', { hasText: 'Задачи' })).toHaveCount(1);
-        await expect(page.locator('.space-switch')).toContainText('Команда');
+        await expect(page.locator('.nav-row', { hasText: 'Задачи' })).toHaveCount(1);
+        await expect(page.locator('.space-card')).toContainText('Команда');
 
         // Виджет «Задачи» на дашборде показывает активные и ведёт в раздел.
         await page.goto(origin + '/app/#/dashboard');

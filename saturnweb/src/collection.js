@@ -54,7 +54,7 @@ export function CollectionView({ space, folder }) {
   return html`<div class="scroll"><div class="section">
     <${SectionHead} label=${isProject ? `Проект${f.code ? ' · ' + f.code : ''}` : f ? crumbs : S.spaceType(s) === 'team' ? 'Общее пространство' : 'Личное пространство'} title=${(f || s.iconImage ? '' : s.icon ? s.icon + ' ' : '') + title}>
       ${!f ? html`<button class="btn" onClick=${() => spaceSettings(s.id)}><${Icon} name="settings" /> ${owner ? 'Настройки' : 'О пространстве'}</button>` : null}
-      ${isProject ? html`<button class="btn" onClick=${() => { S.setSetting('tasks.project', f.id); open({ type: 'tasks' }); }}><${Icon} name="list-checks" /> Задачи · ${openTasks(f.id)}</button>` : null}
+      ${isProject ? html`<button class="btn" onClick=${() => open({ type: 'tasks', id: f.id })}><${Icon} name="list-checks" /> Задачи · ${openTasks(f.id)}</button>` : null}
       ${f && (!isProject || owner) ? html`<button class="btn" onClick=${rename}><${Icon} name="pencil" /> Переименовать</button>` : null}
       ${f && (!isProject || owner) ? html`<button class="btn" title="Удалить" onClick=${async () => { if (await removeFolder(f)) open({ type: f.parentId ? 'folder' : 'space', id: f.parentId || s.id }); }}><${Icon} name="trash-2" /></button>` : null}
       ${!f && owner ? html`<button class="btn" onClick=${() => newProjectDialog(s.id, (id) => open({ type: 'folder', id }))}><${Icon} name="kanban" /> Проект</button>` : null}

@@ -7,7 +7,8 @@ import { fromMarkdown, toJson } from './blocks.js';
 import { newProjectDialog } from './spacesettings.js';
 import * as S from './store.js';
 import { confirmBox, html, Icon, menu, popover, SectionHead, toast, useInterval } from './ui.js';
-import { open } from './workspace.js';
+import { tileColor } from './project-tile.js';
+import { activeRoute, open, replace } from './workspace.js';
 
 // MARK: - Модель
 
@@ -49,7 +50,7 @@ export function openTask(t) {
   pendingOpen = t.id;
   if (t.spaceId && t.spaceId !== S.activeSpaceId()) S.setActiveSpace(t.spaceId);
   if (t.projectId) S.setSetting('tasks.project', t.projectId);
-  open({ type: 'tasks' });
+  open({ type: 'tasks', id: t.projectId || undefined });
   dispatchEvent(new Event('saturn:open-task'));
 }
 
@@ -125,10 +126,11 @@ const pickAssignee = (anchor, space, current, onPick) => {
 
 // MARK: - Карточка на доске
 
-function BoardCard({ t, index, fresh, members, onOpen }) {
+function BoardCard({ t, index, fresh, members, filter, onOpen }) {
   const pri = PRIORITY[t.priority];
   const due = dueInfo(t);
   const assignee = t.assignee ? members.find((m) => m.id === t.assignee) : null;
+  const project = t.projectId && t.projectId !== filter ? S.folder(t.projectId) : null;
   const subs = t.subtasks || [];
   const subsDone = subs.filter((s) => s.done).length;
   const mine = t.assignee && t.assignee === S.me()?.id;
@@ -139,6 +141,8 @@ function BoardCard({ t, index, fresh, members, onOpen }) {
       onClick=${() => onOpen(t)} tabindex="0"
       onKeyDown=${(e) => { if (e.key === 'Enter') onOpen(t); }}>
     ${t.tags?.length ? html`<div class="board-tags">${t.tags.map((tag) => html`<span key=${tag} class="tag-chip" style=${{ '--tc': tagColor(tag) }}>${tag}</span>`)}</div>` : null}
+    ${project ? html`<span class="task-chip task-proj" style=${{ '--tc': tileColor(project.id) }} title=${'Проект · ' + project.name}>
+        <span class="proj-dot"></span> ${project.code ? project.code + ' · ' : ''}${project.name}</span>` : null}
     ${S.taskKey(t) ? html`<div class="task-key">${S.taskKey(t)}</div>` : null}
     <div class="board-title">${t.title}</div>
     ${t.notes ? html`<div class="board-notes">${t.notes}</div>` : null}
@@ -361,10 +365,14 @@ function Board({ space }) {
   };
 
   const projects = S.projects(space.id);
+  // Фильтр по проекту: сначала id из маршрута (#/tasks/<id> — открытие «Задачи» внутри проекта),
+  // затем настройка-чипы, затем «все» или (участнику с доступом к части проектов) первый доступный.
+  const route = activeRoute();
+  const routeProject = route.type === 'tasks' && route.id && projects.some((p) => p.id === route.id) ? route.id : null;
   const chosen = S.setting('tasks.project');
-  // Фильтр по проекту: выбранный, «все» или (участнику с доступом к части проектов) — первый доступный.
-  const filter = projects.some((p) => p.id === chosen) ? chosen : space.projects ? projects[0]?.id ?? null : null;
-  const setFilter = (id) => S.setSetting('tasks.project', id || 'all');
+  const filter = routeProject || (projects.some((p) => p.id === chosen) ? chosen : space.projects ? projects[0]?.id ?? null : null);
+  // Клик по чипу — настройка; если фильтр сейчас из маршрута, маршрут сбрасываем к разделу «Задачи».
+  const setFilter = (id) => { S.setSetting('tasks.project', id || 'all'); if (routeProject) replace({ type: 'tasks' }); };
   const tasks = db.tasks.filter((t) => t.spaceId === space.id && (!filter || t.projectId === filter));
   const members = db.members[space.id] || [];
   const meId = S.me()?.id;
@@ -435,7 +443,7 @@ function Board({ space }) {
                     onKeyDown=${(e) => { if (e.key === 'Enter') submitQuick(); if (e.key === 'Escape') setQuick(null); }}
                     onBlur=${submitQuick} />
                 </div>` : null}
-              ${list.map((t, i) => html`<${BoardCard} key=${t.id} t=${t} index=${i} fresh=${isFresh(t.id)} members=${members} onOpen=${(x) => setOpenId(x.id)} />`)}
+              ${list.map((t, i) => html`<${BoardCard} key=${t.id} t=${t} index=${i} fresh=${isFresh(t.id)} members=${members} filter=${filter} onOpen=${(x) => setOpenId(x.id)} />`)}
               ${!list.length && c.id !== quick ? html`<div class="board-col-empty">${c.id === 'done' ? 'Готовых пока нет' : 'Перетащите задачу сюда'}</div>` : null}
             </div>`}
           </div>`;
