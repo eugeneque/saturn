@@ -71,3 +71,35 @@ test('durable project history, authors, comments, no-op saves, deletion and acce
  run('DELETE FROM w_space_members WHERE user_id=?', 'guest');
  await assert.rejects(call('projects/a/activity', undefined, 'guest'), { status:404 });
 });
+
+test('comment-only saves do not log page edits; real edits still do; reply context and avatars', async () => {
+ const { activityPageContent } = await import('../src/workspace.ts');
+ const initial = { time: 1, version: '1', blocks: [{ id:'p', type:'paragraph', data:{text:'Hello world'} }] };
+ const marked = { ...initial, time:2, blocks:[{id:'p', type:'paragraph', data:{text:'Hello <ins class="saturn-comment" data-comment="root">world</ins>'}}], comments:[{id:'root',author:{name:'Owner'},text:'Тест',replies:[] as any[]}] };
+ assert.equal(activityPageContent(JSON.stringify(initial)), activityPageContent(JSON.stringify(marked)));
+ await call('pages/thread', {spaceId:'space',folderId:'a',title:'Thread',content:JSON.stringify(initial)});
+ const save = async (before: object, after: object) => call('pages/thread/merge', {base:{content:JSON.stringify(before)},patch:{content:JSON.stringify(after)}});
+ await save(initial, marked);
+ const replied = {...marked, time:3, comments:[{...marked.comments[0],replies:[{id:'answer',author:{name:'Owner'},text:'Тест 2'}]}]};
+ await save(marked, replied);
+ const editedComment = {...replied, time:4, comments:[{...replied.comments[0],text:'Тест исправлен',resolved:{at:4}}]};
+ await save(replied, editedComment);
+ const events = (await call('projects/a/activity')).events.filter((e:any) => e.page === 'thread');
+ assert.deepEqual(events.map((e:any) => e.type), ['comment','comment','page.created']);
+ assert.deepEqual(events[0].replyTo, {id:'inline:root',author:'Owner',text:'Тест исправлен'});
+ const realEdit = {...editedComment,blocks:[{...initial.blocks[0],data:{text:'Changed world'}}]};
+ await save(editedComment, realEdit);
+ assert.equal((await call('projects/a/activity')).events[0].type,'page.edited');
+ await call('records', {kind:'setting',id:'profile.avatar',data:{value:'/v1/f/avatar'}});
+ const parent = await call('pages/thread/comments',{text:'Parent'});
+ const reply = await call('pages/thread/comments',{text:'Answer',replyTo:parent.id});
+ let last = (await call('projects/a/activity')).events[0];
+ assert.equal(last.commentId,reply.id);
+ assert.deepEqual(last.replyTo,{id:parent.id,author:'owner',text:'Parent'});
+ assert.equal(last.actorProfile.photo,'/v1/f/avatar');
+ await call(`comments/${parent.id}/delete`,{});
+ last = (await call('projects/a/activity')).events[0];
+ assert.equal(last.replyTo.text,'Комментарий удалён');
+ await call('records', {kind:'setting',id:'profile.avatar',data:{value:'javascript:alert(1)'}});
+ assert.equal((await call('projects/a/activity')).events[0].actorProfile.photo,'');
+});

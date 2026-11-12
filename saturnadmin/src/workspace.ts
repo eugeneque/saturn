@@ -211,7 +211,7 @@ export function savePage(userId: string, id: string, f: Record<string, unknown>,
         userId, id, row.space_id, row.folder_id, row.title, row.icon, row.cover, content, 'content' in f || !old ? plain(content) : plainOf(userId, id),
         row.sort, Number(f.created) || old?.created_at || now, updated ?? (edited ? now : old!.updated_at), now,
     );
-    if (!old || old.title !== row.title || old.content !== content || old.icon !== row.icon || old.cover !== row.cover) {
+    if (!old || old.title !== row.title || activityPageContent(old.content) !== activityPageContent(content) || old.icon !== row.icon || old.cover !== row.cover) {
         logPageActivity(userId, id, old ? 'page.edited' : 'page.created', actor);
     }
     const before = new Set(inlineActivityComments(old?.content || '').map(c => c.id));
@@ -1173,19 +1173,50 @@ db.exec(`CREATE TABLE IF NOT EXISTS w_project_activity (
 );
 CREATE INDEX IF NOT EXISTS w_project_activity_project ON w_project_activity(owner_id, project_id, seq DESC);`);
 
-function inlineActivityComments(content: string): { id: string; text: string }[] {
+/** Ignore discussion metadata, comment anchors and Editor.js save timestamps. */
+export function activityPageContent(content: string): string {
+    try {
+        const { comments, time, version, ...document } = JSON.parse(content);
+        const normalize = (value: any): any => {
+            if (typeof value === 'string') return value.replace(/<ins\b(?=[^>]*\bclass=["'][^"']*\bsaturn-comment\b)[^>]*>([\s\S]*?)<\/ins>/gi, '$1');
+            if (Array.isArray(value)) return value.map(normalize);
+            if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map(k => [k, normalize(value[k])]));
+            return value;
+        };
+        return JSON.stringify(normalize(document));
+    } catch { return content; }
+}
+
+function inlineActivityComments(content: string): { id: string; text: string; author?: any; parentId?: string }[] {
     try {
         const comments = JSON.parse(content).comments;
-        return Array.isArray(comments) ? comments.flatMap(c => [c, ...(Array.isArray(c.replies) ? c.replies : [])])
+        return Array.isArray(comments) ? comments.filter(c => c && typeof c === 'object').flatMap(c => [{ ...c, parentId: '' }, ...(Array.isArray(c.replies) ? c.replies.filter((r: any) => r && typeof r === 'object').map((r: any) => ({ ...r, parentId: c.id })) : [])])
             .filter(c => c && typeof c.id === 'string' && typeof c.text === 'string') : [];
     } catch { return []; }
 }
-function activityPreview(owner: string, project: string, target: string, comment: string) {
-    if (!comment) return '';
+function activityComment(owner: string, project: string, target: string, comment: string) {
+    const empty = { preview: '', replyTo: null as null | { id: string; author: string; text: string } };
+    if (!comment) return empty;
     const p = pageRow(owner, target);
-    if (!p || scopeOf(owner, p.space_id, owner).projectOf(p.folder_id) !== project) return '';
-    if (comment.startsWith('inline:')) return inlineActivityComments(p.content).find(c => c.id === comment.slice(7))?.text || '';
-    return one<{text: string}>('SELECT text FROM w_comments WHERE id=? AND deleted_at IS NULL', comment)?.text || '';
+    if (!p || scopeOf(owner, p.space_id, owner).projectOf(p.folder_id) !== project) return empty;
+    if (comment.startsWith('inline:')) {
+        const comments = inlineActivityComments(p.content);
+        const current = comments.find(c => c.id === comment.slice(7));
+        const parent = comments.find(c => c.id === current?.parentId);
+        return { preview: current?.text || '', replyTo: current?.parentId ? {
+            id: 'inline:' + current.parentId, author: typeof parent?.author === 'string' ? parent.author : parent?.author?.name || 'Участник', text: parent?.text || 'Комментарий удалён',
+        } : null };
+    }
+    const current = one<any>('SELECT * FROM w_comments WHERE id=? AND owner_id=? AND page_id=?', comment, owner, target);
+    const parent = current?.reply_to ? one<any>('SELECT * FROM w_comments WHERE id=? AND owner_id=? AND page_id=?', current.reply_to, owner, target) : null;
+    return { preview: current && !current.deleted_at ? current.text : '', replyTo: current?.reply_to ? {
+        id: current.reply_to, author: parent ? activityActor(parent.author_id).name : 'Участник', text: parent && !parent.deleted_at ? parent.text : 'Комментарий удалён',
+    } : null };
+}
+function activityActor(id: string) {
+    const user = one<{name: string; nickname: string}>('SELECT name, nickname FROM users WHERE id=?', id);
+    const photo = setting(id, 'profile.avatar') || '';
+    return { id, name: user?.name || user?.nickname || 'Участник', photo: photo.length < 600 && /^(\/v1\/f\/|https:\/\/)/.test(photo) ? photo : '' };
 }
 
 export function logProjectActivity(owner: string, project: string, type: string, target: string, title: string, actor: string, comment = '') {
@@ -1220,9 +1251,9 @@ ws.on('GET', '/v1/w/projects/:id/activity', c => {
         FROM w_project_activity a LEFT JOIN users u ON u.id=a.actor_id
         WHERE a.owner_id=? AND a.project_id=?${filter} ORDER BY a.seq DESC LIMIT ?`, owner, project, ...types, limit);
     json(c.res, 200, { project, events: events.map(e => ({
-        id: e.seq, project, type: e.type, title: e.title, actor: e.actor, at: e.at,
+        id: e.seq, project, type: e.type, title: e.title, actor: e.actor, actorProfile: activityActor(e.actor_id), at: e.at,
         page: e.type.startsWith('page.') || e.type === 'comment' ? (pageRow(owner, e.target_id) && scopeOf(owner, folder.spaceId, user.id).projectOf(pageRow(owner, e.target_id)?.folder_id) === project ? e.target_id : '') : '',
         task: e.type.startsWith('task.') ? (() => { const t = record(owner, 'task', e.target_id); return t?.projectId === project ? `${folder.code}-${t.number}` : ''; })() : '',
-        preview: activityPreview(owner, project, e.target_id, e.comment_id),
+        commentId: e.comment_id, ...activityComment(owner, project, e.target_id, e.comment_id),
     })) });
 });

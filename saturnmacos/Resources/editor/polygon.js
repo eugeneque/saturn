@@ -63,14 +63,25 @@
   };
   const openTask = (key) => Bridge.post({ type: 'openTask', key });
 
+  // Lucide Icons, vendored SVGs (ISC/MIT). See lucide-LICENSE.txt; https://lucide.dev.
+  const ACTIVITY_ICONS = {
+    "file-plus": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z\" /> <path d=\"M14 2v4a2 2 0 0 0 2 2h4\" /> <path d=\"M9 15h6\" /> <path d=\"M12 18v-6\" /> </svg>",
+    "pencil": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\" /> <path d=\"m15 5 4 4\" /> </svg>",
+    "trash-2": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M3 6h18\" /> <path d=\"M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6\" /> <path d=\"M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2\" /> <line x1=\"10\" x2=\"10\" y1=\"11\" y2=\"17\" /> <line x1=\"14\" x2=\"14\" y1=\"11\" y2=\"17\" /> </svg>",
+    "plus": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M5 12h14\" /> <path d=\"M12 5v14\" /> </svg>",
+    "circle-check": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"m9 12 2 2 4-4\" /> </svg>",
+    "reply": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <polyline points=\"9 17 4 12 9 7\" /> <path d=\"M20 18v-2a4 4 0 0 0-4-4H4\" /> </svg>",
+    "message-circle": "<svg\n  xmlns=\"http://www.w3.org/2000/svg\"\n  width=\"24\"\n  height=\"24\"\n  viewBox=\"0 0 24 24\"\n  fill=\"none\"\n  stroke=\"currentColor\"\n  stroke-width=\"2\"\n  stroke-linecap=\"round\"\n  stroke-linejoin=\"round\"\n>\n  <path d=\"M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719\" />\n</svg>",
+    "arrow-right": "<svg\n  xmlns=\"http://www.w3.org/2000/svg\"\n  width=\"24\"\n  height=\"24\"\n  viewBox=\"0 0 24 24\"\n  fill=\"none\"\n  stroke=\"currentColor\"\n  stroke-width=\"2\"\n  stroke-linecap=\"round\"\n  stroke-linejoin=\"round\"\n>\n  <path d=\"M5 12h14\" />\n  <path d=\"m12 5 7 7-7 7\" />\n</svg>"
+};
   const EVENT_TYPES = {
-    'page.created': ['Создание страниц', 'создал(а) страницу', '+'],
-    'page.edited': ['Редактирование страниц', 'изменил(а) страницу', '✎'],
-    'page.deleted': ['Удаление страниц', 'удалил(а) страницу', '×'],
-    comment: ['Комментарии', 'оставил(а) комментарий на странице', '☰'],
-    'task.created': ['Создание задач', 'создал(а) задачу', '+'],
-    'task.moved': ['Передвижение задач', 'переместил(а) задачу', '→'],
-    'task.closed': ['Закрытие задач', 'закрыл(а) задачу', '✓'],
+    'page.created': ['Создание страниц', 'создал(а) страницу', 'file-plus'],
+    'page.edited': ['Редактирование страниц', 'изменил(а) страницу', 'pencil'],
+    'page.deleted': ['Удаление страниц', 'удалил(а) страницу', 'trash-2'],
+    comment: ['Комментарии', 'оставил(а) комментарий на странице', 'message-circle'],
+    'task.created': ['Создание задач', 'создал(а) задачу', 'plus'],
+    'task.moved': ['Передвижение задач', 'переместил(а) задачу', 'arrow-right'],
+    'task.closed': ['Закрытие задач', 'закрыл(а) задачу', 'circle-check'],
   };
   // Shared only inside this editor, never persisted with page content or exposed publicly.
   const activityCache = new Map();
@@ -80,7 +91,7 @@
     let hit = activityCache.get(key);
     if (!hit || Date.now() - hit.at > 10000) {
       hit = { at: Date.now(), promise: Bridge.request({ type: 'discussion', method: 'GET', path: `projects/${encodeURIComponent(project)}/activity?${query}` })
-        .then(r => { if (!r?.data || r.error) throw new Error(r?.error || 'Нет ответа'); return r.data.events || []; }) };
+        .then(r => { if (!r?.data || r.error) throw new Error(r?.error || 'Нет ответа'); return (r.data.events || []).map(e => ({ ...e, actorProfile: { ...e.actorProfile, photo: e.actorProfile?.photo?.startsWith('/') ? (r.base || '') + e.actorProfile.photo : e.actorProfile?.photo || '' } })); }) };
       activityCache.set(key, hit);
     }
     return hit.promise;
@@ -106,8 +117,14 @@
             const date = new Date(e.at), group = date.toLocaleDateString('ru', { day: 'numeric', month: 'long', year: 'numeric' });
             const heading = group !== day ? `<h4>${esc(group)}</h4>` : ''; day = group;
             const link = e.page || e.task;
-            return `${heading}<article class="wg-event ${e.type === 'comment' ? 'comment' : ''}"><i class="wg-event-icon" aria-hidden="true">${EVENT_TYPES[e.type][2]}</i><div><div><strong>${esc(e.actor)}</strong> ${EVENT_TYPES[e.type][1]} ${link ? `<button type="button" data-page="${esc(e.page || '')}" data-task="${esc(e.task || '')}">${esc(e.title || 'Без названия')}</button>` : `<span>${esc(e.title || 'Без названия')}</span>`}</div><time datetime="${date.toISOString()}">${date.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })}</time>${e.preview && w.preview !== false ? `<details open><summary>Комментарий</summary><blockquote>${esc(e.preview)}</blockquote></details>` : ''}</div></article>`;
+            const initials = String(e.actor || '?').split(/\s+/).slice(0, 2).map(x => x[0] || '').join('').toUpperCase();
+            const photo = /^(https:\/\/|\/v1\/f\/)/.test(e.actorProfile?.photo || '') ? e.actorProfile.photo : '';
+            const avatar = `<span class="wg-event-avatar"><span>${esc(initials)}</span>${photo ? `<img src="${esc(photo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</span>`;
+            const reply = e.type === 'comment' && e.replyTo;
+            const context = reply ? `<div class="wg-reply-context">${ACTIVITY_ICONS.reply}<div><span>В ответ ${esc(reply.author)}</span>${w.preview !== false ? `<blockquote>${esc(reply.text)}</blockquote>` : ''}</div></div>` : '';
+            return `${heading}<article class="wg-event ${e.type === 'comment' ? 'comment' : ''}"><div class="wg-event-identity">${avatar}<i class="wg-event-action" title="${esc(reply ? 'Ответ на комментарий' : EVENT_TYPES[e.type][0])}" aria-hidden="true">${ACTIVITY_ICONS[reply ? 'reply' : EVENT_TYPES[e.type][2]]}</i></div><div><div><strong>${esc(e.actor)}</strong> ${reply ? 'ответил(а) на комментарий на странице' : EVENT_TYPES[e.type][1]} ${link ? `<button type="button" data-page="${esc(e.page || '')}" data-task="${esc(e.task || '')}">${esc(e.title || 'Без названия')}</button>` : `<span>${esc(e.title || 'Без названия')}</span>`}</div><time datetime="${date.toISOString()}">${date.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })}</time>${context}${e.preview && w.preview !== false ? `<details open><summary>${reply ? 'Ответ' : 'Комментарий'}</summary><blockquote>${esc(e.preview)}</blockquote></details>` : ''}</div></article>`;
           }).join('') : '<div class="wg-empty">Нет событий для выбранных фильтров</div>') + '</div>';
+          body.querySelectorAll('.wg-event-avatar img').forEach(img => { img.onerror = () => img.remove(); });
           body.querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => b.dataset.page ? Bridge.openPage(b.dataset.page) : openTask(b.dataset.task)));
         }).catch(() => {
           if (body.activityToken !== token || !body.isConnected) return;
