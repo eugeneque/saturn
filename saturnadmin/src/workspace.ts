@@ -126,6 +126,7 @@ export function putRecord(userId: string, kind: string, id: string, data: Record
     assertRecordWritable(userId, kind, id, data, actor);
     const old = kind === 'task' ? record(userId, kind, id) : undefined;
     const { id: _id, sort: _sort, updated: _u, ...rest } = data;
+    if (kind === 'task') trackTask(old, rest, actor);
     run('DELETE FROM w_deleted WHERE user_id = ? AND kind = ? AND id = ?', userId, kind, id);
     run(
         `INSERT INTO w_records (user_id, kind, id, data, sort, updated_at) VALUES (?, ?, ?, ?, ?, ?)
@@ -140,6 +141,58 @@ export function putRecord(userId: string, kind: string, id: string, data: Record
         if (type) logProjectActivity(userId, String(rest.projectId || ''), type, id, String(rest.title || ''), actor);
     }
 
+}
+
+export const TASK_STATUSES = ['todo', 'progress', 'done', 'error', 'failed', 'rejected'];
+
+/**
+ * Путь задачи ведёт сервер: история, комментарии и автор каждого события берутся из прошлой записи и
+ * сравнения с новой, а не из присланных клиентом данных. Комментарии только добавляются.
+ */
+function trackTask(old: Record<string, any> | undefined, next: Record<string, any>, actor: string) {
+    const at = Date.now();
+    const user = one<{ name: string; nickname: string; email: string }>('SELECT name, nickname, email FROM users WHERE id=?', actor);
+    const by = { id: actor, name: user?.name || user?.nickname || user?.email || 'Участник' };
+    const status = (t: any) => (TASK_STATUSES.includes(t?.status) ? t.status : t?.done ? 'done' : 'todo');
+    if (next.status !== undefined && !TASK_STATUSES.includes(String(next.status))) throw new HttpError(400, 'Неизвестный статус задачи');
+    // Клиенты, знающие только флаг done (приложения, чек-листы), меняют его без статуса.
+    if (old && next.status === old.status && typeof next.done === 'boolean' && next.done !== (status(old) === 'done')) next.status = next.done ? 'done' : 'todo';
+    const history: any[] = Array.isArray(old?.history) ? [...old!.history] : [];
+    const log = (type: string, extra: Record<string, unknown> = {}) => history.push({ id: randomBytes(9).toString('base64url'), type, at, by, ...extra });
+    if (!old) log('created');
+    else {
+        if (status(old) !== status(next)) log('status', { from: status(old), to: status(next) });
+        if ((old.assignee || null) !== (next.assignee || null)) log('assignee', { to: next.assignee || null });
+        if ((old.projectId || null) !== (next.projectId || null)) log('project', { to: next.projectId || null });
+        if ((old.due || null) !== (next.due || null)) log('due', { to: next.due || null });
+    }
+    const oldComments: any[] = Array.isArray(old?.comments) ? old!.comments : [];
+    const comments = [...oldComments];
+    for (const c of Array.isArray(next.comments) ? next.comments : []) {
+        const text = typeof c?.text === 'string' ? c.text.trim().slice(0, 5000) : '';
+        if (!text || !c.id || comments.some(x => x.id === c.id)) continue;
+        const comment = { id: String(c.id).slice(0, 64), text, at, by };
+        comments.push(comment);
+        log('comment', { comment: comment.id, text });
+    }
+    const oldFiles: any[] = Array.isArray(old?.files) ? old!.files : [];
+    const files: any[] = [];
+    for (const f of Array.isArray(next.files) ? next.files : []) {
+        if (!f?.id || files.some(x => x.id === f.id)) continue;
+        const prev = oldFiles.find(x => x.id === f.id);
+        if (prev) { files.push(prev); continue; }
+        const stored = one<{ name: string; mime: string; size: number }>('SELECT name, mime, size FROM w_files WHERE id=?', String(f.id));
+        if (!stored) continue;
+        const file = { id: String(f.id), name: stored.name, mime: stored.mime, size: stored.size, url: `/v1/f/${f.id}`, at, by };
+        files.push(file);
+        log('file', { file: file.id, name: file.name });
+    }
+    for (const f of oldFiles) if (!files.some(x => x.id === f.id)) log('file.removed', { name: f.name });
+    next.history = history.slice(-500);
+    next.comments = comments;
+    next.files = files;
+    next.status = status(next);
+    next.done = next.status === 'done';
 }
 
 export function deleteRecord(userId: string, kind: string, id: string) {

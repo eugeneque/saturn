@@ -1290,3 +1290,86 @@ button.head-text:hover { background: var(--hover); }
 }
 .project-settings { display: flex; flex-direction: column; min-height: 0; height: min(820px, calc(100dvh - 48px)); }
 @media(max-width: 600px) { .project-settings { height: calc(100dvh - 24px); } }
+
+/* Задачи: поиск вместо вкладок, рабочая область на всю ширину. */
+.tasks-view, .tasks-view.board-view { width: 100%; max-width: none; padding: 24px 28px 40px; }
+.task-search { position: relative; display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; margin: 0 14px; color: var(--muted); }
+.task-search input { width: 100%; min-width: 0; padding: 10px 0; background: transparent; border: 0; outline: none; color: var(--ink); font: inherit; }
+.task-search:focus-within { color: var(--accent); }
+.task-search-results { position: absolute; top: calc(100% + 8px); left: 0; right: 0; max-height: 420px; overflow: auto; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); z-index: 80; }
+.task-search-results button { display: flex; flex-direction: column; gap: 5px; text-align: left; width: 100%; border: 0; background: transparent; color: var(--ink); padding: 12px; border-radius: 8px; cursor: pointer; }
+.task-search-results button:hover, .task-search-results button.on { background: var(--hover); }
+.task-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.task-toolbar .seg-btn { display: inline-flex; align-items: center; gap: 5px; }
+.task-date-filter { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+.task-date-filter input { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 7px; padding: 6px; font: inherit; }
+.task-split { display: grid; grid-template-columns: minmax(270px, 35%) minmax(0, 1fr); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; min-height: 560px; background: var(--surface); }
+.task-list { min-width: 0; }
+.task-list-heading { padding: 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--line); font-size: 12px; }
+.task-list-group { padding: 10px 18px 6px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line); background: var(--hover); }
+.task-list-item { display: flex; flex-direction: column; width: 100%; gap: 10px; text-align: left; padding: 18px; border: 0; border-bottom: 1px solid var(--line); border-left: 3px solid transparent; background: transparent; color: var(--ink); cursor: pointer; }
+.task-list-item:hover { background: var(--hover); }
+.task-list-item.selected { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+.task-list-item strong { font-size: 14px; overflow-wrap: anywhere; }
+.task-list-item time, .task-list-item > .row, .task-list-excerpt { font-size: 12px; color: var(--muted); }
+.task-list-excerpt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-detail-inline { min-width: 0; }
+.task-detail-inline .task-drawer { width: 100%; max-width: none; height: auto; min-height: 100%; box-shadow: none; animation: none; padding: 26px 30px; }
+.task-detail-inline .drawer-title { font-size: 22px; }
+.task-detail-inline .drawer-notes { min-height: 180px; }
+.task-detail-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--muted); border-left: 1px solid var(--line); padding: 32px; text-align: center; }
+.task-calendar { min-width: 0; }
+.task-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.calendar-weekday { padding: 12px; color: var(--muted); text-align: center; font-size: 12px; background: var(--hover); }
+.task-calendar-day { min-height: 110px; padding: 8px; border-top: 1px solid var(--line); border-right: 1px solid var(--line); }
+.task-calendar-day.outside { background: var(--hover); color: var(--faint); }
+.calendar-date { display: inline-flex; align-items: center; justify-content: center; width: 25px; height: 25px; font-size: 12px; border-radius: 50%; margin-bottom: 5px; }
+.task-calendar-day.today .calendar-date { background: var(--accent); color: var(--surface); }
+.calendar-task { display: flex; align-items: center; gap: 6px; width: 100%; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 6px; padding: 7px; margin-bottom: 4px; text-align: left; font-size: 12px; cursor: pointer; overflow-wrap: anywhere; }
+.calendar-task:hover { border-color: var(--accent); }
+.calendar-task.is-done { text-decoration: line-through; opacity: .65; }
+.calendar-undated { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 8px; }
+.calendar-undated b { width: 100%; font-size: 13px; margin-bottom: 4px; }
+.calendar-undated .calendar-task { width: auto; }
+@media (max-width: 850px) {
+  .tasks-view, .tasks-view.board-view { padding: 18px 14px 30px; }
+  .task-split { grid-template-columns: minmax(220px, 40%) minmax(0, 1fr); }
+  .task-detail-inline .task-drawer { padding: 18px; }
+}
+@media (max-width: 600px) {
+  .task-split { display: flex; flex-direction: column; }
+  .task-split:has(.task-detail-inline) .task-list { max-height: 280px; overflow-y: auto; }
+  .task-detail-inline .task-drawer { border-left: 0; border-top: 1px solid var(--line); }
+  .task-calendar { overflow-x: auto; }
+  .task-calendar-grid { min-width: 620px; }
+  .task-search { margin: 0 6px; }
+}
+
+/* Статус задачи и «Подробности задачи»: путь задачи в виде ленты событий. */
+.board { overflow-x: auto; padding-bottom: 6px; }
+.board-col.folded { flex: 0 0 190px; min-width: 0; }
+.task-status-badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+  background: color-mix(in srgb, var(--tc) 14%, transparent); color: var(--ink); }
+.task-status-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.task-status-bar .btn { display: inline-flex; align-items: center; gap: 5px; }
+.task-details { gap: 12px; }
+.task-files { display: flex; flex-wrap: wrap; gap: 6px; }
+.task-file { display: inline-flex; align-items: center; gap: 6px; padding: 4px 4px 4px 9px; border: 1px solid var(--line); border-radius: 8px; font-size: 12.5px; max-width: 100%; }
+.task-file a { color: var(--ink); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-file a:hover { text-decoration: underline; }
+.task-file .icon-btn { width: 20px; height: 20px; }
+.task-comment-box { display: flex; flex-direction: column; gap: 8px; }
+.task-comment-box .btn { display: inline-flex; align-items: center; gap: 5px; }
+.task-timeline { list-style: none; margin: 4px 0 0; padding: 0; }
+.task-event { position: relative; display: flex; gap: 12px; padding-bottom: 18px; }
+.task-event:not(:last-child)::before { content: ''; position: absolute; left: 11px; top: 26px; bottom: 2px; width: 2px; border-radius: 1px; background: var(--line); }
+.task-event-ico { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%;
+  background: var(--tc); color: #fff; }
+.task-event-body { min-width: 0; flex: 1; padding-top: 2px; }
+.task-event-title { font-size: 13.5px; color: var(--ink); }
+.task-event-meta { margin-top: 3px; font-size: 12px; color: var(--muted); }
+.task-event-meta b { font-weight: 600; color: var(--ink); }
+.task-event-quote { margin: 8px 0 0; padding: 10px 14px; border: 1px solid var(--line); border-left: 3px solid var(--line); border-radius: 8px;
+  background: var(--surface); box-shadow: 0 1px 2px rgba(0,0,0,.05); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.task-event-file { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12.5px; color: var(--accent); text-decoration: none; }
+.task-event-file:hover { text-decoration: underline; }

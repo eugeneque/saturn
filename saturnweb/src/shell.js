@@ -12,7 +12,7 @@ import { PageView } from './page.js';
 import { ProView } from './pro.js';
 import { openSettings } from './settings.js';
 import { Sidebar } from './sidebar.js';
-import { TasksView } from './tasks.js';
+import { TasksView, TaskSearch } from './tasks.js';
 import { UserButton } from './usermenu.js';
 import { WhatsNewView } from './whatsnew.js';
 import * as S from './store.js';
@@ -36,7 +36,7 @@ function TabBar({ onMenu, sideHidden, onShowSide }) {
   return html`<div class="tabbar">
     <button class="icon-btn menu-toggle" onClick=${onMenu} title="Меню"><${Icon} name="menu" /></button>
     <button class=${'icon-btn side-show' + (sideHidden ? ' on' : '')} onClick=${onShowSide} title="Показать сайдбар (⌘\\)" tabIndex=${sideHidden ? 0 : -1}><${Icon} name="panel-left" /></button>
-    <div class="tabs">
+    ${W.activeRoute().type === 'tasks' ? html`<${TaskSearch} />` : html`<div class="tabs">
     ${w.tabs.map((t) => { const l = label(t.route); return html`
       <div key=${t.id} class=${'tab' + (t.id === sel ? ' on' : '') + (drop === t.id ? ' drop' : '')} onClick=${() => W.select(t.id)}
         onAuxClick=${(e) => e.button === 1 && W.close(t.id)}
@@ -49,7 +49,7 @@ function TabBar({ onMenu, sideHidden, onShowSide }) {
         <button class="x" onClick=${(e) => { e.stopPropagation(); W.close(t.id); }} title="Закрыть"><${Icon} name="x" /></button>
       </div>`; })}
     <button class="icon-btn" title="Новая вкладка" onClick=${() => W.open({ type: 'dashboard' })}><${Icon} name="plus" /></button>
-    </div>
+    </div>`}
     <${UserButton} />
   </div>`;
 }

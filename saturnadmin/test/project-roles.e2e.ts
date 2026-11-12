@@ -43,6 +43,9 @@ test('project roles UI protects architect and makes reader tasks read-only', { t
             return page;
         };
         const reader = await openAs('reader');
+        // Стандартный вид: описание справа тоже только для чтения.
+        await expect(reader.getByRole('region', { name: 'Детали задачи' })).toContainText('Только чтение');
+        await reader.getByRole('button', { name: 'Доска', exact: true }).click();
         await expect(reader.locator('.board-card')).toHaveCount(1);
         await expect(reader.getByPlaceholder('Новая задача…')).toHaveCount(0);
         await expect(reader.locator('.board-card')).toHaveAttribute('draggable', 'false');

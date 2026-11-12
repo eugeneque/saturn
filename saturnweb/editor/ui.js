@@ -285,7 +285,7 @@
     });
   }
 
-  const TASK_STATUS = { todo: 'К выполнению', progress: 'В работе', done: 'Готово' };
+  const TASK_STATUS = { todo: 'К выполнению', progress: 'В работе', done: 'Выполнено', error: 'Ошибки', failed: 'Не выполнено', rejected: 'Отклонено' };
   /** Выбор задачи проекта по ключу, названию, проекту или исполнителю. */
   function taskPicker(anchor, { onPick, title = 'Упомянуть задачу' } = {}) {
     return listPicker(anchor, {

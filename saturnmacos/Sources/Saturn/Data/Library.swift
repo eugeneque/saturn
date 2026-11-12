@@ -29,6 +29,28 @@ struct Folder: Identifiable, Hashable {
 /// Ключ — код проекта и номер от сервера (SYNT-12). Хранится JSON-ом, как запись `task` на сервере.
 struct TaskItem: Identifiable, Hashable {
     struct Subtask: Hashable { var title: String; var done: Bool }
+    /// Событие пути задачи. Историю ведёт сервер (создание, статусы, комментарии, файлы) — приложение её только показывает.
+    struct Event: Hashable, Identifiable {
+        var id: String
+        var type: String
+        var at: Date?
+        var by: String
+        var from: String?
+        var to: String?
+        var text: String?
+        var name: String?
+    }
+    /// Статусы и разрешённые переходы — как в вебе: «Взять в работу» → «В работе» → «Выполнено»;
+    /// из работы также «Ошибки», «Не выполнено», «Отклонено».
+    static let statuses = ["todo", "progress", "done", "error", "failed", "rejected"]
+    static let closedStatuses: Set<String> = ["done", "failed", "rejected"]
+    static let transitions: [String: [(to: String, label: String)]] = [
+        "todo": [("progress", "Взять в работу")],
+        "progress": [("done", "Выполнено"), ("error", "Ошибки"), ("failed", "Не выполнено"), ("rejected", "Отклонено"), ("todo", "Вернуть в очередь")],
+        "error": [("progress", "Взять в работу")],
+        "done": [("todo", "Переоткрыть")], "failed": [("todo", "Переоткрыть")], "rejected": [("todo", "Переоткрыть")],
+    ]
+    static func canMove(_ from: String, to: String) -> Bool { transitions[from]?.contains { $0.to == to } ?? false }
     let id: String
     var title: String
     var notes = ""
@@ -45,8 +67,11 @@ struct TaskItem: Identifiable, Hashable {
     /// Когда задачу закрыли (перевели в «Готово») — для счётчика «закрыто сегодня».
     var closedAt: Date?
     var sort: Double = 0
+    var history: [Event] = []
 
     var done: Bool { status == "done" }
+    /// Закрыта: выполнена, не выполнена или отклонена.
+    var closed: Bool { Self.closedStatuses.contains(status) }
 
     init(id: String, title: String) { self.id = id; self.title = title }
 
@@ -54,7 +79,8 @@ struct TaskItem: Identifiable, Hashable {
         self.id = id
         title = json["title"] as? String ?? ""
         notes = json["notes"] as? String ?? ""
-        status = json["status"] as? String ?? ((json["done"] as? Bool) == true ? "done" : "todo")
+        let raw = json["status"] as? String ?? ""
+        status = Self.statuses.contains(raw) ? raw : ((json["done"] as? Bool) == true ? "done" : "todo")
         spaceId = json["spaceId"] as? String
         projectId = json["projectId"] as? String
         number = (json["number"] as? NSNumber)?.intValue
@@ -65,6 +91,12 @@ struct TaskItem: Identifiable, Hashable {
         subtasks = (json["subtasks"] as? [[String: Any]] ?? []).map { Subtask(title: $0["title"] as? String ?? "", done: $0["done"] as? Bool ?? false) }
         created = (json["created"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) } ?? Date()
         closedAt = (json["closedAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
+        history = (json["history"] as? [[String: Any]] ?? []).enumerated().map { i, e in
+            Event(id: e["id"] as? String ?? "e\(i)", type: e["type"] as? String ?? "",
+                  at: (e["at"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) },
+                  by: (e["by"] as? [String: Any])?["name"] as? String ?? "",
+                  from: e["from"] as? String, to: e["to"] as? String, text: e["text"] as? String, name: e["name"] as? String)
+        }
         self.sort = sort
     }
 
@@ -77,6 +109,15 @@ struct TaskItem: Identifiable, Hashable {
                                 "created": (created.timeIntervalSince1970 * 1000).rounded(),
                                 "closedAt": closedAt.map { ($0.timeIntervalSince1970 * 1000).rounded() } ?? NSNull()]
         if let number { o["number"] = number }
+        // История хранится локально, чтобы не пропадать до следующей синхронизации; сервер её не принимает от клиента.
+        if !history.isEmpty {
+            o["history"] = history.map { e -> [String: Any] in
+                var x: [String: Any] = ["id": e.id, "type": e.type, "by": ["name": e.by]]
+                if let at = e.at { x["at"] = (at.timeIntervalSince1970 * 1000).rounded() }
+                for (k, v) in [("from", e.from), ("to", e.to), ("text", e.text), ("name", e.name)] { if let v { x[k] = v } }
+                return x
+            }
+        }
         return o
     }
 }
@@ -356,7 +397,7 @@ final class Library: ObservableObject {
     func saveTask(_ t: TaskItem) {
         var t = t
         // Отметка закрытия ставится при переходе в «Готово»; у задач, закрытых до появления поля, её нет.
-        if !t.done { t.closedAt = nil } else if task(t.id)?.done != true { t.closedAt = Date() }
+        if !t.closed { t.closedAt = nil } else if task(t.id)?.closed != true { t.closedAt = Date() }
         let data = (try? JSONSerialization.data(withJSONObject: t.json)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
         db.run("INSERT INTO tasks(id, data, sort) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, sort = excluded.sort", [t.id, data, t.sort])
         reload()

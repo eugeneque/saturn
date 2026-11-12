@@ -3,7 +3,7 @@
 // Правки применяются сразу на экране, запрос уходит следом; ошибка — всплывашка, данные перечитываются.
 import { useEffect, useState } from '../vendor/preact-htm.js';
 import { PageSync } from './page-sync.js';
-import { api, uid, store, token } from './api.js';
+import { api, uid, store, token, upload } from './api.js';
 import { WELCOME, READING_LIST } from './seed.js';
 import { toast } from './ui.js';
 
@@ -355,15 +355,38 @@ export function setAllWidgetsStyle(style) {
 
 // MARK: - Задачи (отдельные сущности, а не страницы; чек-листы со страниц — S.tasks() на сервере)
 /** data: { title, notes?, done?, status?, due?, priority?, spaceId?, pageId?, assignee?, tags?, subtasks? }.
- * status: todo | progress | done; done дублирует status == 'done' для обратной совместимости (виджет, фильтры). */
+* status: todo | progress | done | error | failed | rejected; done дублирует status == 'done' для обратной совместимости (виджет, фильтры). */
 export function createTask(data) {
   const now = Date.now();
   const status = data.status || (data.done ? 'done' : 'todo');
   const t = { notes: '', done: false, due: null, priority: 'none', spaceId: null, projectId: null, pageId: null, assignee: null, tags: [], subtasks: [], ...data, status, done: status === 'done', id: uid(), created: now, sort: now };
   db.tasks.push(t); changed();
   // Номер в проекте назначает сервер (ключи вида SYNT-12 не повторяются) — забираем его из ответа.
-  putRecord('task', t, t.sort).then((r) => { if (r?.number && t.number !== r.number) { t.number = r.number; changed(); } });
+  saveTask(t);
   return t;
+}
+/** Номер, историю, комментарии и файлы задачи ведёт сервер — берём их из ответа на последнее сохранение. */
+const taskSeq = new Map();
+function saveTask(t) {
+  const seq = (taskSeq.get(t.id) || 0) + 1;
+  taskSeq.set(t.id, seq);
+  return putRecord('task', t, t.sort).then((r) => {
+    if (!r || taskSeq.get(t.id) !== seq) return;
+    for (const k of ['number', 'history', 'comments', 'files', 'status', 'done']) t[k] = r[k];
+    changed();
+  });
+}
+/** Комментарий и файл задачи: сервер проставит автора и время и запишет событие в историю. */
+export function commentTask(id, text) {
+  const t = db.tasks.find((x) => x.id === id); if (!t || !text.trim()) return;
+  t.comments = [...(t.comments || []), { id: uid(), text: text.trim(), at: Date.now(), by: { id: me()?.id, name: me()?.name || me()?.email } }];
+  changed(); return saveTask(t);
+}
+export async function attachTaskFile(id, file) {
+  const f = await upload(file);
+  const t = db.tasks.find((x) => x.id === id); if (!t) return;
+  t.files = [...(t.files || []), { id: f.id, name: f.name, size: f.size, mime: f.mime, url: f.url }];
+  changed(); return saveTask(t);
 }
 export function updateTask(id, patch) {
   const t = db.tasks.find((x) => x.id === id); if (!t) return;
@@ -372,7 +395,7 @@ export function updateTask(id, patch) {
   if ('done' in patch && !('status' in patch)) t.status = t.done ? 'done' : (t.status === 'done' ? 'todo' : t.status);
   if ('projectId' in patch) delete t.number;
   changed();
-  putRecord('task', t, t.sort).then((r) => { if (r && t.number !== r.number) { t.number = r.number; changed(); } });
+  saveTask(t);
 }
 export function deleteTask(id) {
   db.tasks = db.tasks.filter((t) => t.id !== id);

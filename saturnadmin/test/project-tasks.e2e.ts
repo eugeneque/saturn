@@ -39,8 +39,8 @@ test('project tasks stay scoped across navigation and reload', { timeout: 90_000
             localStorage.setItem('saturn.me', JSON.stringify(me));
         }, { token, me });
         const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
-        await page.goto(origin + '/app/#/tasks');
-        await expect(page.getByText('Выберите проект', { exact: true })).toBeVisible();
+        await page.goto(origin + '/app/#/dashboard');
+        await expect(page.locator('.proj-row').first()).toBeVisible();
         await page.evaluate(() => document.fonts.ready);
 
 
@@ -48,6 +48,7 @@ test('project tasks stay scoped across navigation and reload', { timeout: 90_000
         await page.locator('.proj-row').filter({ hasText: 'Тестовый проект' }).click();
         await page.locator('.pill-row').filter({ hasText: 'Задачи' }).click();
         await expect(page).toHaveURL(/#\/tasks\/project$/);
+        await page.getByRole('button', { name: 'Доска', exact: true }).click();
         await expect(page.locator('.board-card')).toHaveCount(1);
         await expect(page.locator('.board-card')).toContainText('Только проект A');
         await expect(page.getByTitle('Проекты пространства')).toBeVisible();

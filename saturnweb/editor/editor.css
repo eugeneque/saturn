@@ -1185,6 +1185,8 @@ ins.saturn-comment { text-decoration: none; border-bottom: 2px solid transparent
 #editor a.sc-task[data-state="progress"] { --tc: #E0A21B; }
 #editor a.sc-task[data-state="done"] { --tc: #30B158; }
 #editor a.sc-task[data-state="done"]::after { text-decoration: line-through; }
+#editor a.sc-task[data-state="error"] { --tc: #FF6B5C; }
+#editor a.sc-task[data-state="failed"], #editor a.sc-task[data-state="rejected"] { --tc: var(--muted, #8a8a8a); }
 #editor a.sc-task[data-state="missing"] { --tc: #FF453A; opacity: .7; }
 .sp-task-key { width: auto !important; min-width: 56px; padding: 0 6px; border-radius: 6px; font: 600 10.5px ui-monospace, Menlo, monospace; letter-spacing: .02em;
   background: color-mix(in srgb, var(--muted) 14%, transparent); color: var(--ink); justify-content: center; }

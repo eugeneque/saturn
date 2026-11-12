@@ -50,18 +50,22 @@ test('задачи проекта: навигация из сайдбара и �
         // Доска отфильтрована по проекту: заголовок «Проект · SYNT», видна только его задача.
         await expect(page).toHaveURL(/#\/tasks\/syn$/);
         await expect(page.locator('.section-head')).toContainText('Проект · SYNT');
+        await page.getByRole('button', { name: 'Доска', exact: true }).click();
         await expect(page.locator('.board-card')).toHaveCount(1);
         await expect(page.locator('.board-card', { hasText: 'Задача синетрона' })).toHaveCount(1);
         // Чип проекта на карточке не дублирует фильтр.
         await expect(page.locator('.board-card .task-proj')).toHaveCount(0);
 
-        // Общий раздел «Задачи» без id проекта — экран выбора проекта.
+        // Задачи без проекта не существуют: адрес без id проекта ведёт в проект, выбора проекта нет.
         await page.goto(origin + '/app/#/tasks');
-        await expect(page.locator('.section-head')).toContainText('Выберите проект');
-        await expect(page.locator('.task-projects .code-chip')).toHaveCount(2);
-        // Клик по проекту ведёт на его доску; сайдбар остаётся в меню проекта.
-        await page.locator('.task-projects .code-chip', { hasText: 'KART' }).click();
+        await expect(page).toHaveURL(/#\/tasks\/(syn|kar)$/);
+        await expect(page.locator('.section-head')).toContainText('Проект ·');
+        await expect(page.getByText('Выберите проект', { exact: true })).toHaveCount(0);
+        await expect(page.locator('.nav-row', { hasText: 'Задачи' })).toHaveCount(0);
+        // Доска другого проекта; сайдбар остаётся в меню проекта.
+        await page.goto(origin + '/app/#/tasks/kar');
         await expect(page).toHaveURL(/#\/tasks\/kar$/);
+        await page.getByRole('button', { name: 'Доска', exact: true }).click();
         await expect(page.locator('.board-card')).toHaveCount(1);
         await expect(page.locator('.board-card', { hasText: 'Задача карата' })).toHaveCount(1);
         await expect(page.locator('.side-group', { hasText: 'Меню проекта' })).toHaveCount(1);

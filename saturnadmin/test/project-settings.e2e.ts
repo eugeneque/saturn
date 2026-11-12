@@ -40,8 +40,8 @@ test('project settings routes, avatars and layout', { timeout: 90_000 }, async (
             localStorage.setItem('saturn.me', JSON.stringify(me));
         }, { token, me });
         const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
-        await page.goto(origin + '/app/#/tasks');
-        await expect(page.getByText('Выберите проект', { exact: true })).toBeVisible();
+        await page.goto(origin + '/app/#/dashboard');
+        await expect(page.locator('.proj-row').first()).toBeVisible();
         await page.evaluate(() => document.fonts.ready);
 
         const row = page.locator('.proj-row').filter({ hasText: 'Тестовый проект' });

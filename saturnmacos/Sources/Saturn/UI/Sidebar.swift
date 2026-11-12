@@ -246,7 +246,7 @@ struct Sidebar: View {
     @EnvironmentObject var account: AccountCenter
     private func myTasks(in project: String) -> Int {
         guard let me = account.user?.id else { return 0 }
-        return library.tasks.filter { !$0.done && $0.assignee == me && $0.projectId == project }.count
+        return library.tasks.filter { !$0.closed && $0.assignee == me && $0.projectId == project }.count
     }
 
     private var general: some View {

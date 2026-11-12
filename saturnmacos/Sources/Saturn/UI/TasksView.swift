@@ -25,8 +25,22 @@ struct TasksView: View {
     @State private var over: String?
     @State private var newProject = false
 
-    static let columns: [(id: String, title: String, color: Color)] = [
-        ("todo", "К выполнению", Theme.muted), ("progress", "В работе", Color(hex: 0xE0A21B)), ("done", "Готово", Color(hex: 0x30D158)),
+    /// Название, цвет и символ статуса — как в вебе.
+    static let statusInfo: [String: (title: String, color: Color, symbol: String)] = [
+        "todo": ("К выполнению", Theme.muted, "circle.dashed"),
+        "progress": ("В работе", Color(hex: 0xE0A21B), "circle.dotted.circle"),
+        "done": ("Выполнено", Color(hex: 0x30D158), "checkmark.circle"),
+        "error": ("Ошибки", Color(hex: 0xFF6B5C), "exclamationmark.triangle"),
+        "failed": ("Не выполнено", Color(hex: 0x8E8E93), "xmark.circle"),
+        "rejected": ("Отклонено", Color(hex: 0x8E8E93), "hand.raised"),
+    ]
+    static func info(_ status: String) -> (title: String, color: Color, symbol: String) { statusInfo[status] ?? statusInfo["todo"]! }
+
+    /// Колонки доски; «Закрыты» собирает невыполненные и отклонённые.
+    static let columns: [(id: String, title: String, color: Color, statuses: [String])] = [
+        ("todo", "К выполнению", Theme.muted, ["todo"]), ("progress", "В работе", Color(hex: 0xE0A21B), ["progress"]),
+        ("error", "Ошибки", Color(hex: 0xFF6B5C), ["error"]), ("done", "Выполнено", Color(hex: 0x30D158), ["done"]),
+        ("closed", "Закрыты", Color(hex: 0x8E8E93), ["failed", "rejected"]),
     ]
 
     /// Что видно на доске — общая логика для доски и счётчиков над ней.
@@ -132,13 +146,13 @@ struct TasksView: View {
                 composer(s, project: p)
                 HStack(alignment: .top, spacing: 14) {
                     ForEach(Self.columns, id: \.id) { c in
-                        column(c, tasks: visible.filter { $0.status == c.id }.sorted(by: c.id == "done" ? byClosed : byDue), space: s, members: members, online: online)
+                        column(c, tasks: visible.filter { c.statuses.contains($0.status) }.sorted(by: c.id == "done" || c.id == "closed" ? byClosed : byDue), space: s, members: members, online: online)
                     }
                 }
             }
             .padding(32)
             .padding(.top, 12)
-            .frame(maxWidth: 1180, alignment: .leading)
+            .frame(maxWidth: 1480, alignment: .leading)
         }
         .sheet(item: Binding(get: { openID.flatMap { library.task($0) } }, set: { openID = $0?.id })) { t in
             TaskDetail(taskID: t.id, space: s)
@@ -192,10 +206,10 @@ struct TasksView: View {
         draft = ""
     }
 
-    private func column(_ c: (id: String, title: String, color: Color), tasks: [TaskItem], space: Space, members: [SpaceMember], online: [SpacePresence.Online]) -> some View {
+    private func column(_ c: (id: String, title: String, color: Color, statuses: [String]), tasks: [TaskItem], space: Space, members: [SpaceMember], online: [SpacePresence.Online]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
-                Image(systemName: c.id == "done" ? "checkmark.circle" : c.id == "progress" ? "circle.dotted.circle" : "circle.dashed")
+                Image(systemName: Self.info(c.statuses[0]).symbol)
                     .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(c.color)
                 Text(c.title).font(Theme.text(12.5, weight: .semibold))
                 Text("\(tasks.count)").font(Theme.mono(10.5)).foregroundStyle(Theme.muted)
@@ -212,7 +226,7 @@ struct TasksView: View {
                     .draggable("task:" + t.id)
             }
             if tasks.isEmpty {
-                Text(c.id == "done" ? "Закрытых пока нет" : "Перетащите задачу сюда").font(Theme.text(12)).foregroundStyle(Theme.faint)
+                Text(c.id == "done" ? "Выполненных пока нет" : c.id == "closed" ? "Закрытых пока нет" : "Перетащите задачу сюда").font(Theme.text(12)).foregroundStyle(Theme.faint)
                     .frame(maxWidth: .infinity).frame(height: 70)
                     .background(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Theme.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
             }
@@ -223,7 +237,10 @@ struct TasksView: View {
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.line.opacity(0.7)))
         .dropDestination(for: String.self) { items, _ in
             for i in items where i.hasPrefix("task:") {
-                if var t = library.task(String(i.dropFirst(5))) { t.status = c.id; library.saveTask(t) }
+                // Перенос — только по пути задачи: из очереди сначала «Взять в работу».
+                guard var t = library.task(String(i.dropFirst(5))), !c.statuses.contains(t.status),
+                      let to = c.statuses.first(where: { TaskItem.canMove(t.status, to: $0) }) else { continue }
+                t.status = to; library.saveTask(t)
             }
             return true
         } isTargeted: { over = $0 ? c.id : (over == c.id ? nil : over) }
@@ -363,13 +380,16 @@ private struct TaskCard: View {
                 Spacer(minLength: 0)
                 if task.done {
                     Image(systemName: "checkmark.circle.fill").font(.system(size: 13)).foregroundStyle(Color(hex: 0x30D158))
+                } else if ["error", "failed", "rejected"].contains(task.status) {
+                    let i = TasksView.info(task.status)
+                    TaskChip(symbol: i.symbol, text: i.title, color: i.color)
                 } else if mine {
                     Text("Моя").font(Theme.text(10.5, weight: .medium)).foregroundStyle(Theme.muted)
                         .padding(.horizontal, 6).frame(height: 18).background(Capsule().fill(Theme.hover))
                 }
             }
             Text(task.title).font(Theme.text(14, weight: .semibold)).lineLimit(3)
-                .strikethrough(task.done).foregroundStyle(task.done ? Theme.muted : Theme.ink)
+                .strikethrough(task.closed).foregroundStyle(task.closed ? Theme.muted : Theme.ink)
             if !task.notes.isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Image(systemName: "arrow.turn.down.right").font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.faint)
@@ -378,7 +398,7 @@ private struct TaskCard: View {
             }
             if task.due != nil || !task.tags.isEmpty {
                 HStack(spacing: 5) {
-                    if let due = task.due, !task.done { let (t, c) = dueLabel(due); TaskChip(symbol: "calendar", text: t, color: c) }
+                    if let due = task.due, !task.closed { let (t, c) = dueLabel(due); TaskChip(symbol: "calendar", text: t, color: c) }
                     ForEach(task.tags.prefix(3), id: \.self) { tag in
                         Text(tag).font(Theme.text(10.5, weight: .medium)).foregroundStyle(ProjectTile.color(tag))
                             .padding(.horizontal, 6).frame(height: 20)
@@ -402,7 +422,7 @@ private struct TaskCard: View {
                     }
                     .help("Подзадачи")
                 }
-                if task.done, let at = task.closedAt {
+                if task.closed, let at = task.closedAt {
                     Text("закрыта " + at.formatted(.relative(presentation: .named).locale(Locale(identifier: "ru"))))
                         .font(Theme.text(11)).foregroundStyle(Theme.faint).lineLimit(1)
                 }
@@ -413,7 +433,7 @@ private struct TaskCard: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.surface))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(mine && !task.done ? Theme.muted.opacity(0.45) : Theme.line))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(mine && !task.closed ? Theme.muted.opacity(0.45) : Theme.line))
         .shadow(color: .black.opacity(hovering ? 0.09 : 0.035), radius: hovering ? 8 : 2, y: hovering ? 3 : 1)
         .scaleEffect(hovering ? 1.01 : 1)
         .animation(.easeOut(duration: 0.12), value: hovering)
@@ -427,7 +447,7 @@ private struct TaskCard: View {
             if let a = assignee {
                 Text(task.status == "progress" ? "\(a.title.split(separator: " ").first.map(String.init) ?? a.title) · в работе" : a.title.split(separator: " ").first.map(String.init) ?? a.title)
                     .font(Theme.text(11, weight: .medium)).foregroundStyle(task.status == "progress" ? Color(hex: 0xE0A21B) : Theme.muted).lineLimit(1)
-            } else if task.assignee == nil && !task.done {
+            } else if task.assignee == nil && !task.closed {
                 Text("Не назначена").font(Theme.text(11)).foregroundStyle(Theme.faint)
             }
             HStack(spacing: -6) {
@@ -493,7 +513,9 @@ struct TaskDetail: View {
     @State private var confirmDelete = false
 
     var body: some View {
-        if let t = library.task(taskID) { content(t) } else { Text("Задача удалена").padding(40) }
+        if let t = library.task(taskID) {
+            ScrollView { content(t) }.frame(width: 600).frame(minHeight: 420, idealHeight: 760, maxHeight: 900)
+        } else { Text("Задача удалена").padding(40) }
     }
 
     private func patch(_ change: (inout TaskItem) -> Void) {
@@ -521,10 +543,20 @@ struct TaskDetail: View {
                 Button { dismiss() } label: { Image(systemName: "xmark") }.buttonStyle(IconButtonStyle()).keyboardShortcut(.cancelAction)
             }
             row("Статус") {
-                Picker("", selection: Binding(get: { t.status }, set: { v in patch { $0.status = v } })) {
-                    ForEach(TasksView.columns, id: \.id) { Text($0.title).tag($0.id) }
-                }.pickerStyle(.segmented).labelsHidden()
+                let i = TasksView.info(t.status)
+                Label(i.title, systemImage: i.symbol).font(Theme.text(12, weight: .semibold)).foregroundStyle(i.color)
+                    .padding(.horizontal, 9).frame(height: 24).background(Capsule().fill(i.color.opacity(0.14)))
             }
+            HStack(spacing: 6) {
+                    ForEach(Array((TaskItem.transitions[t.status] ?? []).enumerated()), id: \.offset) { n, m in
+                        if n == 0 {
+                            Button(m.label) { patch { $0.status = m.to } }.buttonStyle(PrimaryButtonStyle())
+                        } else {
+                            Button(m.label) { patch { $0.status = m.to } }.buttonStyle(QuietButtonStyle())
+                        }
+                    }
+            }
+            .padding(.leading, 96)
             row("Проект") {
                 Picker("", selection: Binding(get: { t.projectId ?? "" }, set: { v in patch { $0.projectId = v.isEmpty ? nil : v; $0.number = nil } })) {
                     ForEach(library.projects(in: space.id)) { p in Text(p.code.isEmpty ? p.name : "\(p.name) · \(p.code)").tag(p.id) }
@@ -583,6 +615,7 @@ struct TaskDetail: View {
                 TextField("Добавить подзадачу…", text: $subDraft).textFieldStyle(.roundedBorder)
                     .onSubmit { let v = subDraft.trimmingCharacters(in: .whitespaces); if !v.isEmpty { patch { $0.subtasks.append(.init(title: v, done: false)) } }; subDraft = "" }
             }
+            TaskHistory(task: t, members: members)
             HStack {
                 Button("Превратить в страницу") {
                     let content = t.notes.isEmpty ? "" : Blocks.json(Blocks.fromMarkdown(t.notes))
@@ -597,7 +630,6 @@ struct TaskDetail: View {
             }
         }
         .padding(24)
-        .frame(width: 520)
         .alert("Удалить задачу?", isPresented: $confirmDelete) {
             Button("Удалить", role: .destructive) { library.deleteTask(t.id); dismiss() }
             Button("Отмена", role: .cancel) {}
@@ -609,6 +641,80 @@ struct TaskDetail: View {
             Text(title).font(Theme.text(12.5)).foregroundStyle(Theme.muted).frame(width: 96, alignment: .leading)
             content()
             Spacer(minLength: 0)
+        }
+    }
+}
+
+/// «Подробности задачи»: путь задачи от создания — статусы, комментарии, файлы. Новые события сверху.
+struct TaskHistory: View {
+    let task: TaskItem
+    let members: [SpaceMember]
+
+    private var events: [TaskItem.Event] {
+        var list = task.history
+        if !list.contains(where: { $0.type == "created" }) {
+            list.insert(.init(id: "created", type: "created", at: task.created, by: ""), at: 0)
+        }
+        return list.reversed()
+    }
+
+    static func describe(_ e: TaskItem.Event, members: [SpaceMember]) -> (title: String, symbol: String, color: Color) {
+        switch e.type {
+        case "created": return ("Создана задача", "plus", Color(hex: 0x4D7CDB))
+        case "status":
+            let to = e.to ?? "todo", i = TasksView.info(to)
+            let title: String
+            switch to {
+            case "progress": title = "Взято в работу"
+            case "error": title = "Найдены ошибки"
+            case "todo": title = TaskItem.closedStatuses.contains(e.from ?? "") ? "Задача переоткрыта" : "Возвращено в очередь"
+            default: title = i.title
+            }
+            return (title, i.symbol, i.color)
+        case "comment": return ("Добавлен комментарий", "text.bubble", Color(hex: 0x4D7CDB))
+        case "file": return ("Добавлен файл", "paperclip", Color(hex: 0x1F8A8A))
+        case "file.removed": return ("Удалён файл «\(e.name ?? "")»", "paperclip", Theme.faint)
+        case "assignee":
+            guard let id = e.to else { return ("Исполнитель снят", "person", Color(hex: 0x8F80FF)) }
+            return ("Назначен исполнитель: \(members.first { $0.id == id }?.title ?? "участник")", "person", Color(hex: 0x8F80FF))
+        case "project": return ("Перенесено в другой проект", "folder", Theme.muted)
+        case "due": return (e.to == nil ? "Срок снят" : "Изменён срок", "calendar", Theme.muted)
+        default: return (e.type, "circle", Theme.faint)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            MonoLabel("Подробности задачи").padding(.bottom, 10)
+            let list = events
+            ForEach(Array(list.enumerated()), id: \.element.id) { n, e in
+                let d = Self.describe(e, members: members)
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(spacing: 0) {
+                        Image(systemName: d.symbol).font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                            .frame(width: 22, height: 22).background(Circle().fill(d.color))
+                        if n < list.count - 1 { Rectangle().fill(Theme.line).frame(width: 2).frame(maxHeight: .infinity) }
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(d.title).font(Theme.text(13))
+                        HStack(spacing: 4) {
+                            Text(e.at.map { $0.formatted(.relative(presentation: .named).locale(Locale(identifier: "ru"))) } ?? "Дата неизвестна")
+                            if !e.by.isEmpty { Text("·"); Text(e.by).foregroundStyle(Theme.ink) }
+                        }
+                        .font(Theme.text(11.5)).foregroundStyle(Theme.muted)
+                        if e.type == "comment", let text = e.text {
+                            Text(text).font(Theme.text(12.5)).textSelection(.enabled).padding(10)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.surface))
+                                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.line))
+                        }
+                        if e.type == "file", let name = e.name {
+                            Label(name, systemImage: "paperclip").font(Theme.text(12)).foregroundStyle(Theme.muted)
+                        }
+                    }
+                    .padding(.bottom, 14)
+                }
+            }
         }
     }
 }

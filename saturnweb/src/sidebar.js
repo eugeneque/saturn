@@ -28,7 +28,6 @@ const GROUPS = { general: 'Общее', events: 'Ближайшие событи
 const ITEMS = [
   { id: 'mail', group: 'general', icon: 'mail', title: 'Почта' },
   { id: 'calendar', group: 'general', icon: 'calendar', title: 'Календарь' },
-  { id: 'tasks', group: 'general', icon: 'list-checks', title: 'Задачи' },
   { id: 'events', group: 'events', icon: 'calendar', title: 'Ближайшие события' },
   { id: 'projects', group: 'projects', icon: 'kanban', title: 'Проекты' },
   { id: 'spaces', group: 'spaces', icon: 'file-text', title: 'Страницы' },
@@ -364,7 +363,6 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
     { label: 'Настроить сайдбар…', icon: 'sliders-horizontal', action: customizeSidebar },
   ], { width: 220 });
   const meId = S.me()?.id;
-  const myTasks = db.tasks.filter((t) => !t.done && t.assignee === meId && t.spaceId === act?.id).length;
   const navRow = (id, icon, title, count, onClick) => html`<button key=${id} class=${'side-row nav-row' + (isOn(route, id) ? ' on' : '')} onClick=${onClick || (() => go({ type: id }))}
       onContextMenu=${ITEMS.some((i) => i.id === id) ? (e) => { e.preventDefault(); menu(e, [{ label: `Скрыть «${title}»`, action: () => setVisible([id], false) }, { label: 'Настроить сайдбар…', action: customizeSidebar }]); } : null}>
     <span class="ico"><${Icon} name=${icon} /></span><span class="grow ellipsis">${title}</span>${count ? html`<span class="nav-count">${count}</span>` : null}</button>`;
@@ -374,7 +372,6 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
       ${navRow('dashboard', 'house', 'Главная')}
       ${shows('mail') ? navRow('mail', 'mail', 'Почта', mail.unread()) : null}
       ${shows('calendar') ? navRow('calendar', 'calendar', 'Календарь') : null}
-      ${shows('tasks') ? navRow('tasks', 'list-checks', 'Задачи', myTasks, () => go({ type: 'tasks' })) : null}
       ${act ? navRow('space-settings', 'users', S.isSpaceOwner(act) ? 'Настройки пространства' : 'О пространстве', 0, () => spaceSettings(act.id, S.spaceType(act) === 'team' ? 'members' : 'general')) : null}
     <//>`;
 
@@ -389,8 +386,8 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
     { label: 'Настройки проекта…', icon: 'settings', action: () => projectSettings(p.id) },
   ], { width: 250 });
   const projectNav = (p) => {
-    const open = db.tasks.filter((t) => t.projectId === p.id && !t.done).length;
-    const mine = db.tasks.filter((t) => t.projectId === p.id && !t.done && t.assignee === meId).length;
+    const open = db.tasks.filter((t) => t.projectId === p.id && !t.done && !['failed', 'rejected'].includes(t.status)).length;
+    const mine = db.tasks.filter((t) => t.projectId === p.id && !t.done && !['failed', 'rejected'].includes(t.status) && t.assignee === meId).length;
     const tasksOf = () => go({ type: 'tasks', id: p.id });
     return html`
       <div class="side-group static">Меню проекта</div>
