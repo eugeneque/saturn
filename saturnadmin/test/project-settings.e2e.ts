@@ -37,7 +37,7 @@ test('project settings routes, avatars and layout', { timeout: 90_000 }, async (
         }, { token, me });
         const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
         await page.goto(origin + '/app/#/tasks');
-        await expect(page.locator('.board-col')).toHaveCount(3);
+        await expect(page.getByText('Выберите проект', { exact: true })).toBeVisible();
         await page.evaluate(() => document.fonts.ready);
 
         const row = page.locator('.proj-row').filter({ hasText: 'Тестовый проект' });

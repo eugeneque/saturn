@@ -28,6 +28,7 @@ test('creation and editing keep text and actions visible in narrow and short win
         };
         await api('/v1/w/records', { kind: 'space', id: 'team', data: { name: 'Команда', type: 'team' } });
         await api('/v1/w/records', { kind: 'setting', id: 'space.active', data: { value: 'team' } });
+        await api('/v1/w/records', { kind: 'folder', id: 'project', data: { name: 'Проект', type: 'project', code: 'TEST', spaceId: 'team' } });
         const me = await api('/v1/me');
         const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark', reducedMotion: 'reduce' });
         await page.addInitScript(({ token, me }) => {
@@ -35,7 +36,7 @@ test('creation and editing keep text and actions visible in narrow and short win
             localStorage.setItem('saturn.me', JSON.stringify(me));
         }, { token, me });
         const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
-        await page.goto(origin + '/app/#/tasks');
+        await page.goto(origin + '/app/#/tasks/project');
         await expect(page.locator('.board-col')).toHaveCount(3);
         await page.evaluate(() => document.fonts.ready);
 

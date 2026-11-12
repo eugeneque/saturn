@@ -30,6 +30,7 @@ test('задачи как сущности: канбан командного п
         // Командное пространство — единственное, поэтому активно сразу.
         await api('/v1/w/records', { kind: 'space', id: 'team', data: { name: 'Команда', type: 'team' } });
         await api('/v1/w/records', { kind: 'setting', id: 'space.active', data: { value: 'team' } });
+        await api('/v1/w/records', { kind: 'folder', id: 'project', data: { name: 'Проект', type: 'project', code: 'TEST', spaceId: 'team' } });
         await api('/v1/w/records', { kind: 'widget', id: 'wt-tasks', data: { kind: 'tasks', span: 2, config: 'color' }, sort: 0 });
         await api('/v1/w/pages/shopping', { spaceId: 'team', title: 'Покупки', content: JSON.stringify({ blocks: [
             { id: 'l1', type: 'list', data: { style: 'checklist', items: [{ content: 'Хлеб из чек-листа', meta: { checked: false }, items: [] }] } },
@@ -41,7 +42,7 @@ test('задачи как сущности: канбан командного п
         }, { token, meFull });
         const page = await context.newPage();
         const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
-        await page.goto(origin + '/app/#/tasks');
+        await page.goto(origin + '/app/#/tasks/project');
 
         // Раздел доступен, потому что пространство командное: три колонки канбана.
         await expect(page.locator('.board-col')).toHaveCount(3);
@@ -99,7 +100,7 @@ test('задачи как сущности: канбан командного п
         assert.equal(boot1.pages.filter((p: any) => p.title === 'Купить молоко').length, 1);
 
         // Вторая задача; «Готово» — сворачиваемая колонка, по умолчанию скрыта.
-        await page.goto(origin + '/app/#/tasks');
+        await page.goto(origin + '/app/#/tasks/project');
         await composer.fill('Позвонить маме');
         await composer.press('Enter');
         const card2 = page.locator('.board-card', { hasText: 'Позвонить маме' });
@@ -117,6 +118,7 @@ test('задачи как сущности: канбан командного п
         // Личное пространство: раздел «Задачи» тоже есть (проекты доступны и там).
         await api('/v1/w/records', { kind: 'space', id: 'personal', data: { name: 'Личное', type: 'personal' } });
         await api('/v1/w/records', { kind: 'setting', id: 'space.active', data: { value: 'personal' } });
+        await page.goto(origin + '/app/#/tasks');
         await page.reload();
         await expect(page.locator('.nav-row', { hasText: 'Задачи' })).toHaveCount(1);
         await expect(page.locator('.space-card')).toContainText('Личное');
