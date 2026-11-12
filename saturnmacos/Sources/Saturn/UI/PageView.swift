@@ -255,7 +255,7 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
             let path = ([library.space(p.spaceId)?.name ?? ""] + library.path(of: p.folderId).map(\.name))
                 .filter { !$0.isEmpty }.joined(separator: " / ")
             // project — для виджетов Widget Polygon: задачи и прогресс по умолчанию из проекта страницы.
-            return ["id": p.id, "title": p.title, "icon": p.icon, "path": path, "project": library.project(of: p.folderId)?.id ?? ""]
+            return ["id": p.id, "title": p.title, "icon": p.icon, "path": path, "project": library.project(of: p.folderId)?.id ?? "", "folder": p.folderId ?? ""]
         }
     }
 
@@ -395,6 +395,22 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
         }
     }
 
+    /// Graph View в Widget Polygon: ссылки из текста страниц — на страницы (#page:, блок pageLink) и задачи (#task:).
+    private func graph(_ ids: [String], id: String) {
+        guard let library else { return reply(id, ["error": "Нет данных"]) }
+        let patterns = [#"#page:([\w-]+)"#, #""type"\s*:\s*"pageLink"\s*,\s*"data"\s*:\s*\{\s*"id"\s*:\s*"([\w-]+)""#, #"#task:([\w-]+)"#]
+            .compactMap { try? NSRegularExpression(pattern: $0) }
+        var links: [String: [String: [String]]] = [:]
+        for page in ids.prefix(500) where library.page(page) != nil {
+            let content = library.content(of: page), ns = content as NSString
+            let found = patterns.map { re in
+                re.matches(in: content, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range(at: 1)) }
+            }
+            links[page] = ["pages": Array(Set(found[0] + found[1])), "tasks": Array(Set(found[2].map { $0.uppercased() }))]
+        }
+        reply(id, ["links": links])
+    }
+
     /// Ответ на запрос редактора (Bridge.request в ui.js).
     private func reply(_ id: String, _ value: Any) {
         call("window.saturn.reply", [id, value])
@@ -480,6 +496,7 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
             case "dateAdd": dateAdd(body)
             case "openCalendar": onOpenCalendar?()
             case "discussion": discussion(body)
+            case "graph": graph(body["ids"] as? [String] ?? [], id: body["requestId"] as? String ?? "")
             case "jsError": NSLog("Saturn: editor \(text)")
             case "open": if let url = URL(string: body["url"] as? String ?? ""), url.scheme != "file" { NSWorkspace.shared.open(url) }
             default: break

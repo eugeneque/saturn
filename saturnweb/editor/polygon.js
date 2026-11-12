@@ -21,6 +21,7 @@
     page: icons.page,
     countdown: ti('<circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/>'),
     folders: ti('<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>'),
+    graph: ti('<circle cx="12" cy="11" r="2.6"/><circle cx="5" cy="5" r="1.8"/><circle cx="19.5" cy="6" r="1.8"/><circle cx="6" cy="19" r="1.8"/><circle cx="18" cy="18.5" r="1.8"/><path d="m6.4 6.4 3.6 3M17.8 7l-3.5 2.6M7.4 17.6l2.8-4.6M16.6 17.2l-2.8-4.2"/>'),
     edit: ti('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'),
     check: ti('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
     plus: ti('<path d="M12 5v14M5 12h14"/>'),
@@ -95,6 +96,349 @@
       activityCache.set(key, hit);
     }
     return hit.promise;
+  }
+
+  // MARK: - Smart Graph: записи проекта и связи между ними
+
+  /** Ссылки из текста страниц (их присылает Saturn): { [pageId]: { pages: [id], tasks: [KEY] } }. */
+  const graphCache = new Map();
+  function graphLinks(ids) {
+    const key = ids.slice().sort().join(',');
+    let hit = graphCache.get(key);
+    if (!hit || Date.now() - hit.at > 10000) {
+      hit = { at: Date.now(), promise: Bridge.request({ type: 'graph', ids }).then((r) => (r && !r.error && r.links) || {}) };
+      graphCache.set(key, hit);
+    }
+    return hit.promise;
+  }
+
+  const GRAPH_KIND = {
+    project: { label: 'Проект', sign: '●' },
+    folder: { label: 'Папка', sign: '■' },
+    page: { label: 'Страница', sign: '○' },
+    task: { label: 'Задача', sign: '▲' },
+    external: { label: 'Из другого проекта', sign: '◌' },
+  };
+  const GRAPH_SECTIONS = [['folder', 'Папки'], ['page', 'Страницы'], ['task', 'Задачи'], ['external', 'Другие проекты'], ['project', 'Проект']];
+
+  /** Узлы и рёбра: проект → папки → страницы (вложенность), страница → страница/задача (ссылки в тексте). */
+  function graphModel(project, w, links) {
+    const nodes = new Map(), edges = [], seen = new Set();
+    const add = (id, kind, title, extra = {}) => { if (!nodes.has(id)) nodes.set(id, { id, kind, title: title || 'Без названия', ...extra }); return id; };
+    const edge = (a, b, type) => {
+      if (a === b || !nodes.has(a) || !nodes.has(b)) return;
+      const k = a < b ? a + '|' + b : b + '|' + a;
+      if (!seen.has(k)) { seen.add(k); edges.push({ a, b, type }); }
+    };
+    const root = Folders.list.find((f) => f.id === project);
+    const rootId = add('f:' + project, 'project', root?.name || projectName(w) || 'Проект', { ref: project });
+    const walk = (parent, depth) => {
+      if (depth > 8) return;
+      for (const f of Folders.children(parent)) {
+        add('f:' + f.id, 'folder', f.name, { ref: f.id, sub: `${f.pages} ${plural(+f.pages, 'страница', 'страницы', 'страниц')}` });
+        edge('f:' + parent, 'f:' + f.id, 'tree');
+        walk(f.id, depth + 1);
+      }
+    };
+    walk(project, 0);
+    const pages = Pages.list.filter((p) => p.project === project).slice(0, 300);
+    for (const p of pages) {
+      add('p:' + p.id, 'page', Pages.title(p), { ref: p.id, icon: p.icon, sub: p.path });
+      edge(nodes.has('f:' + p.folder) ? 'f:' + p.folder : rootId, 'p:' + p.id, 'tree');
+    }
+    const mode = w.tasks || 'linked';
+    const taskNode = (t) => add('t:' + String(t.key).toUpperCase(), 'task', t.title, { ref: t.key, code: t.key, status: t.status, sub: `${t.key} · ${TASK_STATUS[t.status] || ''}` });
+    if (mode === 'all') for (const t of projectTasks(w)) edge(rootId, taskNode(t), 'tree');
+    for (const p of pages) {
+      const out = links[p.id];
+      if (!out) continue;
+      for (const id of out.pages || []) {
+        const target = Pages.get(id);
+        if (!target || id === p.id) continue;
+        if (target.project !== project) {
+          if (w.external === false) continue;
+          add('p:' + id, 'external', Pages.title(target), { ref: id, icon: target.icon, sub: target.path });
+        }
+        edge('p:' + p.id, 'p:' + id, 'ref');
+      }
+      if (mode === 'none') continue;
+      for (const key of out.tasks || []) {
+        const t = Tasks.get(key);
+        if (t) edge('p:' + p.id, taskNode(t), 'ref');
+      }
+    }
+    return { nodes, edges, rootId };
+  }
+
+  /** Силовая раскладка с фокусом: выбранная запись — в центре, дальние по связям тускнеют. */
+  class GraphView {
+    constructor(body, project) {
+      this.body = body; this.project = project;
+      this.nodes = new Map(); this.edges = []; this.alpha = 0; this.zoom = 1; this.pan = { x: 0, y: 0 };
+      this.focus = ''; this.cardOpen = true; this.open = new Set();
+      body.innerHTML = `<div class="gv">
+        <svg class="gv-svg"><g class="gv-view"><g class="gv-edges"></g><g class="gv-nodes"></g></g></svg>
+        <aside class="gv-card"></aside>
+        <div class="gv-tools">
+          <button type="button" data-z="-1" title="Отдалить">−</button><button type="button" data-z="1" title="Приблизить">+</button>
+          <button type="button" data-z="0" title="К проекту">${ICON.graph}</button>
+        </div>
+        <div class="gv-status" role="status"></div></div>`;
+      this.el = body.firstElementChild;
+      this.svg = this.el.querySelector('svg');
+      this.view = this.el.querySelector('.gv-view');
+      this.gEdges = this.el.querySelector('.gv-edges');
+      this.gNodes = this.el.querySelector('.gv-nodes');
+      this.card = this.el.querySelector('.gv-card');
+      this.el.querySelector('.gv-tools').addEventListener('click', (e) => {
+        const z = e.target.closest('button')?.dataset.z;
+        if (z == null) return;
+        if (+z) this.zoomBy(+z > 0 ? 1.25 : 0.8);
+        else { this.fitted = false; this.setFocus(this.rootId); }
+      });
+      this.bindPointer();
+      // Щипок и Ctrl+колесо — масштаб; обычная прокрутка остаётся странице.
+      this.svg.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); this.zoomBy(Math.exp(-e.deltaY * 0.01)); }, { passive: false });
+    }
+
+    /** Размер поля; в широком виджете центр сдвинут влево на ширину карточки, чтобы выбранный узел не прятался под ней. */
+    size() {
+      const r = this.svg.getBoundingClientRect(), W = r.width || 600, H = r.height || 300;
+      const card = this.card.offsetWidth && W >= 720 ? this.card.offsetWidth + 20 : 0;
+      return { W, H, cx: (W - card) / 2 };
+    }
+
+    /** Масштаб, при котором весь граф помещается слева от карточки. */
+    fit() {
+      const { H, cx } = this.size();
+      let mx = 1, my = 1;
+      for (const p of this.nodes.values()) { mx = Math.max(mx, Math.abs(p.x) + 56); my = Math.max(my, Math.abs(p.y) + 36); }
+      this.zoom = Math.max(0.35, Math.min(1.15, (cx - 8) / mx, (H / 2 - 8) / my));
+      this.pan = { x: 0, y: 0 };
+      this.fitted = true;
+    }
+
+    zoomBy(f) { this.zoom = Math.max(0.3, Math.min(3, this.zoom * f)); this.paint(); }
+
+    /** Новые данные с сохранением мест у уже знакомых узлов. */
+    setData(model) {
+      // Polygon перерисовывает виджеты при любой смене страниц и задач — одинаковый граф не трогаем.
+      const sig = JSON.stringify([[...model.nodes.values()], model.edges]);
+      if (sig === this.sig) return;
+      this.sig = sig;
+      const old = this.nodes, fresh = !old.size;
+      this.rootId = model.rootId;
+      this.nodes = new Map();
+      const adj = new Map();
+      for (const e of model.edges) {
+        (adj.get(e.a) || adj.set(e.a, []).get(e.a)).push(e.b);
+        (adj.get(e.b) || adj.set(e.b, []).get(e.b)).push(e.a);
+      }
+      this.adj = adj;
+      // Порядок обхода от корня: новый узел появляется рядом с уже размещённым соседом.
+      const order = [], seen = new Set([model.rootId]), queue = [model.rootId];
+      while (queue.length) { const id = queue.shift(); order.push(id); for (const n of adj.get(id) || []) if (!seen.has(n)) { seen.add(n); queue.push(n); } }
+      for (const id of model.nodes.keys()) if (!seen.has(id)) order.push(id);
+      let changed = fresh;
+      order.forEach((id, i) => {
+        const data = model.nodes.get(id), prev = old.get(id);
+        if (prev) { this.nodes.set(id, Object.assign(prev, data)); return; }
+        changed = true;
+        const near = (adj.get(id) || []).map((n) => this.nodes.get(n)).find(Boolean);
+        const a = i * 2.39996, r = near ? 30 : 12 * Math.sqrt(i);
+        this.nodes.set(id, { ...data, x: (near?.x || 0) + Math.cos(a) * r, y: (near?.y || 0) + Math.sin(a) * r, vx: 0, vy: 0 });
+      });
+      if (old.size !== this.nodes.size) changed = true;
+      this.edges = model.edges.map((e) => ({ ...e, s: this.nodes.get(e.a), t: this.nodes.get(e.b) }));
+      this.deg = new Map([...this.nodes.keys()].map((id) => [id, (adj.get(id) || []).length || 1]));
+      if (!this.nodes.has(this.focus)) this.focus = model.rootId;
+      this.build();
+      if (fresh) { this.alpha = 1; for (let i = 0; i < 220; i++) this.tick(); }
+      if (changed) this.heat(fresh ? 0.08 : 0.5);
+      this.layoutHops();
+      this.paint();
+      this.renderCard();
+    }
+
+    build() {
+      const shape = (n) => {
+        if (n.kind === 'project') return '<circle class="gv-shape" r="7"/><circle class="gv-halo" r="11"/>';
+        if (n.kind === 'folder') return '<rect class="gv-shape" x="-5.5" y="-5.5" width="11" height="11" rx="1.5"/>';
+        if (n.kind === 'task') return '<path class="gv-shape" d="M0 -7 L6.4 4.6 L-6.4 4.6 Z"/>';
+        return '<circle class="gv-shape" r="5.5"/>';
+      };
+      this.gEdges.innerHTML = this.edges.map((e, i) => `<line class="gv-edge ${e.type}" data-i="${i}"/>`).join('');
+      this.gNodes.innerHTML = [...this.nodes.values()].map((n) => `
+        <g class="gv-node k-${n.kind}${n.status === 'done' ? ' done' : ''}" data-id="${esc(n.id)}">
+          <circle class="gv-hit" r="14"/>${shape(n)}
+          <text class="gv-label" y="${n.kind === 'project' ? 24 : 19}">${esc(n.title.length > 34 ? n.title.slice(0, 33) + '…' : n.title)}</text>
+          <text class="gv-sub" y="${n.kind === 'project' ? 36 : 31}">${esc(n.kind === 'task' ? n.code : GRAPH_KIND[n.kind].label)}</text>
+        </g>`).join('');
+      this.lines = [...this.gEdges.children];
+      this.groups = new Map([...this.gNodes.children].map((g) => [g.dataset.id, g]));
+    }
+
+    /** Расстояние по связям от выбранной записи — по нему затухают дальние узлы. */
+    layoutHops() {
+      const hops = new Map([[this.focus, 0]]), queue = [this.focus];
+      while (queue.length) {
+        const id = queue.shift();
+        for (const n of this.adj.get(id) || []) if (!hops.has(n)) { hops.set(n, hops.get(id) + 1); queue.push(n); }
+      }
+      this.hops = hops;
+      for (const [id, g] of this.groups) {
+        const h = hops.has(id) ? hops.get(id) : 9;
+        g.classList.toggle('focus', h === 0);
+        g.classList.toggle('near', h === 1);
+        g.classList.toggle('mid', h === 2);
+        g.classList.toggle('far', h > 2);
+      }
+      this.edges.forEach((e, i) => {
+        const h = Math.max(hops.get(e.a) ?? 9, hops.get(e.b) ?? 9);
+        this.lines[i].classList.toggle('lit', h <= 1);
+        this.lines[i].classList.toggle('far', h > 2);
+      });
+    }
+
+    setFocus(id) {
+      if (!this.nodes.has(id)) return;
+      this.focus = id;
+      this.layoutHops();
+      this.renderCard();
+      this.heat(0.6);
+    }
+
+    heat(a) {
+      this.alpha = Math.max(this.alpha, a);
+      if (this.raf) return;
+      const loop = () => {
+        if (!this.el.isConnected) { this.raf = 0; return; }
+        this.tick(); this.paint();
+        const f = this.nodes.get(this.focus);
+        this.raf = this.alpha > 0.004 || this.drag || (f && Math.hypot(f.x, f.y) > 0.5) ? requestAnimationFrame(loop) : 0;
+      };
+      this.raf = requestAnimationFrame(loop);
+    }
+
+    tick() {
+      const list = [...this.nodes.values()], a = this.alpha, n = list.length;
+      // Отталкивание (как manyBody в d3): до 400 узлов хватает прямого перебора пар.
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+        const p = list[i], q = list[j];
+        let dx = q.x - p.x, dy = q.y - p.y, d2 = dx * dx + dy * dy;
+        if (d2 > 160000) continue;
+        if (d2 < 1) { dx = (Math.random() - 0.5); dy = (Math.random() - 0.5); d2 = 1; }
+        const f = -260 * a / Math.max(d2, 64);
+        p.vx += dx * f; p.vy += dy * f; q.vx -= dx * f; q.vy -= dy * f;
+      }
+      for (const e of this.edges) {
+        const { s, t } = e, ds = this.deg.get(e.a), dt = this.deg.get(e.b);
+        const dx = t.x + t.vx - s.x - s.vx || 0.01, dy = t.y + t.vy - s.y - s.vy || 0.01, l = Math.sqrt(dx * dx + dy * dy);
+        const k = (l - (e.type === 'ref' ? 105 : 72)) / l * a / Math.min(ds, dt), bias = ds / (ds + dt);
+        t.vx -= dx * k * bias; t.vy -= dy * k * bias; s.vx += dx * k * (1 - bias); s.vy += dy * k * (1 - bias);
+      }
+      // Выбранная запись плавно приезжает в центр вместе со всем графом — раскладка при этом не ломается.
+      const f = this.drag ? null : this.nodes.get(this.focus), sx = f ? f.x * 0.12 : 0, sy = f ? f.y * 0.12 : 0;
+      for (const p of list) {
+        if (p === this.drag) { p.vx = p.vy = 0; continue; }
+        p.vx -= p.x * 0.01 * a; p.vy -= p.y * 0.01 * a;
+        p.vx *= 0.6; p.vy *= 0.6;
+        p.x += p.vx - sx; p.y += p.vy - sy;
+      }
+      this.alpha += (0 - this.alpha) * 0.025;
+    }
+
+    paint() {
+      if (!this.fitted && this.nodes.size && this.svg.clientWidth) this.fit();
+      const { H, cx } = this.size();
+      this.view.setAttribute('transform', `translate(${cx + this.pan.x} ${H / 2 + this.pan.y}) scale(${this.zoom})`);
+      this.edges.forEach((e, i) => {
+        const l = this.lines[i];
+        l.setAttribute('x1', e.s.x.toFixed(1)); l.setAttribute('y1', e.s.y.toFixed(1));
+        l.setAttribute('x2', e.t.x.toFixed(1)); l.setAttribute('y2', e.t.y.toFixed(1));
+      });
+      for (const [id, g] of this.groups) { const p = this.nodes.get(id); g.setAttribute('transform', `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})`); }
+    }
+
+    bindPointer() {
+      let start = null;
+      const point = (e) => {
+        const { H, cx } = this.size(), r = this.svg.getBoundingClientRect();
+        return { x: (e.clientX - r.left - cx - this.pan.x) / this.zoom, y: (e.clientY - r.top - H / 2 - this.pan.y) / this.zoom };
+      };
+      this.svg.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        const g = e.target.closest('.gv-node');
+        start = { x: e.clientX, y: e.clientY, pan: { ...this.pan }, node: g && this.nodes.get(g.dataset.id), moved: false };
+        this.svg.setPointerCapture(e.pointerId);
+      });
+      this.svg.addEventListener('pointermove', (e) => {
+        if (!start) {
+          const g = e.target.closest('.gv-node');
+          if (g?.dataset.id !== this.hover) { this.groups.get(this.hover)?.classList.remove('hover'); this.hover = g?.dataset.id; g?.classList.add('hover'); }
+          return;
+        }
+        if (!start.moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 4) return;
+        start.moved = true;
+        this.el.classList.add('grabbing');
+        if (start.node) {
+          const p = point(e);
+          this.drag = start.node; Object.assign(start.node, { x: p.x, y: p.y });
+          this.heat(0.25);
+        } else {
+          this.pan = { x: start.pan.x + e.clientX - start.x, y: start.pan.y + e.clientY - start.y };
+          this.paint();
+        }
+      });
+      const end = () => {
+        if (!start) return;
+        if (!start.moved && start.node) this.setFocus(start.node.id);
+        start = null; this.drag = null;
+        this.el.classList.remove('grabbing');
+      };
+      this.svg.addEventListener('pointerup', end);
+      this.svg.addEventListener('pointercancel', end);
+      this.svg.addEventListener('dblclick', (e) => {
+        const g = e.target.closest('.gv-node');
+        if (g) this.openNode(this.nodes.get(g.dataset.id));
+      });
+    }
+
+    openNode(n) {
+      if (!n) return;
+      if (n.kind === 'page' || n.kind === 'external') Bridge.openPage(n.ref);
+      else if (n.kind === 'task') openTask(n.ref);
+      else Bridge.post({ type: 'openFolder', id: n.ref });
+    }
+
+    /** Карточка выбранной записи: тип, название, соседи по группам — по ним можно идти дальше. */
+    renderCard() {
+      const n = this.nodes.get(this.focus);
+      if (!n) { this.card.innerHTML = ''; return; }
+      const near = (this.adj.get(n.id) || []).map((id) => this.nodes.get(id)).filter(Boolean);
+      const groups = GRAPH_SECTIONS.map(([kind, label]) => [kind, label, near.filter((x) => x.kind === kind)]).filter((g) => g[2].length);
+      const small = near.length <= 6;
+      this.card.innerHTML = `
+        <header><i class="gv-dot k-${n.kind}"></i><span>${esc(GRAPH_KIND[n.kind].label)}</span>
+          <button type="button" class="gv-fold" title="${this.cardOpen ? 'Свернуть' : 'Развернуть'}">${this.cardOpen ? '−' : '+'}</button></header>
+        ${this.cardOpen ? `
+          <div class="gv-card-main"><b>${esc(n.title)}</b>${n.sub ? `<small>${esc(n.sub)}</small>` : ''}
+            <button type="button" class="gv-open">${n.kind === 'task' ? 'Открыть задачу' : n.kind === 'page' || n.kind === 'external' ? 'Открыть страницу' : 'Открыть папку'}</button></div>
+          ${groups.map(([kind, label, list]) => {
+            const open = small || this.open.has(kind);
+            return `<section class="${open ? 'open' : ''}"><button type="button" class="gv-sec" data-kind="${kind}"><i>${GRAPH_KIND[kind].sign}</i>${esc(label)}<em>${list.length}</em><span>${open ? '−' : '+'}</span></button>
+              ${open ? `<ol>${list.slice(0, 40).map((x) => `<li><button type="button" data-id="${esc(x.id)}">${esc(x.title)}</button></li>`).join('')}</ol>` : ''}</section>`;
+          }).join('') || '<p class="gv-none">Связей пока нет. Сошлитесь на эту запись со страницы проекта.</p>'}` : ''}`;
+      this.card.querySelector('.gv-fold').onclick = () => { this.cardOpen = !this.cardOpen; this.renderCard(); };
+      this.card.querySelector('.gv-open')?.addEventListener('click', () => this.openNode(n));
+      this.card.querySelectorAll('.gv-sec').forEach((b) => b.addEventListener('click', () => {
+        const k = b.dataset.kind; this.open.has(k) ? this.open.delete(k) : this.open.add(k); this.renderCard();
+      }));
+      this.card.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => this.setFocus(b.dataset.id)));
+    }
+
+    status(text) { this.el.querySelector('.gv-status').textContent = text || ''; }
   }
 
   // MARK: - Виды виджетов
@@ -268,6 +612,41 @@
         ctx.observe(box, fit);
         requestAnimationFrame(fit);
         setTimeout(fit, 60); // в фоновой вкладке кадры и ResizeObserver не приходят
+      },
+    },
+    graph: {
+      group: 'Smart Graph',
+      title: 'Graph View', desc: 'Записи проекта и связи между ними', w: 12, h: 6, min: [4, 3],
+      render(body, w, ctx) {
+        const project = w.project || currentProject();
+        if (!project) { body.gv = null; body.innerHTML = '<div class="wg-empty">Граф доступен на страницах проекта</div>'; return; }
+        if (!body.gv || body.gv.project !== project || !body.contains(body.gv.el)) body.gv = new GraphView(body, project);
+        const gv = body.gv;
+        ctx.observe(gv.svg, () => gv.paint());
+        const ids = Pages.list.filter((p) => p.project === project).slice(0, 300).map((p) => p.id);
+        const links = graphLinks(ids);
+        const apply = (l) => { if (body.gv === gv) { gv.links = l; gv.setData(graphModel(project, w, l)); gv.status(''); } };
+        if (gv.links) apply(gv.links);
+        else {
+          gv.status('Загружаем связи…');
+          // Связи обычно приходят сразу; если нет — сначала показываем структуру проекта.
+          const wait = setTimeout(() => { if (!gv.nodes.size) gv.setData(graphModel(project, w, {})); }, 500);
+          links.then((l) => { clearTimeout(wait); apply(l); });
+          return;
+        }
+        links.then(apply);
+      },
+      settings(w, ctx) {
+        const change = (fn) => { fn(); ctx.rerender(); ctx.changed(); };
+        const mode = w.tasks || 'linked';
+        return [
+          { header: 'Задачи на графе' },
+          ...[['linked', 'Упомянутые на страницах'], ['all', 'Все задачи проекта'], ['none', 'Без задач']].map(([m, label]) => ({
+            label, checked: mode === m, onClick: () => change(() => { w.tasks = m; }),
+          })),
+          { sep: true },
+          { label: 'Ссылки на другие проекты', checked: w.external !== false, onClick: () => change(() => { w.external = w.external === false; }) },
+        ];
       },
     },
   };
@@ -459,9 +838,13 @@
     }
 
     addMenu(anchor, want) {
+      // Обычные виджеты, затем отдельные типы (Smart Graph) — каждый своей группой.
+      const item = ([name, k]) => ({ label: k.title, icon: ICON[name], hint: `${k.w}×${k.h}`, onClick: () => this.add(name, want) });
+      const kinds = Object.entries(KINDS), groups = [...new Set(kinds.map(([, k]) => k.group).filter(Boolean))];
       menu(anchor, [
         { header: 'Добавить виджет' },
-        ...Object.entries(KINDS).map(([name, k]) => ({ label: k.title, icon: ICON[name], hint: `${k.w}×${k.h}`, onClick: () => this.add(name, want) })),
+        ...kinds.filter(([, k]) => !k.group).map(item),
+        ...groups.flatMap((g) => [{ sep: true }, { header: g }, ...kinds.filter(([, k]) => k.group === g).map(item)]),
       ], { width: 250 });
     }
 

@@ -842,6 +842,29 @@ ws.on('GET', '/v1/w/public/:token', c => {
     json(c.res, 200, { title: p.title, icon: p.icon, cover: p.cover, content: publicContent(p.content), wide: pref('wide'), smallText: pref('smallText') });
 });
 
+/** Ссылки из текста страниц: на страницы (#page:, блок «Ссылка на страницу») и задачи (#task:). */
+export function contentLinks(content: string) {
+    const pages = new Set<string>(), tasks = new Set<string>();
+    for (const [, id] of content.matchAll(/#page:([\w-]+)/g)) pages.add(id);
+    for (const [, id] of content.matchAll(/"type"\s*:\s*"pageLink"\s*,\s*"data"\s*:\s*\{\s*"id"\s*:\s*"([\w-]+)"/g)) pages.add(id);
+    for (const [, key] of content.matchAll(/#task:([\w-]+)/g)) tasks.add(key.toUpperCase());
+    return { pages: [...pages], tasks: [...tasks] };
+}
+
+/** Связи страниц для виджета Graph View: только страницы, к которым у пользователя есть доступ. */
+ws.on('POST', '/v1/w/graph', (c) => {
+    const user = member(c);
+    const ids = (Array.isArray(c.body.ids) ? c.body.ids : []).slice(0, 500).map(String);
+    const links: Record<string, { pages: string[]; tasks: string[] }> = {};
+    for (const id of ids) {
+        try {
+            const p = pageRow(pageAccess(user.id, id).owner, id);
+            if (p) links[id] = contentLinks(p.content || '');
+        } catch { /* нет доступа — пропускаем */ }
+    }
+    json(c.res, 200, { links });
+});
+
 ws.on('GET', '/v1/w/pages/:id', (c) => {
     const user = member(c);
     const { owner, via } = pageAccess(user.id, c.params.id);

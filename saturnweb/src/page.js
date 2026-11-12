@@ -21,7 +21,7 @@ const initials = (name) => String(name || '?').split(/\s+/).slice(0, 2).map(w =>
 const pageIndex = () => S.db.pages.map((p) => ({
   id: p.id, title: p.title, icon: p.icon,
   path: [S.space(p.spaceId)?.name || '', ...S.folderPath(p.folderId).map((f) => f.name)].filter(Boolean).join(' / '),
-  project: S.projectOf(p.folderId)?.id || '',
+  project: S.projectOf(p.folderId)?.id || '', folder: p.folderId || '',
 }));
 
 /** Папки — для виджета «Папки проекта» в Widget Polygon. */
@@ -161,6 +161,12 @@ export function PageView({ id }) {
           break;
         }
         case 'dates': reply(rid, datesFor(msg.texts || [], id)); break;
+        // Graph View в Widget Polygon: ссылки между страницами проекта.
+        case 'graph': {
+          try { reply(rid, await api('/v1/w/graph', { ids: (msg.ids || []).slice(0, 500) })); }
+          catch (err) { reply(rid, { error: err.message }); }
+          break;
+        }
         case 'dateAdd': dateAdd(msg); break;
         // Обсуждение в конце страницы (editor/discussion.js): только его адреса API.
         case 'discussion': {

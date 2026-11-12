@@ -1344,6 +1344,70 @@ body.wp-growing, body.wp-growing * { cursor: ns-resize !important; user-select: 
 .wg-folder small { font-size: 11px; color: var(--muted); }
 .wg-more-folders { justify-content: center; border-style: dashed; }
 
+/* Smart Graph · Graph View: записи проекта узлами, связи линиями; выбранная запись — в центре. */
+:root { --gv-hot: #E4572E; --gv-node: #3B3A37; --gv-edge: #8E8C86; --gv-ext: #B5B3AD; }
+@media (prefers-color-scheme: dark) { :root { --gv-hot: #FF6A3D; --gv-node: #D9D8D4; --gv-edge: #77767F; --gv-ext: #5D5C63; } }
+.wg-k-graph .wg-body { padding: 0; }
+.gv { position: relative; flex: 1; min-height: 0; overflow: hidden; border-radius: 0 0 14px 14px; container-type: inline-size; }
+.gv-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.gv.grabbing .gv-svg { cursor: grabbing; }
+.gv-edge { stroke: var(--gv-edge); stroke-width: 1; opacity: .5; transition: opacity .3s; }
+.gv-edge.ref { stroke-dasharray: 3 3; }
+.gv-edge.lit { opacity: .95; stroke-width: 1.2; }
+.gv-edge.far { opacity: .16; }
+.gv-node { cursor: pointer; transition: opacity .3s; }
+.gv-hit { fill: transparent; }
+.gv-shape { fill: var(--bg); stroke: var(--gv-node); stroke-width: 1.3; transition: stroke .2s, fill .2s; }
+.gv-node.k-folder .gv-shape { fill: var(--bg); }
+.gv-node.k-task .gv-shape { stroke-linejoin: round; }
+.gv-node.k-task.done .gv-shape { fill: var(--gv-edge); stroke: var(--gv-edge); }
+.gv-node.k-external .gv-shape { stroke: var(--gv-ext); stroke-dasharray: 2 2; }
+.gv-node.k-project .gv-shape { fill: var(--gv-hot); stroke: none; }
+.gv-halo { fill: none; stroke: var(--gv-hot); stroke-width: 1; stroke-dasharray: 2 2.4; opacity: .7; }
+.gv-label { font: 500 10.5px var(--sans); fill: var(--ink); text-anchor: middle; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+.gv-sub { font: 500 7.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; fill: var(--muted); text-anchor: middle; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; pointer-events: none; opacity: 0; transition: opacity .2s; }
+.gv-node.k-external .gv-label { fill: var(--muted); }
+.gv-node.mid { opacity: .62; }
+.gv-node.far { opacity: .28; }
+.gv-node.far .gv-label { fill: var(--muted); }
+.gv-node.focus .gv-shape { stroke: var(--gv-hot); stroke-width: 2; }
+.gv-node.focus.k-project .gv-shape, .gv-node.focus.k-task.done .gv-shape { fill: var(--gv-hot); }
+.gv-node.focus .gv-label { font-weight: 650; }
+.gv-node.focus .gv-sub, .gv-node.hover .gv-sub { opacity: 1; }
+.gv-node.hover { opacity: 1; }
+.gv-node.hover .gv-shape { stroke: var(--gv-hot); }
+.gv-card { position: absolute; top: 10px; right: 10px; width: 236px; max-height: calc(100% - 20px); overflow: auto; padding: 4px 12px 6px; border-radius: 10px;
+  background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 0 0 1px var(--line), 0 10px 28px rgba(16,18,27,.08); font: 12px/1.4 var(--sans); }
+.gv-card:empty { display: none; }
+.gv-card header { display: flex; align-items: center; gap: 8px; height: 30px; font: 500 9.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink); }
+:where(.gv-card button) { all: unset; cursor: pointer; }
+.gv-fold { margin-left: auto; width: 20px; text-align: center; color: var(--muted); font: 14px var(--sans); }
+.gv-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--gv-node); flex: none; }
+.gv-dot.k-project { background: var(--gv-hot); }
+.gv-dot.k-folder { border-radius: 1.5px; }
+.gv-dot.k-external { background: var(--gv-ext); }
+.gv-card-main { padding: 6px 0 10px; border-top: 1px dashed var(--line); }
+.gv-card-main b { display: block; font: 600 13px/1.3 var(--sans); }
+.gv-card-main small { display: block; margin-top: 2px; color: var(--muted); font-size: 11.5px; }
+.gv-open { margin-top: 6px; font-size: 11.5px; text-decoration: underline; text-underline-offset: 2px; color: var(--ink); }
+.gv-open:hover { color: var(--gv-hot); }
+.gv-card section { border-top: 1px dashed var(--line); }
+.gv-sec { display: flex !important; align-items: center; gap: 8px; width: 100%; height: 28px; font: 500 9.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+.gv-sec i { font-style: normal; width: 10px; font-size: 9px; text-align: center; }
+.gv-sec em { font-style: normal; color: var(--muted); }
+.gv-sec span { margin-left: auto; color: var(--muted); font: 13px var(--sans); }
+.gv-card ol { margin: 0 0 8px; padding: 0 0 0 18px; color: var(--muted); font-size: 11.5px; }
+.gv-card li button { color: var(--ink); }
+.gv-card li button:hover { color: var(--gv-hot); text-decoration: underline; }
+.gv-none { margin: 4px 0 8px; color: var(--muted); font-size: 11.5px; }
+.gv-tools { position: absolute; left: 10px; bottom: 10px; display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: color-mix(in srgb, var(--bg) 92%, transparent); box-shadow: 0 0 0 1px var(--line); }
+.gv-tools button { all: unset; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 7px; color: var(--muted); font: 15px/1 var(--sans); cursor: pointer; }
+.gv-tools button:hover { background: var(--hover); color: var(--ink); }
+.gv-tools svg { width: 14px; height: 14px; }
+.gv-status { position: absolute; left: 12px; top: 10px; font: 500 9.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); pointer-events: none; }
+@container (max-width: 460px) { .gv-card { display: none; } }
+
 /* ───────── Панель форматирования вверху страницы (как в Google Docs) ───────── */
 .page { zoom: var(--page-zoom, 1); }
 .toolbar { position: sticky; top: 0; z-index: 90; padding: 0; background: var(--bg); }
