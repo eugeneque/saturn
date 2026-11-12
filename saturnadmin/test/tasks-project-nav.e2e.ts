@@ -55,13 +55,16 @@ test('задачи проекта: навигация из сайдбара и �
         // Чип проекта на карточке не дублирует фильтр.
         await expect(page.locator('.board-card .task-proj')).toHaveCount(0);
 
-        // «Все» через общий раздел «Задачи»: обе задачи, у каждой чип своего проекта.
+        // Общий раздел «Задачи» без id проекта — экран выбора проекта.
         await page.goto(origin + '/app/#/tasks');
-        await page.locator('.task-projects .code-chip', { hasText: 'Все' }).click();
-        await expect(page.locator('.board-card')).toHaveCount(2);
-        await expect(page.locator('.board-card .task-proj')).toHaveCount(2);
-        await expect(page.locator('.board-card', { hasText: 'Задача синетрона' }).locator('.task-proj')).toContainText('SYNT');
-        await expect(page.locator('.board-card', { hasText: 'Задача карата' }).locator('.task-proj')).toContainText('KART');
+        await expect(page.locator('.section-head')).toContainText('Выберите проект');
+        await expect(page.locator('.task-projects .code-chip')).toHaveCount(2);
+        // Клик по проекту ведёт на его доску; сайдбар остаётся в меню проекта.
+        await page.locator('.task-projects .code-chip', { hasText: 'KART' }).click();
+        await expect(page).toHaveURL(/#\/tasks\/kar$/);
+        await expect(page.locator('.board-card')).toHaveCount(1);
+        await expect(page.locator('.board-card', { hasText: 'Задача карата' })).toHaveCount(1);
+        await expect(page.locator('.side-group', { hasText: 'Меню проекта' })).toHaveCount(1);
 
         assert.deepEqual(errors, []);
     } finally {

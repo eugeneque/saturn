@@ -323,7 +323,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
   }
 
   // Проект, в котором открыта страница или папка: сайдбар показывает только его.
-  const routeFolder = route.type === 'folder' ? route.id : route.type === 'page' ? S.page(route.id)?.folderId : null;
+  const routeFolder = (route.type === 'folder' || route.type === 'tasks') ? route.id : route.type === 'page' ? S.page(route.id)?.folderId : null;
   const project = routeFolder ? S.projectOf(routeFolder) : null;
 
   const soon = calendars.upcoming(3);
@@ -374,7 +374,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
       ${navRow('dashboard', 'house', 'Главная')}
       ${shows('mail') ? navRow('mail', 'mail', 'Почта', mail.unread()) : null}
       ${shows('calendar') ? navRow('calendar', 'calendar', 'Календарь') : null}
-      ${shows('tasks') ? navRow('tasks', 'list-checks', 'Задачи', myTasks, () => { S.setSetting('tasks.project', 'all'); go({ type: 'tasks' }); }) : null}
+      ${shows('tasks') ? navRow('tasks', 'list-checks', 'Задачи', myTasks, () => go({ type: 'tasks' })) : null}
       ${act ? navRow('space-settings', 'users', S.isSpaceOwner(act) ? 'Настройки пространства' : 'О пространстве', 0, () => spaceSettings(act.id, S.spaceType(act) === 'team' ? 'members' : 'general')) : null}
     <//>`;
 

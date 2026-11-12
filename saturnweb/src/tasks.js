@@ -1,14 +1,14 @@
-// Раздел «Задачи»: канбан пространства — колонки «К выполнению / В работе / Готово», карточки с тегами,
+// Раздел «Задачи»: канбан выбранного проекта — колонки «К выполнению / В работе / Готово», карточки с тегами,
 // исполнителем, сроком и подзадачами, перетаскивание между колонками и drawer деталей справа.
 // Задачи привязаны к проектам: у каждой — ключ вида SYNT-12 (код проекта + номер, номер выдаёт сервер),
-// его можно упомянуть на странице. Вверху — фильтр по проекту. Любую задачу можно «Превратить в страницу».
+// его можно упомянуть на странице. Доска всегда принадлежит одному проекту. Любую задачу можно «Превратить в страницу».
 import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
 import { fromMarkdown, toJson } from './blocks.js';
 import { newProjectDialog } from './spacesettings.js';
 import * as S from './store.js';
 import { confirmBox, html, Icon, menu, popover, SectionHead, toast, useInterval } from './ui.js';
 import { tileColor } from './project-tile.js';
-import { activeRoute, open, replace } from './workspace.js';
+import { activeRoute, open, useWorkspace } from './workspace.js';
 
 // MARK: - Модель
 
@@ -49,7 +49,6 @@ export function openTask(t) {
   if (!t) return;
   pendingOpen = t.id;
   if (t.spaceId && t.spaceId !== S.activeSpaceId()) S.setActiveSpace(t.spaceId);
-  if (t.projectId) S.setSetting('tasks.project', t.projectId);
   open({ type: 'tasks', id: t.projectId || undefined });
   dispatchEvent(new Event('saturn:open-task'));
 }
@@ -225,7 +224,6 @@ function Drawer({ t, space, close, onConvert }) {
       <div class="drawer-sec">
         <span class="drawer-label">Проект</span>
         <button class="drawer-row as-btn" onClick=${(e) => menu(e.currentTarget, [
-          ...(space.projects ? [] : [{ label: 'Без проекта', icon: 'circle', action: () => patch({ projectId: null }) }]),
           ...S.projects(space.id).map((p) => ({ label: p.name, icon: 'kanban', key: p.code, action: () => patch({ projectId: p.id }) }))])}>
           <${Icon} name="kanban" size=${14} style=${{ color: 'var(--muted)' }} />
           <span class="grow ellipsis">${S.folder(t.projectId)?.name || 'Без проекта'}</span>
@@ -342,7 +340,7 @@ function Composer({ spaceId, projectId, onAdd, inputRef }) {
 
 // MARK: - Доска
 
-function Board({ space }) {
+function Board({ space, project }) {
   const db = S.useData();
   const [openId, setOpenId] = useState(() => { const id = pendingOpen; pendingOpen = null; return id; });
   useEffect(() => {
@@ -364,16 +362,8 @@ function Board({ space }) {
     return now - entered.current.get(key) < 700;
   };
 
-  const projects = S.projects(space.id);
-  // Фильтр по проекту: сначала id из маршрута (#/tasks/<id> — открытие «Задачи» внутри проекта),
-  // затем настройка-чипы, затем «все» или (участнику с доступом к части проектов) первый доступный.
-  const route = activeRoute();
-  const routeProject = route.type === 'tasks' && route.id && projects.some((p) => p.id === route.id) ? route.id : null;
-  const chosen = S.setting('tasks.project');
-  const filter = routeProject || (projects.some((p) => p.id === chosen) ? chosen : space.projects ? projects[0]?.id ?? null : null);
-  // Клик по чипу — настройка; если фильтр сейчас из маршрута, маршрут сбрасываем к разделу «Задачи».
-  const setFilter = (id) => { S.setSetting('tasks.project', id || 'all'); if (routeProject) replace({ type: 'tasks' }); };
-  const tasks = db.tasks.filter((t) => t.spaceId === space.id && (!filter || t.projectId === filter));
+  const filter = project.id;
+  const tasks = db.tasks.filter((t) => t.spaceId === space.id && t.projectId === filter);
   const members = db.members[space.id] || [];
   const meId = S.me()?.id;
   const myCount = tasks.filter((t) => !t.done && t.assignee === meId).length;
@@ -408,17 +398,12 @@ function Board({ space }) {
   };
 
   const empty = !tasks.length;
-  const openTask = openId ? db.tasks.find((t) => t.id === openId) : null;
+  const openTask = openId ? tasks.find((t) => t.id === openId) : null;
 
   return html`<div class="scroll"><div class="tasks-view board-view">
-    <${SectionHead} label=${filter ? `Проект · ${S.folder(filter)?.code || ''}` : 'Задачи пространства'} title="Задачи" italic=${filter ? S.folder(filter)?.name : space.name}
+    <${SectionHead} label=${`Проект · ${project.code || ''}`} title="Задачи" italic=${project.name}
       subtitle="Перетаскивайте карточки между колонками, назначайте исполнителей и сроки. Ключ задачи (например, SYNT-12) можно упомянуть на странице — через «/» → «Упомянуть задачу».">
       ${myCount ? html`<span class="task-chip" title="Назначено на вас"><${Icon} name="user" size=${11} /> На мне: ${myCount}</span>` : null}<//>
-    <div class="task-projects">
-      ${space.projects ? null : html`<button class=${'code-chip' + (!filter ? ' on' : '')} onClick=${() => setFilter(null)}>Все</button>`}
-      ${projects.map((p) => html`<button key=${p.id} class=${'code-chip' + (filter === p.id ? ' on' : '')} onClick=${() => setFilter(p.id)}>${p.code ? p.code + ' · ' : ''}${p.name}</button>`)}
-      ${S.isSpaceOwner(space) ? html`<button class="code-chip" title="Новый проект" onClick=${() => newProjectDialog(space.id, (id) => setFilter(id))}><${Icon} name="plus" size=${11} /> Проект</button>` : null}
-    </div>
     <${Composer} spaceId=${space.id} projectId=${filter} inputRef=${composerRef} onAdd=${(data) => S.createTask(data)} />
     <div class="board">
         ${COLUMNS.map((c) => {
@@ -457,8 +442,19 @@ function Board({ space }) {
 
 export function TasksView() {
   S.useData();
+  useWorkspace();
   useInterval(() => S.pullChanges(), 60_000);
-  const space = S.activeSpace();
+  const route = activeRoute();
+  const project = route.id ? S.folder(route.id) : null;
+  if (route.id && (!project || project.type !== 'project')) return html`<div class="empty-state">Проект недоступен или удалён</div>`;
+  const space = project ? S.space(project.spaceId) : S.activeSpace();
   if (!space) return html`<div class="empty-state">Нет пространства</div>`;
-  return html`<${Board} key=${space.id} space=${space} />`;
+  if (project) return html`<${Board} key=${project.id} space=${space} project=${project} />`;
+  const projects = S.projects(space.id);
+  return html`<div class="scroll"><div class="tasks-view">
+    <${SectionHead} label="Задачи" title="Выберите проект" subtitle="Задачи создаются и хранятся внутри проекта." />
+    <div class="task-projects">${projects.map(p => html`<button class="code-chip" onClick=${() => open({ type: 'tasks', id: p.id })}>${p.code ? p.code + ' · ' : ''}${p.name}</button>`)}</div>
+    ${!projects.length ? html`<p class="muted">Пока нет проектов.</p>` : null}
+    ${S.isSpaceOwner(space) ? html`<button class="btn primary" onClick=${() => newProjectDialog(space.id, id => open({ type: 'tasks', id }))}>Новый проект</button>` : null}
+  </div></div>`;
 }
