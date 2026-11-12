@@ -175,13 +175,13 @@
     constructor(body, project) {
       this.body = body; this.project = project;
       this.nodes = new Map(); this.edges = []; this.alpha = 0; this.zoom = 1; this.pan = { x: 0, y: 0 };
-      this.focus = ''; this.cardOpen = true; this.open = new Set();
+      this.focus = ''; this.cardOpen = true; this.open = new Set(); this.expanded = new Set();
       body.innerHTML = `<div class="gv">
         <svg class="gv-svg"><g class="gv-view"><g class="gv-edges"></g><g class="gv-nodes"></g></g></svg>
         <aside class="gv-card"></aside>
         <div class="gv-tools">
           <button type="button" data-z="-1" title="Отдалить">−</button><button type="button" data-z="1" title="Приблизить">+</button>
-          <button type="button" data-z="0" title="К проекту">${ICON.graph}</button>
+          <button type="button" data-z="0" title="Свернуть всё и вернуться к проекту">${ICON.graph}</button>
         </div>
         <div class="gv-status" role="status"></div></div>`;
       this.el = body.firstElementChild;
@@ -194,7 +194,7 @@
         const z = e.target.closest('button')?.dataset.z;
         if (z == null) return;
         if (+z) this.zoomBy(+z > 0 ? 1.25 : 0.8);
-        else { this.fitted = false; this.setFocus(this.rootId); }
+        else { this.fitted = false; this.expanded.clear(); this.focus = ''; this.setFocus(this.rootId); }
       });
       this.bindPointer();
       // Щипок и Ctrl+колесо — масштаб; обычная прокрутка остаётся странице.
@@ -219,6 +219,66 @@
     }
 
     zoomBy(f) { this.zoom = Math.max(0.3, Math.min(3, this.zoom * f)); this.paint(); }
+
+    /** Полная модель проекта; на экран попадает только раскрытая часть (applyView). */
+    setModel(full, expandAll) {
+      this.full = full;
+      const parent = new Map(), children = new Map(), adj = new Map();
+      for (const e of full.edges) {
+        if (e.type === 'tree') { parent.set(e.b, e.a); (children.get(e.a) || children.set(e.a, []).get(e.a)).push(e.b); }
+        (adj.get(e.a) || adj.set(e.a, []).get(e.a)).push(e.b);
+        (adj.get(e.b) || adj.set(e.b, []).get(e.b)).push(e.a);
+      }
+      Object.assign(this, { parent, children, fullAdj: adj });
+      // Сколько записей внутри — число на свёрнутой папке.
+      const count = new Map(), walk = (id) => { let n = 0; for (const c of children.get(id) || []) n += 1 + walk(c); count.set(id, n); return n; };
+      walk(full.rootId);
+      this.count = count;
+      this.expandAll = expandAll;
+      if (!full.nodes.has(this.focus)) this.focus = full.rootId;
+      this.applyView();
+    }
+
+    /** Раскрыть путь до записи: её папки становятся видны. */
+    reveal(id) { for (let p = this.parent.get(id); p; p = this.parent.get(p)) this.expanded.add(p); }
+
+    /**
+     * Видимая часть: корень, содержимое раскрытых папок и прямые связи выбранной записи.
+     * Ссылки из свёрнутых папок сводятся к самим папкам — одна линия, толще при большем числе ссылок.
+     */
+    applyView() {
+      const { full, parent, children } = this;
+      const open = (id) => id === full.rootId || this.expandAll || this.expanded.has(id);
+      const visible = new Set([full.rootId]);
+      const add = (id) => { for (const c of children.get(id) || []) { visible.add(c); if (open(c)) add(c); } };
+      add(full.rootId);
+      this.reveal(this.focus);
+      for (let p = this.focus; p; p = parent.get(p)) { visible.add(p); add(p); }
+      // Соседи выбранной записи по ссылкам — даже из свёрнутых папок (не больше 40).
+      const near = (this.fullAdj.get(this.focus) || []).filter((id) => !visible.has(id)).slice(0, 40);
+      near.forEach((id) => visible.add(id));
+      const repOf = (id) => { let x = id; while (x && !visible.has(x)) x = parent.get(x); return x; };
+      const nodes = new Map(), edges = [], agg = new Map();
+      for (const id of visible) {
+        const n = full.nodes.get(id);
+        if (!n) continue;
+        const kids = this.count.get(id) || 0, folded = (n.kind === 'folder') && kids > 0 && !open(id);
+        nodes.set(id, { ...n, kids, folded });
+      }
+      for (const e of full.edges) {
+        if (e.type === 'tree') { if (nodes.has(e.a) && nodes.has(e.b)) edges.push({ a: e.a, b: e.b, type: 'tree', w: 1 }); continue; }
+        const a = repOf(e.a), b = repOf(e.b);
+        if (!a || !b || a === b || !nodes.has(a) || !nodes.has(b)) continue;
+        // Ссылка между папкой и её же содержимым ничего не добавляет к линии вложенности.
+        if (parent.get(a) === b || parent.get(b) === a) { if (a === e.a && b === e.b) edges.push({ a, b, type: 'ref', w: 1 }); continue; }
+        const k = a < b ? a + '|' + b : b + '|' + a;
+        const x = agg.get(k);
+        if (x) x.w++; else agg.set(k, { a, b, type: 'ref', w: 1, agg: a !== e.a || b !== e.b });
+        if (x && (a !== e.a || b !== e.b)) x.agg = true;
+      }
+      edges.push(...agg.values());
+      this.setData({ nodes, edges, rootId: full.rootId });
+    }
 
     /** Новые данные с сохранением мест у уже знакомых узлов. */
     setData(model) {
@@ -263,16 +323,20 @@
     build() {
       const shape = (n) => {
         if (n.kind === 'project') return '<circle class="gv-shape" r="7"/><circle class="gv-halo" r="11"/>';
+        if (n.kind === 'folder' && n.folded) {
+          const r = Math.min(13, 8 + Math.sqrt(n.kids) * 0.8);
+          return `<rect class="gv-shape" x="${-r}" y="${-r}" width="${2 * r}" height="${2 * r}" rx="3"/><text class="gv-count" dy="3">${n.kids > 999 ? '999+' : n.kids}</text>`;
+        }
         if (n.kind === 'folder') return '<rect class="gv-shape" x="-5.5" y="-5.5" width="11" height="11" rx="1.5"/>';
         if (n.kind === 'task') return '<path class="gv-shape" d="M0 -7 L6.4 4.6 L-6.4 4.6 Z"/>';
         return '<circle class="gv-shape" r="5.5"/>';
       };
-      this.gEdges.innerHTML = this.edges.map((e, i) => `<line class="gv-edge ${e.type}" data-i="${i}"/>`).join('');
+      this.gEdges.innerHTML = this.edges.map((e, i) => `<line class="gv-edge ${e.type}${e.agg ? ' agg' : ''}" data-i="${i}"${e.w > 1 ? ` style="stroke-width:${(1 + Math.min(3.5, Math.log2(e.w))).toFixed(1)}px"` : ''}><title>${e.w > 1 ? `${e.w} ${plural(e.w, 'ссылка', 'ссылки', 'ссылок')}` : ''}</title></line>`).join('');
       this.gNodes.innerHTML = [...this.nodes.values()].map((n) => `
-        <g class="gv-node k-${n.kind}${n.status === 'done' ? ' done' : ''}" data-id="${esc(n.id)}">
+        <g class="gv-node k-${n.kind}${n.status === 'done' ? ' done' : ''}${n.folded ? ' folded' : ''}" data-id="${esc(n.id)}">
           <circle class="gv-hit" r="14"/>${shape(n)}
-          <text class="gv-label" y="${n.kind === 'project' ? 24 : 19}">${esc(n.title.length > 34 ? n.title.slice(0, 33) + '…' : n.title)}</text>
-          <text class="gv-sub" y="${n.kind === 'project' ? 36 : 31}">${esc(n.kind === 'task' ? n.code : GRAPH_KIND[n.kind].label)}</text>
+          <text class="gv-label" y="${n.kind === 'project' ? 24 : n.folded ? 26 : 19}">${esc(n.title.length > 34 ? n.title.slice(0, 33) + '…' : n.title)}</text>
+          <text class="gv-sub" y="${n.kind === 'project' ? 36 : n.folded ? 38 : 31}">${esc(n.kind === 'task' ? n.code : n.folded ? 'Нажмите, чтобы раскрыть' : GRAPH_KIND[n.kind].label)}</text>
         </g>`).join('');
       this.lines = [...this.gEdges.children];
       this.groups = new Map([...this.gNodes.children].map((g) => [g.dataset.id, g]));
@@ -295,14 +359,24 @@
       }
       this.edges.forEach((e, i) => {
         const h = Math.max(hops.get(e.a) ?? 9, hops.get(e.b) ?? 9);
-        this.lines[i].classList.toggle('lit', h <= 1);
+        this.lines[i].classList.toggle('lit', e.agg ? e.a === this.focus || e.b === this.focus : h <= 1);
         this.lines[i].classList.toggle('far', h > 2);
       });
     }
 
+    /** Клик по записи: она в центре; папка раскрывается, повторный клик по выбранной папке — сворачивает. */
     setFocus(id) {
-      if (!this.nodes.has(id)) return;
+      if (!this.full?.nodes.has(id)) return;
+      const n = this.full.nodes.get(id);
+      if (n.kind === 'folder' && !this.expandAll) {
+        if (this.focus === id && this.expanded.has(id)) {
+          const drop = (x) => { this.expanded.delete(x); for (const c of this.children.get(x) || []) drop(c); };
+          drop(id);
+        } else this.expanded.add(id);
+      }
+      if (n.kind === 'project' && this.focus === id && !this.expandAll) this.expanded.clear();
       this.focus = id;
+      this.applyView();
       this.layoutHops();
       this.renderCard();
       this.heat(0.6);
@@ -332,9 +406,10 @@
         p.vx += dx * f; p.vy += dy * f; q.vx -= dx * f; q.vy -= dy * f;
       }
       for (const e of this.edges) {
+        if (e.agg) continue; // сводные связи папок раскладку не тянут — иначе всё слипается в клубок
         const { s, t } = e, ds = this.deg.get(e.a), dt = this.deg.get(e.b);
         const dx = t.x + t.vx - s.x - s.vx || 0.01, dy = t.y + t.vy - s.y - s.vy || 0.01, l = Math.sqrt(dx * dx + dy * dy);
-        const k = (l - (e.type === 'ref' ? 105 : 72)) / l * a / Math.min(ds, dt), bias = ds / (ds + dt);
+        const k = (l - (e.type === 'ref' ? 120 : e.t.folded || e.s.folded ? 90 : 64)) / l * a / Math.min(ds, dt) * (e.type === 'ref' && e.w === 1 ? 1 : 0.6), bias = ds / (ds + dt);
         t.vx -= dx * k * bias; t.vy -= dy * k * bias; s.vx += dx * k * (1 - bias); s.vy += dy * k * (1 - bias);
       }
       // Выбранная запись плавно приезжает в центр вместе со всем графом — раскладка при этом не ломается.
@@ -376,7 +451,10 @@
       this.svg.addEventListener('pointermove', (e) => {
         if (!start) {
           const g = e.target.closest('.gv-node');
-          if (g?.dataset.id !== this.hover) { this.groups.get(this.hover)?.classList.remove('hover'); this.hover = g?.dataset.id; g?.classList.add('hover'); }
+          if (g?.dataset.id !== this.hover) {
+            this.groups.get(this.hover)?.classList.remove('hover'); this.hover = g?.dataset.id; g?.classList.add('hover');
+            this.edges.forEach((e, i) => this.lines[i].classList.toggle('hot', !!this.hover && (e.a === this.hover || e.b === this.hover)));
+          }
           return;
         }
         if (!start.moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 4) return;
@@ -414,9 +492,9 @@
 
     /** Карточка выбранной записи: тип, название, соседи по группам — по ним можно идти дальше. */
     renderCard() {
-      const n = this.nodes.get(this.focus);
+      const n = this.full?.nodes.get(this.focus);
       if (!n) { this.card.innerHTML = ''; return; }
-      const near = (this.adj.get(n.id) || []).map((id) => this.nodes.get(id)).filter(Boolean);
+      const near = (this.fullAdj.get(n.id) || []).map((id) => this.full.nodes.get(id)).filter(Boolean);
       const groups = GRAPH_SECTIONS.map(([kind, label]) => [kind, label, near.filter((x) => x.kind === kind)]).filter((g) => g[2].length);
       const small = near.length <= 6;
       this.card.innerHTML = `
@@ -625,12 +703,12 @@
         ctx.observe(gv.svg, () => gv.paint());
         const ids = Pages.list.filter((p) => p.project === project).slice(0, 300).map((p) => p.id);
         const links = graphLinks(ids);
-        const apply = (l) => { if (body.gv === gv) { gv.links = l; gv.setData(graphModel(project, w, l)); gv.status(''); } };
+        const apply = (l) => { if (body.gv === gv) { gv.links = l; gv.setModel(graphModel(project, w, l), w.expand === true); gv.status(''); } };
         if (gv.links) apply(gv.links);
         else {
           gv.status('Загружаем связи…');
           // Связи обычно приходят сразу; если нет — сначала показываем структуру проекта.
-          const wait = setTimeout(() => { if (!gv.nodes.size) gv.setData(graphModel(project, w, {})); }, 500);
+          const wait = setTimeout(() => { if (!gv.nodes.size) gv.setModel(graphModel(project, w, {}), w.expand === true); }, 500);
           links.then((l) => { clearTimeout(wait); apply(l); });
           return;
         }
@@ -646,6 +724,7 @@
           })),
           { sep: true },
           { label: 'Ссылки на другие проекты', checked: w.external !== false, onClick: () => change(() => { w.external = w.external === false; }) },
+          { label: 'Раскрыть все папки', checked: w.expand === true, onClick: () => change(() => { w.expand = w.expand !== true; }) },
         ];
       },
     },

@@ -1369,7 +1369,14 @@ body.wp-growing, body.wp-growing * { cursor: ns-resize !important; user-select: 
 .gv-node.k-external .gv-label { fill: var(--muted); }
 .gv-node.mid { opacity: .62; }
 .gv-node.far { opacity: .28; }
-.gv-node.far .gv-label { fill: var(--muted); }
+.gv-node.far .gv-label { fill: var(--muted); opacity: 0; transition: opacity .2s; }
+.gv-node.far.hover .gv-label { opacity: 1; }
+.gv-node.folded .gv-shape { fill: color-mix(in srgb, var(--gv-node) 7%, var(--bg)); stroke-width: 1.2; }
+.gv-count { font: 600 8.5px var(--sans); fill: var(--ink); text-anchor: middle; pointer-events: none; font-variant-numeric: tabular-nums; }
+.gv-node.folded .gv-label { font-weight: 600; }
+.gv-edge.agg { opacity: .05; }
+.gv-edge.agg.lit { opacity: .55; }
+.gv-edge.hot { opacity: .9 !important; stroke: var(--gv-hot); }
 .gv-node.focus .gv-shape { stroke: var(--gv-hot); stroke-width: 2; }
 .gv-node.focus.k-project .gv-shape, .gv-node.focus.k-task.done .gv-shape { fill: var(--gv-hot); }
 .gv-node.focus .gv-label { font-weight: 650; }
