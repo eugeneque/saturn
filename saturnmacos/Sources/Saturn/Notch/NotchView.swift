@@ -66,6 +66,7 @@ struct NotchView: View {
     var isPreview = false
     /// Номер показа строки с треком: старый таймер не прячет новую строку.
     @State private var bannerToken = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Слоты быстрых действий справа в раскрытой чёлке; пустые — заготовка под будущие шорткаты.
     private var shortcuts: [Shortcut] {
@@ -101,7 +102,8 @@ struct NotchView: View {
 
     private func saturn(compact: Bool) -> some View {
         SaturnView(mood: mood, accent: accent, stage: stage, mouse: { state.mouse }, onPoke: hub.poke, compact: compact,
-                   music: bpm, reaction: music.reaction, reactionID: music.reactionID)
+                   music: bpm, reaction: music.reaction, reactionID: music.reactionID,
+                   greetingStarted: state.greeting ? state.greetingStarted : nil)
             .help("\(mascot.displayName). Правый клик — форма, цвет и конструктор")
             .accessibilityLabel("Маскот \(mascot.displayName)")
             .contextMenu {
@@ -121,6 +123,7 @@ struct NotchView: View {
                     }
                 }
                 Divider()
+                Button("Поздороваться") { replayGreeting() }
                 Button("Случайный маскот") { let name = mascot.name; mascot = .random(); mascot.name = name }
                 Button("Открыть конструктор…") { openMascot() }
             }
@@ -128,12 +131,14 @@ struct NotchView: View {
 
     var body: some View {
         let size = state.visibleSize
-        let shape = NotchShape(flare: NotchState.flare, bottomRadius: state.expanded ? 26 : state.prompt ? 18 : state.banner ? 14 : state.hovering ? 12 : 10)
+        let shape = NotchShape(flare: NotchState.flare, bottomRadius: state.expanded || state.greeting ? 30 : state.prompt ? 18 : state.banner ? 14 : state.hovering ? 12 : 10)
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
                 if state.appeared {
                     if state.expanded {
                         expanded.transition(.blurFade(delay: 0.08))
+                    } else if state.greeting {
+                        greeting.transition(.blurFade(delay: 0.12))
                     } else {
                         collapsed.transition(.blurFade(delay: 0.05))
                     }
@@ -141,11 +146,19 @@ struct NotchView: View {
             }
             .frame(width: size.width, height: size.height, alignment: .top)
             .background(shape.fill(Color.black))
+            .overlay(alignment: .topLeading) {
+                // One persistent canvas travels with the shell; opening never resets its physics or beat.
+                saturn(compact: !state.expanded && !state.greeting)
+                    .frame(width: state.expanded || state.greeting ? 144 : NotchState.ear,
+                           height: state.expanded || state.greeting ? 132 : state.notch.height)
+                    .offset(x: mascotOrigin.x, y: mascotOrigin.y)
+                    .opacity(state.appeared ? 1 : 0)
+            }
             .clipShape(shape)
             .onDrop(of: [UTType.fileURL.identifier], isTargeted: Binding(get: { state.draggingFile }, set: { targeted in
                 if targeted {
                     state.draggingFile = true
-                    withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { state.expanded = true }
+                    withAnimation(NotchMotion.open) { state.finishGreeting(); state.expanded = true }
                 }
             })) { providers in
                 clipboard.accept(providers)
@@ -160,11 +173,12 @@ struct NotchView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .coordinateSpace(name: "notch")
+        .transaction { if reduceMotion { $0.animation = nil } }
         .onChange(of: clipboard.clips.isEmpty, initial: true) { _, empty in
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { state.clipboardVisible = !empty }
+            withAnimation(NotchMotion.open) { state.clipboardVisible = !empty }
         }
         .onChange(of: shelf, initial: true) { _, on in
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { state.tall = on }
+            withAnimation(NotchMotion.open) { state.tall = on }
         }
         .onChange(of: meetings.phase, initial: true) { _, phase in
             let show: Bool
@@ -172,29 +186,96 @@ struct NotchView: View {
             case .offer, .processing, .done, .failed: show = true
             case .idle, .recording: show = false
             }
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) { state.prompt = show }
+            withAnimation(NotchMotion.open) {
+                state.prompt = show
+                if show || meetings.isRecording { state.finishGreeting() }
+            }
         }
         .onChange(of: trackKey) { old, new in
             guard old != nil, new != nil, music.isPlaying else { return }
             showBanner()
         }
+        .onChange(of: hub.mood) { _, mood in
+            if mood.isBusy { withAnimation(NotchMotion.close) { state.finishGreeting() } }
+        }
+        .onChange(of: state.greetingStarted) { _, date in
+            if date != nil && (hub.mood.isBusy || meetings.phase != .idle) {
+                withAnimation(NotchMotion.close) { state.finishGreeting() }
+            }
+        }
+        .task(id: state.greetingStarted) {
+            guard let started = state.greetingStarted, !isPreview else { return }
+            let remaining = max(0, CompanionGreeting.duration - Date().timeIntervalSince(started))
+            do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+            withAnimation(NotchMotion.close) { state.finishGreeting() }
+        }
+    }
+
+    private var mascotOrigin: CGPoint {
+        if state.greeting { return CGPoint(x: 42, y: state.notch.height + 8) }
+        if state.expanded { return CGPoint(x: 17, y: state.notch.height + 1) }
+        return CGPoint(x: NotchState.flare + (state.visibleSize.width - state.collapsedSize.width) / 2, y: 0)
+    }
+
+    private func replayGreeting() {
+        withAnimation(NotchMotion.open) {
+            state.expanded = false
+            state.greet()
+        }
+    }
+
+    private var greeting: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(mascot.displayName)
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                Spacer(minLength: state.notch.width)
+                Image(systemName: "sparkle")
+                    .font(.system(size: 11, weight: .medium))
+            }
+            .foregroundStyle(.white.opacity(0.55))
+            .padding(.horizontal, 26)
+            .frame(height: state.notch.height)
+            HStack(spacing: 18) {
+                Color.clear.frame(width: 150, height: 132)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(CompanionGreeting.salutation(at: state.greetingStarted ?? Date()))
+                        .font(.system(size: 23, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Color(red: 0.97, green: 0.95, blue: 0.91))
+                    Text("Готов к работе.")
+                        .font(.system(size: 12, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.52))
+                        .fixedSize(horizontal: false, vertical: true)
+
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 28)
+        }
+        .background(ambient)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(CompanionGreeting.salutation()). Нажмите, чтобы открыть шторку.")
+    }
+
+    private var ambient: some View {
+        AssistantBackdrop(greetingStarted: state.greetingStarted)
     }
 
     /// Свёрнутая чёлка вытягивается вниз со строкой трека и через несколько секунд втягивается обратно.
     private func showBanner() {
         bannerToken += 1
         let token = bannerToken
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) { state.banner = true }
+        withAnimation(NotchMotion.open) { state.banner = true }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5.5) {
             guard token == bannerToken else { return }
-            withAnimation(.spring(response: 0.4, dampingFraction: 1)) { state.banner = false }
+            withAnimation(NotchMotion.close) { state.banner = false }
         }
     }
 
     private var collapsed: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                saturn(compact: true)
+                Color.clear
                     .frame(width: NotchState.ear, height: state.notch.height)
                 Spacer(minLength: state.notch.width)
                 Group {
@@ -233,50 +314,58 @@ struct NotchView: View {
     private var expanded: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            HStack(alignment: .center, spacing: 12) {
-                // Холст больше места в раскладке: свечению и украшениям есть куда уйти, не упираясь в край.
-                saturn(compact: false)
-                    .frame(width: 124, height: 116)
-                    .padding(-16)
-                    .padding(.leading, -6)
-                if showsMeeting { MeetingCard() } else if hub.mood.isBusy { taskInfo } else if let track = music.track { player(track) } else { feed }
-                Spacer(minLength: 0)
-                if !hub.mood.isBusy {
-                    ShortcutGrid(items: shortcuts).transition(.opacity)
+            HStack(alignment: .center, spacing: 18) {
+                Color.clear.frame(width: 124, height: 120)
+                Group {
+                    if showsMeeting { MeetingCard() }
+                    else if hub.mood.isBusy { taskInfo }
+                    else if let track = music.track { player(track) }
+                    else { feed }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .animation(.smooth(duration: 0.35), value: hub.mood.isBusy)
-            .animation(.smooth(duration: 0.35), value: music.track == nil)
-            .animation(.smooth(duration: 0.35), value: showsMeeting)
-            Spacer(minLength: 0)
+            .frame(height: 128)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: hub.mood.isBusy)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: music.track == nil)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: showsMeeting)
             if shelf, let track = music.track {
-                // Полка с плеером под задачей агента.
-                VStack(alignment: .leading, spacing: 9) {
-                    Rectangle().fill(.white.opacity(0.08)).frame(height: 0.5)
-                    player(track)
-                }
-                .transition(.blurFade(delay: 0.1))
-            } else if !hub.status.isEmpty {
-                Text(hub.status)
-                    .font(.system(size: 10.5, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.35))
+                player(track)
+                    .frame(height: NotchState.playerShelf)
+                    .padding(.bottom, 8)
+                    .transition(.blurFade(delay: 0.08))
             }
             ClipboardShelfView(clipboard: clipboard, dragging: state.draggingFile)
-                .frame(height: 94)
-                .padding(.top, 6)
+                .frame(height: 86)
+            HStack(spacing: 16) {
+                ForEach(Array(shortcuts.enumerated()), id: \.offset) { _, shortcut in
+                    Button(action: shortcut.action) {
+                        Label(shortcut.title, systemImage: shortcut.symbol)
+                            .font(.system(size: 10, weight: .medium, design: .rounded))
+                    }
+                    .help(shortcut.title)
+                }
+                Spacer(minLength: 0)
+                Text(hub.status.isEmpty ? "Saturn" : hub.status)
+                    .lineLimit(1)
+                    .font(.system(size: 9, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.28))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.white.opacity(0.55))
+            .frame(height: 32)
         }
         .padding(.horizontal, 18 + NotchState.flare)
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity)
         .frame(height: state.visibleSize.height, alignment: .top)
-        .background(MascotBackdrop(mascot: mascot, accent: accent, mood: mood))
+        .background(ambient)
     }
 
     /// Верхняя строка по бокам от физического выреза: название слева, источник и таймер задачи справа.
     private var header: some View {
         HStack(spacing: 0) {
-            Text("Saturn")
-                .font(.system(size: 13, weight: .bold, design: .rounded))
+            Text(mascot.displayName)
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white)
                 .contentShape(Rectangle())
             .onTapGesture(perform: openMain)
@@ -330,11 +419,11 @@ struct NotchView: View {
 
     private var feed: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text(mood.line)
-                .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+            Text(mood == .idle || mood == .sleeping ? "Готов к работе" : mood.line)
+                .font(.system(size: 20, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white)
             if hub.recent.isEmpty {
-                Text("Здесь появится то, что делают Claude Code и Codex.")
+                Text("Твоя музыка, мысли и файлы — под рукой.")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.white.opacity(0.5))
             }
@@ -380,16 +469,16 @@ struct NotchView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 4) {
                 // Перемотка — без подложки, главное — пауза и источник.
-                round("backward.fill", 24, .clear, music.previous, ink: .white.opacity(0.6))
-                round(t.playing ? "pause.fill" : "play.fill", 34, .white.opacity(0.16), music.toggle)
-                round("forward.fill", 24, .clear, music.next, ink: .white.opacity(0.6))
+                round("backward.fill", 24, .clear, music.previous, ink: .white.opacity(0.6)).help("Предыдущий трек")
+                round(t.playing ? "pause.fill" : "play.fill", 34, .white.opacity(0.16), music.toggle).help(t.playing ? "Пауза" : "Воспроизвести")
+                round("forward.fill", 24, .clear, music.next, ink: .white.opacity(0.6)).help("Следующий трек")
                     .padding(.trailing, 2)
                 // Значок источника цвета приложения — открыть его.
                 round(Self.symbol(t.kind), 34, music.tint, music.openSource, ink: .black.opacity(0.75))
                     .help("Открыть \(t.app)")
             }
         }
-        .frame(width: 380)
+        .frame(maxWidth: .infinity)
         .widgetCard()
         .contentTransition(.opacity)
         .animation(.smooth(duration: 0.3), value: t.title)
@@ -406,7 +495,7 @@ struct NotchView: View {
                 .background(Circle().fill(fill))
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CompanionButtonStyle())
     }
 
     private static func symbol(_ k: NowPlaying.Kind) -> String {

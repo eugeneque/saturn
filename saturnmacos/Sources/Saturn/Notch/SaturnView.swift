@@ -90,6 +90,15 @@ final class SaturnBrain {
     var wobble: Double = 0.03
     var heart: Double = 0
     var heartV: Double = 0
+    var bodyLift = CompanionSpring()
+    var bodySquash = CompanionSpring()
+    var bodyTilt = CompanionSpring()
+    var bodyScale = CompanionSpring(value: 1)
+    var compactness = CompanionSpring()
+    var hoverAt: Date?
+    var signal: AssistantSignal.State?
+    var previousSignal: AssistantSignal.State?
+    var signalAt = Date()
 }
 
 /// Цветная «комета» по контуру: несколько быстрых кругов, потом замедляется и гаснет.
@@ -111,6 +120,9 @@ struct SaturnPose {
     var ring: RGB
     var accent: RGB
     var t: Double
+    var activityStep = ""
+    var previousSignal: AssistantSignal.State?
+    var signalTransition = 1.0
     var look = CGPoint.zero
     var lid: CGFloat = 1
     /// Положение «бегущей» точки на кольце (рад).
@@ -126,6 +138,7 @@ struct SaturnPose {
     /// Ход испуга от тыка (0…1) или nil.
     var poke: Double?
     var greeting: Double?
+    var compactness: Double?
     var stage: SaturnStage?
     /// Скорость взгляда — глаза вытягиваются по ходу движения.
     var lookV = CGPoint.zero
@@ -1108,6 +1121,7 @@ struct SaturnView: View {
     /// Последняя реакция на плеер; смена `reactionID` проигрывает её заново.
     var reaction: MusicReaction?
     var reactionID = 0
+    var greetingStarted: Date?
 
     @AppStorage(Paint.planetKey) private var storedPlanet = Paint.sky
     @AppStorage(Paint.ringKey) private var storedRing = Paint.violet
@@ -1121,11 +1135,24 @@ struct SaturnView: View {
         let ringRGB = (ring ?? storedRing).rgb ?? accentRGB
         GeometryReader { geo in
             let frame = geo.frame(in: .named("notch"))
-            TimelineView(.animation(minimumInterval: reduceMotion ? 0.25 : mood == .sleeping ? 1.0 / 15 : 1.0 / 60)) { tl in
-                let p = pose(now: tl.date, frame: frame, accent: accentRGB)
+            TimelineView(.animation(minimumInterval: reduceMotion ? 0.25 : mood == .sleeping ? 1.0 / 15 : nil)) { tl in
+                let p = reduceMotion ? MascotArt.still(mood) : pose(now: tl.date, frame: frame, accent: accentRGB)
                 Canvas { ctx, size in
                     var colored = p
+                    let signal = AssistantSignal.state(mood: mood, step: stage)
+                    if brain.signal != signal {
+                        brain.previousSignal = brain.signal
+                        brain.signal = signal
+                        brain.signalAt = tl.date
+                    }
+                    colored.activityStep = stage
+                    colored.previousSignal = reduceMotion ? nil : brain.previousSignal
+                    colored.signalTransition = reduceMotion ? 1 : Saturn.smoothstep(0, 0.32, tl.date.timeIntervalSince(brain.signalAt))
                     colored.planet = planetRGB; colored.ring = ringRGB; colored.accent = accentRGB
+                    if reduceMotion {
+                        colored.phones = music == nil ? 0 : 1
+                        colored.compactness = compact ? 1 : 0
+                    }
                     MascotArt.draw(ctx, in: CGRect(origin: .zero, size: size), pose: colored,
                                    mascot: mascot ?? storedMascot, compact: compact)
                 }
@@ -1133,7 +1160,15 @@ struct SaturnView: View {
         }
         .contentShape(Rectangle())
         .onHover { inside in
-            if inside { brain.greetingAt = Date() }
+            if inside, !compact, greetingStarted == nil,
+               brain.hoverAt.map({ Date().timeIntervalSince($0) > 12 }) ?? true {
+                brain.greetingAt = Date()
+                brain.hoverAt = Date()
+            }
+        }
+        .onAppear {
+            brain.lastFrame = Date()
+            brain.compactness.value = compact ? 1 : 0
         }
         .onTapGesture {
             brain.pokeAt = Date()
@@ -1143,7 +1178,7 @@ struct SaturnView: View {
 
     private func pose(now: Date, frame: CGRect, accent: RGB) -> SaturnPose {
         let t = now.timeIntervalSinceReferenceDate
-        let dt = min(now.timeIntervalSince(brain.lastFrame), 0.1)
+        let dt = max(0, min(now.timeIntervalSince(brain.lastFrame), 0.1))
         brain.lastFrame = now
         if brain.lastMood != mood {
             if brain.lastMood != nil { brain.moodAt = now }
@@ -1258,6 +1293,15 @@ struct SaturnView: View {
                 tilt += sin(p * .pi * 4) * (1 - p) * 0.22
             } else { brain.pokeAt = nil }
         }
+        brain.bodyLift.advance(to: Double(lift), dt: dt, frequency: 20)
+        brain.bodySquash.advance(to: Double(squash), dt: dt, frequency: 23)
+        brain.bodyTilt.advance(to: tilt, dt: dt, frequency: 15)
+        brain.bodyScale.advance(to: Double(scale), dt: dt, frequency: 18)
+        brain.compactness.advance(to: compact ? 1 : 0, dt: dt, frequency: 16, damping: 0.9)
+        lift = brain.bodyLift.value
+        squash = brain.bodySquash.value
+        tilt = brain.bodyTilt.value
+        scale = brain.bodyScale.value
         // Лицо — мягкая пружина за телом: при прыжках и наклонах отстаёт и догоняет.
         for _ in 0..<steps {
             brain.faceV.x += ((tilt - brain.face.x) * 90 - brain.faceV.x * 7) * h
@@ -1322,13 +1366,13 @@ struct SaturnView: View {
             brain.heart += brain.heartV * h
         }
 
-        let greeting = brain.greetingAt.flatMap { date -> Double? in
-            let progress = now.timeIntervalSince(date) / 1.6
-            return progress < 1 ? progress : nil
+        let greeting = (greetingStarted ?? brain.greetingAt).flatMap { date -> Double? in
+            let progress = now.timeIntervalSince(date) / CompanionGreeting.duration
+            return progress >= 0 && progress < 1 ? progress : nil
         }
         return SaturnPose(mood: mood, planet: .white, ring: .black, accent: .white, t: t, look: brain.look, lid: lid,
                           spin: brain.spin, scale: scale, lift: lift, squash: squash, tilt: tilt,
-                          change: change, poke: poke, greeting: greeting, stage: st, lookV: brain.lookV, lag: lag,
+                          change: change, poke: poke, greeting: greeting, compactness: brain.compactness.value, stage: st, lookV: brain.lookV, lag: lag,
                           beat: music == nil ? nil : brain.beat, phones: brain.phones,
                           reaction: reactionK < 1 ? reaction : nil, reactionK: reactionK,
                           jelly: brain.jelly, wobble: wobble, heart: min(max(brain.heart, -0.2), 1.2))

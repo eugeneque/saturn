@@ -5,7 +5,8 @@ import SwiftUI
 final class NotchState: ObservableObject {
     static let ear: CGFloat = 46
     static let flare: CGFloat = 6
-    static let expandedSize = CGSize(width: 660, height: 156)
+    static let expandedSize = CGSize(width: 680, height: 300)
+    static let greetingSize = CGSize(width: 510, height: 184)
     /// Добавка по высоте, когда под задачей агента живёт полноценный плеер.
     static let playerShelf: CGFloat = 54
     static let panelSize = CGSize(width: 760, height: 420)
@@ -16,6 +17,16 @@ final class NotchState: ObservableObject {
     static let promptWidth: CGFloat = 360
 
     @Published var expanded = false
+    @Published var greetingStarted: Date?
+    var greeting: Bool { greetingStarted != nil && !expanded && !prompt && !draggingFile }
+
+    func greet(at date: Date = Date()) {
+        guard appeared, !expanded, !prompt, !draggingFile else { return }
+        hovering = false
+        greetingStarted = date
+    }
+
+    func finishGreeting() { greetingStarted = nil }
     @Published var draggingFile = false
     @Published var clipboardVisible = false
     /// Агент работает, а музыка играет — плеер уезжает вниз, шторка вытягивается.
@@ -40,8 +51,9 @@ final class NotchState: ObservableObject {
         if !appeared { return CGSize(width: notch.width + Self.flare * 2, height: notch.height) }
         if expanded {
             return CGSize(width: max(Self.expandedSize.width, collapsedSize.width),
-                          height: Self.expandedSize.height + (tall ? Self.playerShelf : 0) + 104)
+                          height: Self.expandedSize.height + (tall ? Self.playerShelf : 0))
         }
+        if greeting { return CGSize(width: max(Self.greetingSize.width, collapsedSize.width), height: Self.greetingSize.height) }
         var c = collapsedSize
         if prompt {
             c.height += Self.promptHeight
@@ -71,6 +83,7 @@ final class NotchController {
     private var mouseTimer: Timer?
     private var hoverSince: Date?
     private var leftAt: Date?
+    private var appearanceToken = 0
     private var dragChangeCount = NSPasteboard(name: .drag).changeCount
 
     init<Content: View>(content: (NotchState) -> Content) {
@@ -134,16 +147,26 @@ final class NotchController {
 
     /// Чёлка «вытекает» из-за выреза и прячется обратно.
     private func appear(_ on: Bool) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + (on ? 0.25 : 0)) { [weak self] in
-            MainActor.assumeIsolated {
-                withAnimation(on ? Self.open : Self.close) { self?.state.appeared = on }
+        appearanceToken += 1
+        let token = appearanceToken
+        if !on {
+            withAnimation(NotchMotion.close) {
+                state.finishGreeting()
+                state.expanded = false
+                state.hovering = false
+                state.appeared = false
+            }
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            guard let self, token == self.appearanceToken else { return }
+            withAnimation(NotchMotion.open) { self.state.appeared = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+                guard let self, token == self.appearanceToken else { return }
+                withAnimation(NotchMotion.open) { self.state.greet() }
             }
         }
     }
-
-    private static let open = Animation.spring(response: 0.5, dampingFraction: 0.8)
-    private static let close = Animation.spring(response: 0.4, dampingFraction: 1)
-    private static let peek = Animation.spring(response: 0.3, dampingFraction: 0.7)
 
     /// Лёгкий тактильный отклик трекпада (Force Touch).
     private func tap(_ pattern: NSHapticFeedbackManager.FeedbackPattern) {
@@ -184,32 +207,39 @@ final class NotchController {
         let dragging = mouseDown && (state.draggingFile || (newDrag && dragBoard.types?.contains(.fileURL) == true))
         if state.draggingFile != dragging { state.draggingFile = dragging }
         if inside && dragging && !state.expanded {
-            withAnimation(Self.open) { state.expanded = true; state.hovering = false }
+            withAnimation(NotchMotion.open) { state.finishGreeting(); state.expanded = true; state.hovering = false }
         }
         let now = Date()
+        // A greeting never delays access: clicking it opens the shelf immediately.
+        if inside && state.greeting && mouseDown {
+            withAnimation(NotchMotion.open) {
+                state.finishGreeting()
+                state.expanded = true
+            }
+        }
         if inside {
             leftAt = nil
             if hoverSince == nil {
                 hoverSince = now
-                if !state.expanded, !state.prompt {
+                if !state.expanded, !state.prompt, !state.greeting {
                     tap(.alignment)
-                    withAnimation(Self.peek) { state.hovering = true }
+                    withAnimation(NotchMotion.peek) { state.hovering = true }
                 }
             }
-            if !state.expanded, !state.prompt, let since = hoverSince, now.timeIntervalSince(since) > 0.22 {
+            if !state.expanded, !state.prompt, !state.greeting, let since = hoverSince, now.timeIntervalSince(since) > 0.22 {
                 tap(.generic)
-                withAnimation(Self.open) {
+                withAnimation(NotchMotion.open) {
                     state.expanded = true
                     state.hovering = false
                 }
             }
         } else {
             hoverSince = nil
-            if state.hovering { withAnimation(Self.peek) { state.hovering = false } }
+            if state.hovering { withAnimation(NotchMotion.peek) { state.hovering = false } }
             if state.expanded {
                 if leftAt == nil { leftAt = now }
                 if let left = leftAt, now.timeIntervalSince(left) > 0.35 {
-                    withAnimation(Self.close) { state.expanded = false }
+                    withAnimation(NotchMotion.close) { state.expanded = false }
                     leftAt = nil
                 }
             }

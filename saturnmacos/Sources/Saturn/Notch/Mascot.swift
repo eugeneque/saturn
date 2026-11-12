@@ -7,8 +7,8 @@ struct Mascot: Codable, Equatable {
     static let standard = Mascot()
 
     var name = "Сатурн"
-    var shape = MascotShape.cloud
-    var palette = MascotPalette.lilac
+    var shape = MascotShape.circle
+    var palette = MascotPalette.porcelain
     /// Свой цвет (r, g, b) — используется, когда palette == .custom.
     var custom = [0.36, 0.55, 1.0]
     var face = MascotFace.dots
@@ -150,11 +150,12 @@ enum MascotShape: String, CaseIterable, Codable, Identifiable {
 }
 
 enum MascotPalette: String, CaseIterable, Codable, Identifiable {
-    case sunset, peach, lilac, ice, sky, mint, lagoon, mango, lemon, honey, bubblegum, fuchsia, cobalt, graphite, custom
+    case porcelain, sunset, peach, lilac, ice, sky, mint, lagoon, mango, lemon, honey, bubblegum, fuchsia, cobalt, graphite, custom
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .porcelain: return "Фарфор"
         case .sunset: return "Закат"
         case .peach: return "Персик"
         case .lilac: return "Сирень"
@@ -175,6 +176,7 @@ enum MascotPalette: String, CaseIterable, Codable, Identifiable {
 
     var colors: [RGB] {
         switch self {
+        case .porcelain: return [RGB(0.89, 0.90, 0.92), RGB(0.65, 0.68, 0.73), RGB(0.98, 0.98, 0.99)]
         case .sunset: return [RGB(1.0, 0.36, 0.33), RGB(1.0, 0.6, 0.27), RGB(0.8, 0.88, 0.48)]
         case .peach: return [RGB(1.0, 0.42, 0.38), RGB(1.0, 0.62, 0.56), RGB(1.0, 0.9, 0.88)]
         case .lilac: return [RGB(0.52, 0.48, 0.98), RGB(0.62, 0.56, 1.0), RGB(0.42, 0.86, 0.74)]
@@ -248,6 +250,7 @@ enum MascotArt {
     }
 
     static func outline(_ shape: MascotShape, pose p: SaturnPose) -> Path {
+        if shape == .circle { return Path(ellipseIn: CGRect(x: -0.9, y: -0.9, width: 1.8, height: 1.8)) }
         let n = samples
         let points: [CGPoint] = (0..<n).map { i in
             let a = -Double.pi / 2 + 2 * .pi * Double(i) / Double(n)
@@ -279,134 +282,19 @@ enum MascotArt {
     }
 
     static func draw(_ context: GraphicsContext, in box: CGRect, pose p: SaturnPose, mascot m: Mascot, compact: Bool = false) {
-        let side = min(box.width, box.height)
-        let roomy = m.accessory.onTop
-        let unit = side * (compact ? (roomy ? 0.36 : 0.42) : (roomy ? 0.3 : 0.33)) * p.scale
-        var lift = Double(p.lift), tilt = p.tilt
-        if let g = p.greeting { lift += sin(g * .pi) * 0.06; tilt += sin(g * .pi * 2) * 0.1 }
-        var squash = Double(p.squash)
-        if let k = p.poke { squash += sin(k * .pi * 4) * (1 - k) * 0.08 }
-        let center = CGPoint(x: box.midX, y: box.midY + (roomy ? side * 0.07 : side * 0.02) - lift * side)
-        let transform = CGAffineTransform(translationX: center.x, y: center.y)
-            .rotated(by: tilt * 0.7)
-            .scaledBy(x: unit * (1 + squash), y: unit * (1 - squash))
-        var u = context
-        u.concatenate(transform)
-
-        let c = m.colors
-        let body = outline(m.shape, pose: p)
-        let sleep = p.mood == .sleeping
-        let luma: Double = c.reduce(0.0) { (acc: Double, col) -> Double in
-            let r: Double = 0.3 * Double(col.r), g: Double = 0.59 * Double(col.g), b: Double = 0.11 * Double(col.b)
-            return acc + r + g + b
-        } / 3.0
-        let ink = luma < 0.38 ? Color(red: 1, green: 0.97, blue: 0.92) : Color(red: 0.07, green: 0.07, blue: 0.1)
-        let lw = compact ? 0.085 : 0.05
-
-        // Мягкое свечение своим цветом — тёмная шторка не «съедает» силуэт.
-        if !compact {
-            var glow = context
-            glow.addFilter(.blur(radius: unit * 0.32))
-            glow.opacity = sleep ? 0.18 : 0.38
-            glow.fill(body.applying(transform), with: .color(c[0].color))
-        }
-
-        // Тело: мягкая «сетка» из трёх цветов, блик сверху и объём к краю.
-        var fill = u
-        fill.clip(to: body)
-        fill.fill(body, with: .linearGradient(Gradient(colors: [c[0].color, c[1].color]),
-                                              startPoint: CGPoint(x: -0.8, y: -0.9), endPoint: CGPoint(x: 0.8, y: 0.9)))
-        fill.fill(body, with: .radialGradient(Gradient(colors: [c[2].color, c[2].color.opacity(0)]),
-                                              center: CGPoint(x: 0.5, y: 0.62), startRadius: 0, endRadius: 0.95))
-        fill.fill(body, with: .radialGradient(Gradient(colors: [c[0].color.opacity(0.7), c[0].color.opacity(0)]),
-                                              center: CGPoint(x: -0.55, y: -0.15), startRadius: 0, endRadius: 0.75))
-        fill.fill(body, with: .radialGradient(Gradient(colors: [.white.opacity(0.5), .white.opacity(0)]),
-                                              center: CGPoint(x: -0.32, y: -0.5), startRadius: 0, endRadius: 0.6))
-        fill.fill(body, with: .radialGradient(Gradient(colors: [.black.opacity(0), .black.opacity(0.13)]),
-                                              center: CGPoint(x: -0.1, y: -0.2), startRadius: 0.55, endRadius: 1.25))
-        if p.mood == .watching {
-            fill.fill(body, with: .linearGradient(Gradient(colors: [.clear, Color.cyan.opacity(0.2 + 0.05 * sin(p.t * 2))]),
-                                                  startPoint: CGPoint(x: -0.3, y: 0), endPoint: CGPoint(x: 1, y: 0)))
-        }
-        if sleep { fill.fill(body, with: .color(.black.opacity(0.18))) }
-
-        face(u, pose: p, mascot: m, ink: ink, lw: lw, compact: compact)
-        accessory(u, pose: p, mascot: m, ink: ink, lw: lw)
-
-        // Наушники: появляются под музыку и во время записи встречи.
-        let phones = max(p.phones, p.mood == .listening ? 1 : 0)
-        if phones > 0.05 {
-            var h = u
-            h.opacity = min(1, phones)
-            let t = top(m.shape)
-            var band = Path()
-            band.move(to: CGPoint(x: -0.86, y: m.shape.faceY - 0.02))
-            band.addCurve(to: CGPoint(x: 0.86, y: m.shape.faceY - 0.02),
-                          control1: CGPoint(x: -0.86, y: t.y - 0.42), control2: CGPoint(x: 0.86, y: t.y - 0.42))
-            h.stroke(band, with: .color(Color(white: 0.16)), style: StrokeStyle(lineWidth: compact ? 0.12 : 0.08, lineCap: .round))
-            for sign in [-1.0, 1.0] {
-                let cup = CGRect(x: sign * 0.88 - 0.13, y: m.shape.faceY - 0.2, width: 0.26, height: 0.38)
-                h.fill(Path(roundedRect: cup, cornerRadius: 0.12), with: .color(Color(white: 0.14)))
-                h.fill(Path(roundedRect: cup.insetBy(dx: 0.05, dy: 0.07), cornerRadius: 0.07), with: .color(p.accent.color.opacity(0.85)))
-            }
-        }
-
-        // Знаки состояния — только в большой шторке.
-        if !compact {
-            let mark = c[1].mix(.white, 0.45).color
-            switch p.mood {
-            case .working:
-                var arc = Path()
-                arc.addArc(center: .zero, radius: 1.18, startAngle: .radians(p.spin), endAngle: .radians(p.spin + 1.3), clockwise: false)
-                u.stroke(arc, with: .color(p.accent.mix(.white, 0.45).color.opacity(0.75)), style: StrokeStyle(lineWidth: 0.035, lineCap: .round))
-            case .thinking:
-                for i in 0..<3 {
-                    let k = Double(i)
-                    let r = 0.05 + 0.03 * k
-                    let pulse = 0.5 + 0.5 * sin(p.t * 3 - k)
-                    var dot = u
-                    dot.opacity = 0.4 + 0.6 * pulse
-                    dot.fill(Path(ellipseIn: CGRect(x: 0.82 + k * 0.17 - r, y: -0.8 - k * 0.2 - r, width: 2 * r, height: 2 * r)), with: .color(mark))
-                }
-            case .sleeping:
-                for i in 0..<2 {
-                    let k = Double(i)
-                    let rise = (p.t * 0.4 + k * 0.5).truncatingRemainder(dividingBy: 1)
-                    let s = 0.1 + 0.05 * k
-                    let o = CGPoint(x: 0.8 + k * 0.22 + rise * 0.1, y: -0.7 - k * 0.25 - rise * 0.25)
-                    var z = Path()
-                    z.move(to: CGPoint(x: o.x - s, y: o.y - s)); z.addLine(to: CGPoint(x: o.x + s, y: o.y - s))
-                    z.addLine(to: CGPoint(x: o.x - s, y: o.y + s)); z.addLine(to: CGPoint(x: o.x + s, y: o.y + s))
-                    var zc = u
-                    zc.opacity = sin(rise * .pi)
-                    zc.stroke(z, with: .color(mark), style: StrokeStyle(lineWidth: 0.04, lineCap: .round, lineJoin: .round))
-                }
-            case .happy:
-                for (i, o) in [CGPoint(x: 1.05, y: -0.7), CGPoint(x: -1.02, y: -0.45)].enumerated() {
-                    let s = 0.09 * (0.7 + 0.3 * sin(p.t * 4 + Double(i) * 2))
-                    var spark = Path()
-                    spark.move(to: CGPoint(x: o.x - s, y: o.y)); spark.addLine(to: CGPoint(x: o.x + s, y: o.y))
-                    spark.move(to: CGPoint(x: o.x, y: o.y - s)); spark.addLine(to: CGPoint(x: o.x, y: o.y + s))
-                    u.stroke(spark, with: .color(c[2].mix(.white, 0.5).color), style: StrokeStyle(lineWidth: 0.035, lineCap: .round))
-                }
-            default: break
-            }
-        }
-        if let stage = p.stage {
-            Saturn.comet(u, along: body, width: compact ? 0.08 : 0.05, stage: stage)
-        }
+        AssistantSignal.draw(context, in: box, pose: p, compact: compact)
     }
 
     private static func face(_ ctx: GraphicsContext, pose p: SaturnPose, mascot m: Mascot, ink: Color, lw: Double, compact: Bool) {
         let reacting = p.reaction != nil && p.reactionK < 1
         let sleep = p.mood == .sleeping
-        let joy = p.mood == .happy || (reacting && p.reaction == .cheer)
+        let joy = p.mood == .happy || (reacting && p.reaction == .cheer) || (p.greeting.map { $0 > 0.16 && $0 < 0.79 } ?? false)
         let sad = reacting && p.reaction == .sad
         let wow = p.poke != nil || (reacting && p.reaction == .wow)
         let grow = compact ? 1.3 : 1.0
         let look = sleep ? CGPoint.zero : p.look
         let ox = Double(look.x) * 0.1 - Double(p.lag.x) * 0.1
-        let oy = m.shape.faceY + Double(look.y) * 0.07 + (sad ? 0.04 : 0)
+        let oy = m.shape.faceY + Double(look.y) * 0.07 + Double(p.lag.y) * 0.08 + (sad ? 0.04 : 0)
         let gap = m.shape.eyeGap
         let lid = max(0.1, Double(p.lid))
         let pink = Color(red: 1, green: 0.45, blue: 0.55)

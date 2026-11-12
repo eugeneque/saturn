@@ -150,11 +150,17 @@ struct ClipboardShelfView: View {
     @ObservedObject var clipboard: ClipboardShelf
     let dragging: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var copiedID: UUID?
+    @State private var hovered = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Label(dragging ? "Отпустите файлы здесь" : "Буфер · 30 минут", systemImage: "tray.and.arrow.down")
+                Label(dragging ? "Отпустите файлы здесь" : "Буфер обмена", systemImage: dragging ? "tray.and.arrow.down.fill" : "square.on.square")
+                Text("30 мин")
+                    .font(.system(size: 8, weight: .medium, design: .rounded))
+                    .padding(.horizontal, 5).padding(.vertical, 2)
+                    .background(.white.opacity(0.06), in: Capsule())
                 Spacer()
                 if !clipboard.pasteMonitoring {
                     Button("Убирать после ⌘V") { clipboard.enablePasteMonitoring() }
@@ -186,33 +192,62 @@ struct ClipboardShelfView: View {
                     }
                     ForEach(clipboard.clips) { clip in
                         HStack(spacing: 6) {
-                            Button { clipboard.copy(clip) } label: {
-                                TrackBanner(title: clip.text.replacingOccurrences(of: "\n", with: " "), artist: "Скопировать", tint: .cyan)
-                                    .id(clip.id).frame(width: 200, height: 24)
-                            }.help(clip.text)
+                            Button {
+                                clipboard.copy(clip)
+                                copiedID = clip.id
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: copiedID == clip.id ? "checkmark" : "text.alignleft")
+                                        .foregroundStyle(copiedID == clip.id ? Color.mint : .white.opacity(0.45))
+                                    Text(clip.text.replacingOccurrences(of: "\n", with: " "))
+                                        .lineLimit(1)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .frame(width: 208, height: 24)
+                                .contentShape(Rectangle())
+                            }
+                            .accessibilityLabel("Скопировать: \(clip.text)")
+                            .help(clip.text)
                             Button { clipboard.remove(clip) } label: { Image(systemName: "xmark") }
                                 .help("Убрать текст")
                         }
                         .padding(6).background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
                     }
                     if !clipboard.hasItems {
-                        Text("Перетащите файлы сюда · скопированный текст появится автоматически")
-                            .foregroundStyle(.white.opacity(0.5)).frame(height: 36)
+                        HStack(spacing: 10) {
+                            Image(systemName: dragging ? "arrow.down" : "tray")
+                                .font(.system(size: 16, weight: .light))
+                                .foregroundStyle(.white.opacity(0.3))
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(dragging ? "Отпустите файлы" : "Файлы и скопированный текст")
+                                    .foregroundStyle(.white.opacity(0.6))
+                                Text("Перетащите файл или скопируйте текст")
+                                    .font(.system(size: 9))
+                                    .foregroundStyle(.white.opacity(0.32))
+                            }
+                        }
+                        .frame(height: 36)
                     }
                 }
             }
             .font(.system(size: 11)).foregroundStyle(.white)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CompanionButtonStyle())
         .padding(10)
-        .background(dragging ? Color.cyan.opacity(0.12) : Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 14))
+        .background(dragging ? Color.cyan.opacity(0.12) : Color.white.opacity(hovered ? 0.055 : 0.035), in: RoundedRectangle(cornerRadius: 14))
         .overlay {
             TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !dragging || reduceMotion)) { time in
                 RoundedRectangle(cornerRadius: 14)
-                    .strokeBorder(dragging ? Color.cyan : Color.white.opacity(0.18),
-                                  style: StrokeStyle(lineWidth: dragging ? 1.5 : 1, dash: [6, 5],
+                    .strokeBorder(dragging ? Color.cyan : Color.white.opacity(hovered ? 0.16 : 0.09),
+                                  style: StrokeStyle(lineWidth: dragging ? 1.5 : 1, dash: dragging ? [6, 5] : [],
                                                      dashPhase: dragging && !reduceMotion ? -CGFloat(time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1)) * 22 : 0))
             }.allowsHitTesting(false)
+        }
+        .onHover { inside in withAnimation(.easeOut(duration: 0.18)) { hovered = inside } }
+        .task(id: copiedID) {
+            guard copiedID != nil else { return }
+            do { try await Task.sleep(for: .seconds(1.6)) } catch { return }
+            copiedID = nil
         }
     }
 }
