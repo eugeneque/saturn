@@ -239,6 +239,7 @@
         cell.style.gridRow = `${r + 1}`; cell.style.gridColumn = `${c + 1}`; cell.style.display = '';
         cell.classList.toggle('sat-cell-selected', !!this.selection && r >= this.selection.row && r < this.selection.row + this.selection.rows && c >= this.selection.col && c < this.selection.col + this.selection.cols);
         const numbered = this.numberedColumns.includes(c);
+        cell.dataset.commentable = String(!numbered);
         if (numbered) { const value = r === 0 && this.data.withHeadings ? '№' : String(r + (this.data.withHeadings ? 0 : 1)); if (cell.innerHTML !== value) cell.innerHTML = value; }
         const editable = String(!this.readOnly && !numbered); if (cell.contentEditable !== editable) cell.contentEditable = editable;
       }

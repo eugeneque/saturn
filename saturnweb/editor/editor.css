@@ -1454,3 +1454,10 @@ body.read-only #editor .cols { outline-color: transparent; }
 /* Узкое окно: сначала прячем подписи и масштаб, чтобы панель оставалась в одну строку. */
 @media (max-width: 1360px) { .fbar.docked .tb-text span { display: none; } .fbar.docked .tb-zoom { display: none; } .tb-editors > span:last-child { display: none; } }
 @media (max-width: 1180px) { .fbar.docked [data-act="print"], .fbar.docked [data-act="painter"] { display: none; } .fbar.docked .tb-block { min-width: 118px; } .fbar.docked .tb-font { min-width: 92px; } }
+
+/* Комментарий к выделению доступен и при просмотре страницы. */
+.scm-selection { position: fixed; z-index: 100; display: flex; align-items: center; gap: 7px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); box-shadow: 0 4px 18px #0002; font: 500 13px/1.3 var(--sans); cursor: pointer; }
+.scm-selection[hidden] { display: none; }
+.scm-selection svg { width: 18px; height: 18px; }
+.scm-selection:hover { background: var(--hover); }
+@media print { .scm-selection { display: none !important; } }

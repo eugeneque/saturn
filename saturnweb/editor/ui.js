@@ -92,6 +92,19 @@
   const editors = new Set();
   const Editors = {
     add(editor, holder) { const e = { editor, holder }; editors.add(e); return () => editors.delete(e); },
+    /** Снимок просмотра: saver Editor.js отключён, но BlockAPI сохраняет метки комментариев.
+     * Текст остаётся contenteditable=false, включая вложенные редакторы. */
+    async save(editor) {
+      if (!editor.readOnly.isEnabled) return editor.save();
+      const blocks = await Promise.all(Array.from({ length: editor.blocks.getBlocksCount() }, async (_, i) => {
+        const saved = await editor.blocks.getBlockByIndex(i).save();
+        if (!saved) throw new Error('Не удалось сохранить комментарий к блоку');
+        const { id, tool, data, tunes } = saved;
+        if (tool === 'stub') return data;
+        return { id, type: tool, data, ...(tunes && Object.keys(tunes).length ? { tunes } : {}) };
+      }));
+      return { blocks };
+    },
     /** Самый глубокий редактор, внутри которого target. */
     owner(target) {
       let owner = null;

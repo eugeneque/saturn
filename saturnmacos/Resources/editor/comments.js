@@ -66,7 +66,7 @@
   function unwrap(id) {
     const editables = new Set();
     for (const m of marks(id)) {
-      const editable = m.closest('[contenteditable="true"]');
+      const editable = textRoot(m);
       if (editable) editables.add(editable);
       m.replaceWith(...m.childNodes);
     }
@@ -96,15 +96,23 @@
 
   // MARK: - Новый комментарий
 
+  // В режиме просмотра те же текстовые поля имеют contenteditable=false.
+  const textRoot = (node) => {
+    const root = (node.nodeType === 1 ? node : node.parentElement)?.closest('[contenteditable]');
+    // Контейнеры виджетов и баз тоже contenteditable=false, но не хранят HTML выделения.
+    if (!root || root.dataset.commentable === 'false') return null;
+    return root.matches('[contenteditable="true"], .ce-paragraph, .ce-header, .cdx-list__item-content, .cdx-quote__text, .cdx-quote__caption, .cdx-warning__title, .cdx-warning__message, .tc-cell, .tg-title, figcaption') ? root : null;
+  };
   function canComment(range) {
     if (!enabled || readOnly || !range || range.collapsed || !range.toString().trim()) return false;
-    const editable = (n) => (n.nodeType === 1 ? n : n.parentElement)?.closest('[contenteditable="true"]');
-    const start = editable(range.startContainer), end = editable(range.endContainer);
+    if (!range.startContainer.isConnected || !range.endContainer.isConnected) return false;
+    const start = textRoot(range.startContainer), end = textRoot(range.endContainer);
     return !!start && start === end && !!start.closest('#editor') && !start.closest('.sc-code');
   }
 
   function start(range) {
     if (!canComment(range)) return false;
+    hideSelection();
     closeCard(); closeDraft();
     range = range.cloneRange();
     const root = document.createElement('form');
@@ -137,7 +145,7 @@
   function create(range, text) {
     if (!canComment(range)) return null;
     const id = 'c' + UI.uid() + UI.uid().slice(0, 4);
-    const editable = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement).closest('[contenteditable="true"]');
+    const editable = textRoot(range.startContainer);
     const frag = range.extractContents();
     const el = document.createElement('ins');
     el.className = 'saturn-comment';
@@ -265,6 +273,34 @@
 
   function autosize(t) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 220) + 'px'; }
 
+  // В просмотре у выделения есть своя кнопка, независимо от панели редактирования.
+  const selectionButton = document.createElement('button');
+  selectionButton.type = 'button';
+  selectionButton.className = 'scm-selection';
+  selectionButton.innerHTML = `${icon.comment}<span>Комментировать</span>`;
+  selectionButton.title = 'Комментировать выделенное (⌘/Ctrl+Alt+M)';
+  selectionButton.hidden = true;
+  document.addEventListener('DOMContentLoaded', () => document.body.appendChild(selectionButton));
+  let selectionRange = null;
+  function hideSelection() { selectionButton.hidden = true; selectionRange = null; }
+  function showSelection() {
+    const sel = document.getSelection();
+    const range = sel?.rangeCount ? sel.getRangeAt(0) : null;
+    if (!document.body.classList.contains('read-only') || draft || !canComment(range)) return hideSelection();
+    selectionRange = range.cloneRange();
+    selectionButton.hidden = false;
+    const rect = range.getBoundingClientRect();
+    const width = selectionButton.offsetWidth, height = selectionButton.offsetHeight;
+    selectionButton.style.left = `${Math.max(8, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 8))}px`;
+    selectionButton.style.top = `${Math.max(8, Math.min(rect.top >= height + 12 ? rect.top - height - 8 : rect.bottom + 8, window.innerHeight - height - 8))}px`;
+  }
+  selectionButton.addEventListener('mousedown', e => e.preventDefault());
+  selectionButton.addEventListener('click', () => { const range = selectionRange; hideSelection(); start(range); });
+  document.addEventListener('selectionchange', showSelection);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') hideSelection(); });
+  window.addEventListener('scroll', hideSelection, true);
+  window.addEventListener('resize', hideSelection);
+
   // Клик по выделенному фрагменту открывает обсуждение.
   document.addEventListener('click', (e) => {
     if (!enabled) return;
@@ -292,6 +328,7 @@
     Tool, icon: icon.comment,
     /** list — из JSON страницы; user — {id, name} текущего пользователя (без него комментарии скрыты: публичная страница). */
     configure({ list, user, readOnly: ro, onChange: cb }) {
+      hideSelection();
       closeCard(); closeDraft();
       comments = Array.isArray(list) ? JSON.parse(JSON.stringify(list)) : [];
       enabled = !!user;

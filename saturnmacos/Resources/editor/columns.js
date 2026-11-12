@@ -196,7 +196,7 @@
 
     async collect() {
       const out = await Promise.all(this.editors.map(async (ed, i) => {
-        try { await ed.isReady; const d = await ed.save(); return d.blocks; } catch (e) { return this.columns[i].blocks; }
+        try { await ed.isReady; const d = await Editors.save(ed); return d.blocks; } catch (e) { if (this.readOnly) throw e; return this.columns[i].blocks; }
       }));
       out.forEach((blocks, i) => { this.columns[i].blocks = blocks; });
     }

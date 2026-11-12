@@ -144,15 +144,9 @@
   }
   async function setEditing(on) {
     if (locked || !editor || !lastDoc || on === editing) return;
-    // В чтении Editor.js содержимое не отдаёт — оно то же, что при последней загрузке.
-    let data = lastDoc.data;
-    if (!on) {
-      await saveNow();
-      const saved = await editor.save();
-      const comments = C.list();
-      if (comments) saved.comments = comments;
-      data = JSON.stringify(saved);
-    }
+    // Комментарии из просмотра должны попасть в новый редактор даже до срабатывания автосохранения.
+    await saveNow();
+    const data = lastDoc.data;
     editing = on;
     if (on) editedSinceEnter = false;
     await load({ ...lastDoc, data, title: $('title').textContent, icon: $('icon').textContent, editing: on });
@@ -179,12 +173,19 @@
 
   // Сочетания для инструментов, которых нет во встроенной панели Editor.js.
   document.addEventListener('keydown', (e) => {
+    if (!(e.metaKey || e.ctrlKey)) return;
+    if (e.code === 'KeyM' && e.altKey) {
+      const sel = document.getSelection();
+      if (sel?.rangeCount && C.canComment(sel.getRangeAt(0))) {
+        e.preventDefault(); formatBar.hide(); C.start(sel.getRangeAt(0).cloneRange());
+      }
+      return;
+    }
     if (!e.metaKey || !formatBar.selectionInEditor()) return;
     const k = e.key.toLowerCase();
     if (k === 'x' && e.shiftKey) { e.preventDefault(); document.execCommand('strikeThrough'); }
     else if (k === 'u' && !e.shiftKey) { e.preventDefault(); document.execCommand('underline'); }
     else if (k === 'e') { e.preventDefault(); formatBar.range = document.getSelection().getRangeAt(0).cloneRange(); formatBar.wrap('code', 'inline-code'); }
-    else if (e.code === 'KeyM' && e.altKey) { e.preventDefault(); const range = document.getSelection().getRangeAt(0).cloneRange(); formatBar.hide(); C.start(range); }
     else if (k === 'k') { e.preventDefault(); formatBar.range = document.getSelection().getRangeAt(0).cloneRange(); formatBar.show(); formatBar.openPop('link', formatBar.el.querySelector('[data-pop="link"]')); }
   }, true);
 
@@ -201,16 +202,22 @@
 
   async function saveNow() {
     clearTimeout(saveTimer);
-    if (!editor || loading || composing || saving || UI.Bridge.history?.restoring || document.body.classList.contains('read-only')) return;
+    if (!editor || loading || composing || locked || UI.Bridge.history?.restoring || (!editing && !dirty)) return;
+    if (saving) { await saving; return saveNow(); }
     const current = editor, epoch = generation;
     dirty = false;
-    saving = true;
+    saving = UI.Editors.save(current);
     let data;
-    try { data = await current.save(); } catch (e) { dirty = true; throw e; } finally { saving = false; }
+    try { data = await saving; } catch (e) { dirty = true; throw e; } finally { saving = false; }
     if (epoch !== generation || current !== editor) return;
+    // В просмотре сохраняем также исходные метаданные документа.
+    let previous = {};
+    try { previous = JSON.parse(lastDoc.data || '{}'); } catch (e) {}
+    data = { ...previous, ...data };
     const comments = C.list();
-    if (comments) data.comments = comments;
-    post({ type: 'change', data: JSON.stringify(data) });
+    if (comments) data.comments = comments; else delete data.comments;
+    lastDoc = { ...lastDoc, data: JSON.stringify(data) };
+    post({ type: 'change', data: lastDoc.data });
     if (dirty) { post({ type: 'dirty' }); clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 350); }
   }
   // Перед переходом на другую страницу (новая страница из «/») изменения уходят сразу.
@@ -259,7 +266,7 @@
       onChange: scheduleSave,
     });
     await editor.isReady;
-    C.configure({ list: data.comments, user: doc.user, readOnly: !!doc.readOnly, onChange: scheduleSave });
+    C.configure({ list: data.comments, user: doc.user, readOnly: locked, onChange: scheduleSave });
     releaseEditor?.();
     releaseEditor = UI.Editors.add(editor, $('editor'));
     if (!doc.readOnly) {

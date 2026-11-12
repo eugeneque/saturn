@@ -149,7 +149,7 @@
 
     async collect() {
       if (!this.editor) return;
-      try { await this.editor.isReady; this.data.blocks = (await this.editor.save()).blocks; } catch (e) {}
+      try { await this.editor.isReady; this.data.blocks = (await Editors.save(this.editor)).blocks; } catch (e) { if (this.readOnly) throw e; }
     }
 
     renderSettings() {
