@@ -12,6 +12,7 @@
 
   const ICON = {
     polygon: ti('<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18" stroke-width="1.2"/>'),
+    activity: ti('<path d="M7 3v18M11 6h10M11 12h7M11 18h10"/><circle cx="7" cy="6" r="2"/><circle cx="7" cy="18" r="2"/>'),
     tasks: ti('<rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="m8 12 2.5 2.5L16 9"/>'),
     progress: ti('<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5A8.5 8.5 0 0 1 20.5 12" stroke-width="2.6"/>'),
     deadlines: ti('<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4M8 14h3"/>'),
@@ -62,10 +63,73 @@
   };
   const openTask = (key) => Bridge.post({ type: 'openTask', key });
 
+  const EVENT_TYPES = {
+    'page.created': ['Создание страниц', 'создал(а) страницу', '+'],
+    'page.edited': ['Редактирование страниц', 'изменил(а) страницу', '✎'],
+    'page.deleted': ['Удаление страниц', 'удалил(а) страницу', '×'],
+    comment: ['Комментарии', 'оставил(а) комментарий на странице', '☰'],
+    'task.created': ['Создание задач', 'создал(а) задачу', '+'],
+    'task.moved': ['Передвижение задач', 'переместил(а) задачу', '→'],
+    'task.closed': ['Закрытие задач', 'закрыл(а) задачу', '✓'],
+  };
+  // Shared only inside this editor, never persisted with page content or exposed publicly.
+  const activityCache = new Map();
+  function activityFor(project, w) {
+    const query = (Array.isArray(w.events) ? 'types=' + w.events.filter(t => EVENT_TYPES[t]).join(',') + '&' : '') + 'limit=' + ([20, 50, 100].includes(w.limit) ? w.limit : 50);
+    const key = project + '?' + query;
+    let hit = activityCache.get(key);
+    if (!hit || Date.now() - hit.at > 10000) {
+      hit = { at: Date.now(), promise: Bridge.request({ type: 'discussion', method: 'GET', path: `projects/${encodeURIComponent(project)}/activity?${query}` })
+        .then(r => { if (!r?.data || r.error) throw new Error(r?.error || 'Нет ответа'); return r.data.events || []; }) };
+      activityCache.set(key, hit);
+    }
+    return hit.promise;
+  }
+
   // MARK: - Виды виджетов
 
   /** w, h — размер по умолчанию в клетках; min — наименьший. render(body, w, ctx) рисует содержимое. */
   const KINDS = {
+    activity: {
+      title: 'Лента активности', desc: 'События только этого проекта: страницы, комментарии и задачи', w: 12, h: 6, min: [4, 3],
+      render(body, w) {
+        const project = currentProject();
+        if (!project) { body.innerHTML = '<div class="wg-empty">Лента доступна на страницах проекта</div>'; return; }
+        if (body.dataset.project !== project) { body.innerHTML = ''; body.dataset.project = project; }
+        const token = body.activityToken = {};
+        if (!body.childElementCount) body.innerHTML = '<div class="wg-empty" role="status">Загружаем события…</div>';
+        activityFor(project, w).then(events => {
+          if (body.activityToken !== token || !body.isConnected || currentProject() !== project) return;
+          const list = events.filter(e => e.project === project && EVENT_TYPES[e.type] && (!Array.isArray(w.events) || w.events.includes(e.type))).slice(0, w.limit || 50);
+          let day = '';
+          body.innerHTML = '<div class="wg-timeline">' + (list.length ? list.map(e => {
+            const date = new Date(e.at), group = date.toLocaleDateString('ru', { day: 'numeric', month: 'long', year: 'numeric' });
+            const heading = group !== day ? `<h4>${esc(group)}</h4>` : ''; day = group;
+            const link = e.page || e.task;
+            return `${heading}<article class="wg-event ${e.type === 'comment' ? 'comment' : ''}"><i class="wg-event-icon" aria-hidden="true">${EVENT_TYPES[e.type][2]}</i><div><div><strong>${esc(e.actor)}</strong> ${EVENT_TYPES[e.type][1]} ${link ? `<button type="button" data-page="${esc(e.page || '')}" data-task="${esc(e.task || '')}">${esc(e.title || 'Без названия')}</button>` : `<span>${esc(e.title || 'Без названия')}</span>`}</div><time datetime="${date.toISOString()}">${date.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })}</time>${e.preview && w.preview !== false ? `<details open><summary>Комментарий</summary><blockquote>${esc(e.preview)}</blockquote></details>` : ''}</div></article>`;
+          }).join('') : '<div class="wg-empty">Нет событий для выбранных фильтров</div>') + '</div>';
+          body.querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => b.dataset.page ? Bridge.openPage(b.dataset.page) : openTask(b.dataset.task)));
+        }).catch(() => {
+          if (body.activityToken !== token || !body.isConnected) return;
+          body.innerHTML = '<div class="wg-empty" role="status">Не удалось загрузить события. Проверьте вход в аккаунт и доступ к проекту. <button type="button">Повторить</button></div>';
+          body.querySelector('button').onclick = () => { activityCache.clear(); KINDS.activity.render(body, w); };
+        });
+      },
+      settings(w, ctx) {
+        const change = fn => { fn(); ctx.rerender(); ctx.changed(); };
+        return [
+          { header: 'События проекта' },
+          { label: 'Все', checked: !Array.isArray(w.events), onClick: () => change(() => { delete w.events; }) },
+          ...Object.entries(EVENT_TYPES).map(([key, value]) => ({ label: value[0], checked: !Array.isArray(w.events) || w.events.includes(key), onClick: () => change(() => {
+            // First selection from “All” shows just that event; subsequent selections combine filters.
+            w.events = !Array.isArray(w.events) ? [key] : w.events.includes(key) ? w.events.filter(x => x !== key) : [...w.events, key];
+          }) })),
+          { sep: true },
+          { label: 'Текст комментариев', checked: w.preview !== false, onClick: () => change(() => { w.preview = w.preview === false; }) },
+          ...[20, 50, 100].map(n => ({ label: `${n} событий`, checked: (w.limit || 50) === n, onClick: () => change(() => { w.limit = n; }) })),
+        ];
+      },
+    },
     tasks: {
       title: 'Задачи проекта', desc: 'Сколько открыто, в работе и готово, и ближайшие задачи', w: 6, h: 4, min: [4, 3],
       render(body, w) {
@@ -208,6 +272,7 @@
       // Новая сетка сразу в режиме правки; сохранённая — показывается готовой.
       this.editing = this.fresh && !readOnly;
       this.observers = [];
+      this.activityTimer = setInterval(() => { if (this.widgets.some(w => w.kind === 'activity')) this.refresh(); }, 15000);
       this.unsubscribe = [Tasks.onChange(() => this.refresh()), Pages.onChange(() => this.refresh()), Folders.onChange(() => this.refresh())];
     }
 
@@ -475,7 +540,7 @@
 
     validate() { return true; }
 
-    destroy() { this.unsubscribe.forEach((u) => u()); this.observers.forEach((o) => o.disconnect()); }
+    destroy() { clearInterval(this.activityTimer); clearTimeout(this.timer); this.unsubscribe.forEach((u) => u()); this.observers.forEach((o) => o.disconnect()); }
   }
 
   window.SaturnPolygon = { Polygon, ICON, Folders };

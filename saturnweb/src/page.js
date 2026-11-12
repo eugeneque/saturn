@@ -447,7 +447,7 @@ export function PageView({ id }) {
 }
 
 /** Даты в полях страницы и что на них в календаре — ответ на запрос dates.js редактора. */
-const DISCUSSION_PATH = /^(pages\/[^/?#]+\/comments|comments\/[^/?#]+(\/react|\/delete)?)$/;
+const DISCUSSION_PATH = /^(projects\/[^/?#]+\/activity(?:\?(?:types=[a-z.,]*&)?limit=(?:20|50|100))?|pages\/[^/?#]+\/comments|comments\/[^/?#]+(\/react|\/delete)?)$/;
 
 function datesFor(texts, pageId) {
   if (S.setting('ai.dates') === '0') return [];

@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AddressInfo } from 'node:net';
+import { after, before, test } from 'node:test';
+process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'saturn-activity-'));
+delete process.env.SMTP_URL;
+const { createApp } = await import('../src/app.ts');
+const { run } = await import('../src/db.ts');
+const { createSession } = await import('../src/auth.ts');
+const server = createApp();
+let base = '';
+const tokens: Record<string, string> = {};
+async function call(path: string, body?: object, who = 'owner') {
+ const r = await fetch(base + '/v1/w/' + path, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', authorization: `Bearer ${tokens[who]}` }, body: body ? JSON.stringify(body) : undefined });
+ const data = await r.json();
+ if (!r.ok) throw Object.assign(new Error(data.error), { status: r.status });
+ return data;
+}
+before(async () => {
+ await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+ base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+ for (const id of ['owner', 'guest', 'stranger', 'pageguest']) {
+  run('INSERT INTO users(id,email,name,created_at,onboarded_at) VALUES(?,?,?,?,?)', id, id+'@test.local', id, Date.now(), Date.now());
+  run("INSERT INTO beta_requests(user_id,status,created_at) VALUES(?,'approved',?)", id, Date.now());
+  tokens[id] = createSession('app', id, '', 'web');
+ }
+ await call('records', { kind: 'space', id: 'space', data: { name: 'Space' } });
+ for (const id of ['a', 'b']) await call('records', { kind: 'folder', id, data: { name: id, type: 'project', code: id.toUpperCase()+'X', spaceId: 'space' } });
+ await call('records', { kind: 'folder', id: 'nested', data: { name: 'Nested', parentId: 'a', spaceId: 'space' } });
+});
+after(() => server.close());
+test('durable project history, authors, comments, no-op saves, deletion and access boundaries', async () => {
+ await call('pages/doc', { spaceId: 'space', folderId: 'nested', title: 'Document', content: '{"blocks":[]}' });
+ await call('pages/other', { spaceId: 'space', folderId: 'b', title: 'Other' });
+ await call('pages/loose', { spaceId: 'space', title: 'Loose' });
+ await call('pages/doc', { title: 'Document' });
+ assert.equal((await call('projects/a/activity')).events.length, 1);
+ run('INSERT INTO w_space_members(owner_id,space_id,user_id,projects) VALUES(?,?,?,?)', 'owner', 'space', 'guest', '["a"]');
+ await call('pages/doc/merge', { base: { title: 'Document' }, patch: { title: 'Changed' } }, 'guest');
+ const comment = await call('pages/doc/comments', { text: '<script>example</script>' }, 'guest');
+ let events = (await call('projects/a/activity', undefined, 'guest')).events;
+ assert.deepEqual(events.map((e: any) => e.type), ['comment','page.edited','page.created']);
+ assert.equal(events[0].actor, 'guest'); assert.equal(events[1].actor, 'guest');
+ assert.equal(events[0].preview, '<script>example</script>');
+ await call(`comments/${comment.id}/delete`, {}, 'guest');
+ assert.equal((await call('projects/a/activity')).events[0].preview, '');
+ await call('pages/doc/merge', { base: { content: '{"blocks":[]}' }, patch: { content: JSON.stringify({ blocks: [], comments: [{ id:'inline', text:'Inline', replies: [{ id:'reply', text:'Reply' }] }] }) } }, 'guest');
+ events = (await call('projects/a/activity')).events;
+ assert.equal(events.filter((e: any) => e.type === 'comment').length, 3);
+ assert.equal(events[0].preview, 'Reply');
+ for (const status of ['todo','progress','done','done']) await call('records', { kind: 'task', id:'task', data: { title:'Task', spaceId:'space', projectId:'a', status } }, 'guest');
+ events = (await call('projects/a/activity')).events;
+ assert.deepEqual(events.filter((e: any) => e.type.startsWith('task.')).map((e: any) => e.type), ['task.closed','task.moved','task.created']);
+ assert.deepEqual((await call('projects/a/activity?types=page.created,task.closed&limit=20')).events.map((e: any) => e.type), ['task.closed','page.created']);
+ assert.equal((await call('projects/a/activity?types=&limit=20')).events.length, 0);
+ assert.equal((await call('projects/a/activity?limit=1')).events.length, 1);
+ await assert.rejects(call('projects/a/activity?types=unknown'), {status:400});
+ assert.equal(events[0].task, 'AX-1'); assert.equal(events[0].actor, 'guest');
+ await call('pages/doc/share', { email:'pageguest@test.local' });
+ await assert.rejects(call('projects/a/activity', undefined, 'pageguest'), { status:404 });
+ await assert.rejects(call('projects/a/activity', undefined, 'stranger'), { status:404 });
+ await assert.rejects(call('projects/b/activity', undefined, 'guest'), { status:404 });
+ await assert.rejects(call('projects/nested/activity'), { status:404 });
+ assert.equal((await call('projects/b/activity')).events.length, 1);
+ await call('pages/doc/delete', {}, 'guest');
+ events = (await call('projects/a/activity')).events;
+ assert.equal(events[0].type, 'page.deleted'); assert.equal(events[0].title, 'Changed');
+ assert.ok(events.every((e: any) => e.project === 'a' && !e.page && !e.preview));
+ run('DELETE FROM w_space_members WHERE user_id=?', 'guest');
+ await assert.rejects(call('projects/a/activity', undefined, 'guest'), { status:404 });
+});

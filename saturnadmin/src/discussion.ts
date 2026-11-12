@@ -1,7 +1,7 @@
 import { member } from './api.ts';
 import { all, db, one, run, tx } from './db.ts';
 import { HttpError, json, str } from './http.ts';
-import { newId, pageAccess, pageRow, setting, ws } from './workspace.ts';
+import { logPageActivity, newId, pageAccess, pageRow, setting, ws } from './workspace.ts';
 
 /**
  * Обсуждение страницы: комментарии в конце документа, ответы на них, эмодзи-реакции и уведомления об ответах.
@@ -181,6 +181,7 @@ ws.on('POST', '/v1/w/pages/:id/comments', (c) => {
     tx(() => {
         run('INSERT INTO w_comments (id, owner_id, page_id, parent_id, reply_to, author_id, text, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
             id, owner, pageId, parent, replyTo, user.id, text, Date.now());
+        logPageActivity(owner, pageId, 'comment', user.id, id);
         if (target && !target.deleted_at) notify(target.author_id, 'reply', user.id, row);
     });
     json(c.res, 200, { id, ...discussion(user.id, pageId) });

@@ -375,7 +375,7 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
         let id = body["requestId"] as? String ?? ""
         let path = body["path"] as? String ?? ""
         let method = body["method"] as? String == "POST" ? "POST" : "GET"
-        guard path.range(of: #"^(pages/[^/?#]+/comments|comments/[^/?#]+(/react|/delete)?)$"#, options: .regularExpression) != nil else {
+        guard path.range(of: #"^(projects/[^/?#]+/activity(?:\?(?:types=[a-z.,]*&)?limit=(?:20|50|100))?|pages/[^/?#]+/comments|comments/[^/?#]+(/react|/delete)?)$"#, options: .regularExpression) != nil else {
             return reply(id, ["error": "Недопустимый запрос"])
         }
         guard let token = discussionToken?() else {

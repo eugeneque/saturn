@@ -120,7 +120,8 @@ export function record(userId: string, kind: string, id: string) {
     return r ? parse(r) : undefined;
 }
 
-export function putRecord(userId: string, kind: string, id: string, data: Record<string, unknown>, sort?: number) {
+export function putRecord(userId: string, kind: string, id: string, data: Record<string, unknown>, sort?: number, actor = userId) {
+    const old = kind === 'task' ? record(userId, kind, id) : undefined;
     const { id: _id, sort: _sort, updated: _u, ...rest } = data;
     run('DELETE FROM w_deleted WHERE user_id = ? AND kind = ? AND id = ?', userId, kind, id);
     run(
@@ -128,6 +129,14 @@ export function putRecord(userId: string, kind: string, id: string, data: Record
          ON CONFLICT (user_id, kind, id) DO UPDATE SET data = excluded.data, sort = COALESCE(?, sort), updated_at = excluded.updated_at`,
         userId, kind, id, JSON.stringify(rest), sort ?? Date.now(), Date.now(), sort ?? null,
     );
+    if (kind === 'task') {
+        const status = (t: any) => t.status || (t.done ? 'done' : 'todo');
+        const type = !old ? 'task.created' : status(rest) !== status(old)
+            ? (status(rest) === 'done' ? 'task.closed' : 'task.moved')
+            : old.projectId !== rest.projectId ? 'task.moved' : '';
+        if (type) logProjectActivity(userId, String(rest.projectId || ''), type, id, String(rest.title || ''), actor);
+    }
+
 }
 
 export function deleteRecord(userId: string, kind: string, id: string) {
@@ -175,7 +184,7 @@ function requireMergeForShared(owner: string, id: string) {
  * Создаёт или меняет страницу; переданные поля заменяются, остальные остаются как были.
  * `updated` — время правки с устройства (синхронизация macOS), иначе — сейчас.
  */
-export function savePage(userId: string, id: string, f: Record<string, unknown>, updated?: number) {
+export function savePage(userId: string, id: string, f: Record<string, unknown>, updated?: number, actor = userId) {
     const now = Date.now();
     const old = pageRow(userId, id);
     const pick = <T>(key: string, fallback: T): T => (key in f ? (f[key] as T) : fallback);
@@ -202,17 +211,24 @@ export function savePage(userId: string, id: string, f: Record<string, unknown>,
         userId, id, row.space_id, row.folder_id, row.title, row.icon, row.cover, content, 'content' in f || !old ? plain(content) : plainOf(userId, id),
         row.sort, Number(f.created) || old?.created_at || now, updated ?? (edited ? now : old!.updated_at), now,
     );
+    if (!old || old.title !== row.title || old.content !== content || old.icon !== row.icon || old.cover !== row.cover) {
+        logPageActivity(userId, id, old ? 'page.edited' : 'page.created', actor);
+    }
+    const before = new Set(inlineActivityComments(old?.content || '').map(c => c.id));
+    for (const comment of inlineActivityComments(content)) {
+        if (!before.has(comment.id)) logPageActivity(userId, id, 'comment', actor, 'inline:' + comment.id);
+    }
     return pageMeta(pageRow(userId, id)!);
 }
 
 const plainOf = (userId: string, id: string) => one<{ plain: string }>('SELECT plain FROM w_pages WHERE user_id = ? AND id = ?', userId, id)?.plain ?? '';
 
-export function appendMarkdown(userId: string, id: string, md: string, heading?: string) {
+export function appendMarkdown(userId: string, id: string, md: string, heading?: string, actor = userId) {
     const p = pageRow(userId, id);
     if (!p) throw new HttpError(404, 'Страница не найдена');
     const extra = fromMarkdown(md);
     const head = heading ? [{ type: 'delimiter', data: {} }, { type: 'header', data: { text: heading, level: 3 } }] : [];
-    return savePage(userId, id, { content: toJson([...blocks(p.content), ...head, ...extra]) });
+    return savePage(userId, id, { content: toJson([...blocks(p.content), ...head, ...extra]) }, undefined, actor);
 }
 
 /** Папка и всё, что внутри неё (вложенные папки и страницы). */
@@ -223,7 +239,8 @@ function folderTree(userId: string, folderId: string) {
     return ids;
 }
 
-export function deletePage(userId: string, id: string) {
+export function deletePage(userId: string, id: string, actor = userId) {
+    logPageActivity(userId, id, 'page.deleted', actor);
     const old = pageRow(userId, id);
     if (old) notifyDeleted(userId, old.space_id, 'page', id);
     run('DELETE FROM w_pages WHERE user_id = ? AND id = ?', userId, id);
@@ -232,24 +249,24 @@ export function deletePage(userId: string, id: string) {
     tombstone(userId, 'page', id);
 }
 
-const deletePagesWhere = (userId: string, column: 'folder_id' | 'space_id', value: string) => {
-    for (const { id } of all<{ id: string }>(`SELECT id FROM w_pages WHERE user_id = ? AND ${column} = ?`, userId, value)) deletePage(userId, id);
+const deletePagesWhere = (userId: string, column: 'folder_id' | 'space_id', value: string, actor = userId) => {
+    for (const { id } of all<{ id: string }>(`SELECT id FROM w_pages WHERE user_id = ? AND ${column} = ?`, userId, value)) deletePage(userId, id, actor);
 };
 
-function deleteFolders(userId: string, ids: string[]) {
+function deleteFolders(userId: string, ids: string[], actor = userId) {
     for (const id of ids) {
-        deletePagesWhere(userId, 'folder_id', id);
+        deletePagesWhere(userId, 'folder_id', id, actor);
         deleteRecord(userId, 'folder', id);
     }
 }
 
 /** Удаление записи. Пространство и папка уносят с собой всё содержимое, как в macOS (ON DELETE CASCADE). Вызывать в tx. */
-function removeRecord(userId: string, kind: string, id: string) {
+function removeRecord(userId: string, kind: string, id: string, actor = userId) {
     if (kind === 'space') {
-        deleteFolders(userId, records(userId, 'folder').filter((f) => f.spaceId === id).map((f) => f.id));
-        deletePagesWhere(userId, 'space_id', id);
+        deleteFolders(userId, records(userId, 'folder').filter((f) => f.spaceId === id).map((f) => f.id), actor);
+        deletePagesWhere(userId, 'space_id', id, actor);
     } else if (kind === 'folder') {
-        deleteFolders(userId, folderTree(userId, id));
+        deleteFolders(userId, folderTree(userId, id), actor);
     } else if (kind === 'mailAccount' || kind === 'calAccount' || kind === 'model') {
         run('DELETE FROM w_secrets WHERE user_id = ? AND key = ?', userId, `${kind}/${id}`);
         if (kind === 'mailAccount') run('DELETE FROM w_mail WHERE user_id = ? AND account_id = ?', userId, id);
@@ -312,7 +329,7 @@ export function tasks(userId: string) {
     return list.sort((a, b) => Number(a.done) - Number(b.done));
 }
 
-function setTask(userId: string, pageId: string, block: number, path: number[], expectedTitle: string, done: boolean) {
+function setTask(userId: string, pageId: string, block: number, path: number[], expectedTitle: string, done: boolean, actor = userId) {
     const p = pageRow(userId, pageId);
     if (!p) throw new HttpError(404, 'Страница не найдена');
     const list = blocks(p.content);
@@ -331,7 +348,7 @@ function setTask(userId: string, pageId: string, block: number, path: number[], 
             if (!Array.isArray(items)) throw new HttpError(409, 'Задача уже изменилась — обновите список');
         }
     }
-    savePage(userId, pageId, { content: toJson(list) });
+    savePage(userId, pageId, { content: toJson(list) }, undefined, actor);
 }
 
 // MARK: - Проекты и доступ участников
@@ -739,7 +756,7 @@ ws.on('POST', '/v1/w/records', (c) => {
         if (existing && existing !== owner) throw new HttpError(400, 'Перенос между владельцами невозможен');
     }
     const { shared: _shared, ...clean } = data;
-    putRecord(owner, kind, id, clean, typeof c.body.sort === 'number' ? c.body.sort : undefined);
+    putRecord(owner, kind, id, clean, typeof c.body.sort === 'number' ? c.body.sort : undefined, user.id);
     // Владелец командного пространства — его участник: нужно для bootstrap.members и инвайтов.
     if (kind === 'space' && clean.type === 'team') run('INSERT OR IGNORE INTO w_space_members (owner_id, space_id, user_id) VALUES (?, ?, ?)', owner, id, user.id);
     json(c.res, 200, record(owner, kind, id));
@@ -755,7 +772,7 @@ ws.on('POST', '/v1/w/records/delete', (c) => {
         if (f?.type === 'project') throw new HttpError(403, 'Удалить проект может только владелец пространства');
         assertWritable(owner, String(f?.spaceId), user.id, id);
     }
-    tx(() => { removeRecord(owner, kind, id); if (kind === 'space') { run('DELETE FROM w_space_members WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_space_invites WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_space_email_invites WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_page_grants WHERE space_owner=? AND space_id=?', owner, id); } });
+    tx(() => { removeRecord(owner, kind, id, user.id); if (kind === 'space') { run('DELETE FROM w_space_members WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_space_invites WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_space_email_invites WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_page_grants WHERE space_owner=? AND space_id=?', owner, id); } });
     json(c.res, 200, { ok: true });
 });
 
@@ -771,7 +788,7 @@ ws.on('POST', '/v1/w/batch', (c) => {
                 let owner: string;
                 try { owner = itemOwner(user.id, 'page', id); } catch { owner = spaceOwner(user.id, idOf(data.spaceId)); }
                 if (pageRow(owner, id)) requireMergeForShared(owner, id);
-                savePage(owner, id, data);
+                savePage(owner, id, data, undefined, user.id);
             } else {
                 const kind = kindOf(op.kind), data = (op.data ?? {}) as Record<string, unknown>;
                 let owner = user.id;
@@ -782,7 +799,7 @@ ws.on('POST', '/v1/w/batch', (c) => {
                     checkProject(owner, id, data);
                 }
                 const { shared: _shared, ...clean } = data;
-                putRecord(owner, kind, id, clean, typeof op.sort === 'number' ? op.sort : undefined);
+                putRecord(owner, kind, id, clean, typeof op.sort === 'number' ? op.sort : undefined, user.id);
             }
         }
     });
@@ -893,11 +910,11 @@ ws.on('POST', '/v1/w/pages/:id/recover', c => {
     tx(() => {
         // delete/edit: исходный id тоже восстанавливаем, иначе клиент снова получит 404 при следующей отправке.
         if (!source) {
-            savePage(owner, id, { content: value.content, title: value.title, icon: value.icon || '', cover: value.cover || '', spaceId: value.spaceId, folderId: value.folderId, sort: value.sort, created: value.created });
+            savePage(owner, id, { content: value.content, title: value.title, icon: value.icon || '', cover: value.cover || '', spaceId: value.spaceId, folderId: value.folderId, sort: value.sort, created: value.created }, undefined, user.id);
             source = pageRow(owner, id)!;
         }
         if (!one('SELECT 1 FROM w_page_recovery WHERE user_id=? AND source_id=? AND recovery_id=?', user.id, id, recoveryId)) {
-            savePage(owner, copyId!, { content: value.content, title: `${str(value.title, 450)} — восстановленная копия`, icon: value.icon || '', cover: value.cover || '', spaceId: source!.space_id, folderId: source!.folder_id });
+            savePage(owner, copyId!, { content: value.content, title: `${str(value.title, 450)} — восстановленная копия`, icon: value.icon || '', cover: value.cover || '', spaceId: source!.space_id, folderId: source!.folder_id }, undefined, user.id);
             run('INSERT INTO w_page_recovery(user_id, source_id, recovery_id, copy_id) VALUES(?, ?, ?, ?)', user.id, id, recoveryId, copyId!);
         }
     });
@@ -922,7 +939,7 @@ ws.on('POST', '/v1/w/pages/:id/merge', c => {
     const folderId = merged.folderId === undefined ? old.folder_id : merged.folderId;
     if (folderId) { const folder = record(owner, 'folder', idOf(folderId)); if (!folder || folder.spaceId !== target) throw new HttpError(400, 'Неверная папка'); }
     if (owner !== user.id && folderId !== old.folder_id) assertWritable(owner, target, user.id, folderId as string | null);
-    savePage(owner, id, merged, Math.max(Date.now(), old.updated_at + 1));
+    savePage(owner, id, merged, Math.max(Date.now(), old.updated_at + 1), user.id);
     const saved = pageRow(owner, id)!;
     json(c.res, 200, { ...pageMeta(saved), content: saved.content });
 });
@@ -944,7 +961,7 @@ ws.on('POST', '/v1/w/pages/:id', (c) => {
         assertWritable(owner, targetSpace, user.id, 'folderId' in c.body ? (c.body.folderId as string | null) : pageRow(owner, id)?.folder_id);
     }
     requireMergeForShared(owner, id);
-    json(c.res, 200, savePage(owner, id, c.body));
+    json(c.res, 200, savePage(owner, id, c.body, undefined, user.id));
 });
 
 /** Содержимое новой главной проекта — то же, что создают приложения: вступление и сетка виджетов. */
@@ -973,19 +990,19 @@ ws.on('POST', '/v1/w/projects/:id/home', (c) => {
     const project = record(owner, 'folder', id);
     if (!project || project.type !== 'project') throw new HttpError(400, 'Это не проект');
     const page = `home-${id}`;
-    if (!pageRow(owner, page)) savePage(owner, page, { spaceId: project.spaceId, folderId: id, title: project.name || 'Проект', content: projectHomeContent() });
+    if (!pageRow(owner, page)) savePage(owner, page, { spaceId: project.spaceId, folderId: id, title: project.name || 'Проект', content: projectHomeContent() }, undefined, user.id);
     json(c.res, 200, { id: page });
 });
 
 ws.on('POST', '/v1/w/pages/:id/delete', (c) => {
     const user = member(c);
-    deletePage(itemOwner(user.id, 'page', c.params.id), c.params.id);
+    deletePage(itemOwner(user.id, 'page', c.params.id), c.params.id, user.id);
     json(c.res, 200, { ok: true });
 });
 
 ws.on('POST', '/v1/w/pages/:id/append', (c) => {
     const user = member(c);
-    json(c.res, 200, appendMarkdown(itemOwner(user.id, 'page', c.params.id), c.params.id, str(c.body.markdown, 200_000), str(c.body.heading, 200) || undefined));
+    json(c.res, 200, appendMarkdown(itemOwner(user.id, 'page', c.params.id), c.params.id, str(c.body.markdown, 200_000), str(c.body.heading, 200) || undefined, user.id));
 });
 
 ws.on('GET', '/v1/w/search', (c) => {
@@ -998,7 +1015,7 @@ ws.on('GET', '/v1/w/tasks', (c) => json(c.res, 200, { tasks: (() => { const id =
 ws.on('POST', '/v1/w/tasks', (c) => {
     const user = member(c);
     const path = Array.isArray(c.body.path) ? (c.body.path as unknown[]).map(Number).filter(Number.isInteger) : [];
-    setTask(itemOwner(user.id, 'page', idOf(c.body.pageId)), idOf(c.body.pageId), Number(c.body.block), path, str(c.body.title, 100_000), c.body.done === true);
+    setTask(itemOwner(user.id, 'page', idOf(c.body.pageId)), idOf(c.body.pageId), Number(c.body.block), path, str(c.body.title, 100_000), c.body.done === true, user.id);
     json(c.res, 200, { ok: true });
 });
 
@@ -1093,14 +1110,14 @@ ws.on('POST', '/v1/w/sync', (c) => {
                     if (pageRow(owner, id)) throw new HttpError(409, 'Идентификатор уже занят');
                 }
                 const old = pageRow(owner, id);
-                if (op.deleted) { deletePage(owner, id); continue; }
+                if (op.deleted) { deletePage(owner, id, user.id); continue; }
                 requireMergeForShared(owner, id);
                 const target = idOf(data.spaceId || old?.space_id);
                 if (spaceOwner(user.id, target) !== owner || (old && owner !== user.id && old.space_id !== target)) throw new HttpError(403, 'Нет доступа к пространству');
                 if (data.folderId) { const folder = record(owner, 'folder', idOf(data.folderId)); if (!folder || folder.spaceId !== target) throw new HttpError(400, 'Неверная папка'); }
                 const updated = Number(data.updated) || Date.now();
                 if (old && old.updated_at > updated) { skipped.push(id); continue; }
-                savePage(owner, id, data, updated);
+                savePage(owner, id, data, updated, user.id);
                 continue;
             }
             const kind = kindOf(op.kind);
@@ -1109,12 +1126,12 @@ ws.on('POST', '/v1/w/sync', (c) => {
                 // Задачи из приложений — по тем же правилам, что из веба: у владельца пространства, номер выдаёт сервер.
                 let existing: string | undefined;
                 try { existing = taskOwner(user.id, id, null); if (!record(existing, 'task', id)) existing = undefined; } catch { /* новая */ }
-                if (op.deleted) { if (existing) removeRecord(existing, kind, id); continue; }
+                if (op.deleted) { if (existing) removeRecord(existing, kind, id, user.id); continue; }
                 const merged = { ...(existing ? record(existing, 'task', id) : {}), ...data } as Record<string, unknown>;
                 const { id: _i, sort: _s, updated: _u, ...clean } = merged;
                 owner = existing ?? taskOwner(user.id, id, clean.spaceId);
                 prepareTask(owner, user.id, id, clean);
-                putRecord(owner, kind, id, clean, typeof op.sort === 'number' ? op.sort : undefined);
+                putRecord(owner, kind, id, clean, typeof op.sort === 'number' ? op.sort : undefined, user.id);
                 continue;
             }
             if (kind === 'space') {
@@ -1124,7 +1141,7 @@ ws.on('POST', '/v1/w/sync', (c) => {
             } else if (kind === 'folder') {
                 let existing: string | undefined;
                 try { existing = itemOwner(user.id, 'folder', id); } catch { /* новая папка */ }
-                if (op.deleted) { if (existing) removeRecord(existing, kind, id); continue; }
+                if (op.deleted) { if (existing) removeRecord(existing, kind, id, user.id); continue; }
                 owner = spaceOwner(user.id, idOf(data.spaceId));
                 if (!existing && record(owner, kind, id)) throw new HttpError(409, 'Идентификатор уже занят');
                 if (existing && (existing !== owner || record(existing, kind, id)?.spaceId !== data.spaceId)) throw new HttpError(400, 'Перенос папки между пространствами невозможен');
@@ -1132,11 +1149,11 @@ ws.on('POST', '/v1/w/sync', (c) => {
                 if (data.type === 'project' && data.parentId) throw new HttpError(400, 'Проект создаётся только в корне пространства');
             }
             if (op.deleted) {
-                removeRecord(owner, kind, id);
+                removeRecord(owner, kind, id, user.id);
                 if (kind === 'space') { run('DELETE FROM w_space_members WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_space_invites WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_space_email_invites WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_page_grants WHERE space_owner=? AND space_id=?', owner, id); }
                 continue;
             }
-            putRecord(owner, kind, id, { ...record(owner, kind, id), ...data }, typeof op.sort === 'number' ? op.sort : undefined);
+            putRecord(owner, kind, id, { ...record(owner, kind, id), ...data }, typeof op.sort === 'number' ? op.sort : undefined, user.id);
         }
     });
     json(c.res, 200, { ok: true, skipped });
@@ -1146,3 +1163,66 @@ export function secret(userId: string, key: string) {
     const row = one<{ value: string }>('SELECT value FROM w_secrets WHERE user_id = ? AND key = ?', userId, key);
     return row ? open(row.value) : '';
 }
+
+
+// Durable project history; snapshots preserve titles after deletion.
+db.exec(`CREATE TABLE IF NOT EXISTS w_project_activity (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT, owner_id TEXT NOT NULL, project_id TEXT NOT NULL,
+    type TEXT NOT NULL, target_id TEXT NOT NULL, title TEXT NOT NULL, actor_id TEXT NOT NULL,
+    at INTEGER NOT NULL, comment_id TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS w_project_activity_project ON w_project_activity(owner_id, project_id, seq DESC);`);
+
+function inlineActivityComments(content: string): { id: string; text: string }[] {
+    try {
+        const comments = JSON.parse(content).comments;
+        return Array.isArray(comments) ? comments.flatMap(c => [c, ...(Array.isArray(c.replies) ? c.replies : [])])
+            .filter(c => c && typeof c.id === 'string' && typeof c.text === 'string') : [];
+    } catch { return []; }
+}
+function activityPreview(owner: string, project: string, target: string, comment: string) {
+    if (!comment) return '';
+    const p = pageRow(owner, target);
+    if (!p || scopeOf(owner, p.space_id, owner).projectOf(p.folder_id) !== project) return '';
+    if (comment.startsWith('inline:')) return inlineActivityComments(p.content).find(c => c.id === comment.slice(7))?.text || '';
+    return one<{text: string}>('SELECT text FROM w_comments WHERE id=? AND deleted_at IS NULL', comment)?.text || '';
+}
+
+export function logProjectActivity(owner: string, project: string, type: string, target: string, title: string, actor: string, comment = '') {
+    const folder = project && record(owner, 'folder', project);
+    if (!folder || folder.type !== 'project' || folder.parentId) return;
+    // Coalesce autosaves from the same editor; do not fabricate events for unchanged saves.
+    const last = type === 'page.edited' ? one<any>('SELECT * FROM w_project_activity WHERE owner_id=? AND project_id=? ORDER BY seq DESC LIMIT 1', owner, project) : null;
+    if (last?.type === type && last.target_id === target && last.actor_id === actor && Date.now() - last.at < 60_000) {
+        run('UPDATE w_project_activity SET title=?, at=? WHERE seq=?', title, Date.now(), last.seq);
+        return;
+    }
+    run('INSERT INTO w_project_activity(owner_id, project_id, type, target_id, title, actor_id, at, comment_id) VALUES(?,?,?,?,?,?,?,?)', owner, project, type, target, title, actor, Date.now(), comment);
+}
+export function logPageActivity(owner: string, id: string, type: string, actor: string, comment = '') {
+    const p = pageRow(owner, id);
+    if (!p) return;
+    const project = scopeOf(owner, p.space_id, owner).projectOf(p.folder_id);
+    if (project) logProjectActivity(owner, project, type, id, p.title, actor, comment);
+}
+
+ws.on('GET', '/v1/w/projects/:id/activity', c => {
+    const user = member(c), project = idOf(c.params.id);
+    const owner = itemOwner(user.id, 'folder', project);
+    const folder = record(owner, 'folder', project);
+    if (!folder || folder.type !== 'project' || folder.parentId) throw new HttpError(404, 'Проект не найден');
+    const types = c.url.searchParams.has('types') ? c.url.searchParams.get('types')!.split(',').filter(Boolean) : [];
+    const known = new Set(['page.created', 'page.edited', 'page.deleted', 'comment', 'task.created', 'task.moved', 'task.closed']);
+    if (types.some(t => !known.has(t))) throw new HttpError(400, 'Неизвестный тип события');
+    const limit = Math.min(100, Math.max(1, Math.floor(Number(c.url.searchParams.get('limit'))) || 50));
+    const filter = c.url.searchParams.has('types') ? (types.length ? ` AND a.type IN (${types.map(() => '?').join(',')})` : ' AND 0') : '';
+    const events = all<any>(`SELECT a.*, COALESCE(NULLIF(u.name,''), NULLIF(u.nickname,''), 'Участник') AS actor
+        FROM w_project_activity a LEFT JOIN users u ON u.id=a.actor_id
+        WHERE a.owner_id=? AND a.project_id=?${filter} ORDER BY a.seq DESC LIMIT ?`, owner, project, ...types, limit);
+    json(c.res, 200, { project, events: events.map(e => ({
+        id: e.seq, project, type: e.type, title: e.title, actor: e.actor, at: e.at,
+        page: e.type.startsWith('page.') || e.type === 'comment' ? (pageRow(owner, e.target_id) && scopeOf(owner, folder.spaceId, user.id).projectOf(pageRow(owner, e.target_id)?.folder_id) === project ? e.target_id : '') : '',
+        task: e.type.startsWith('task.') ? (() => { const t = record(owner, 'task', e.target_id); return t?.projectId === project ? `${folder.code}-${t.number}` : ''; })() : '',
+        preview: activityPreview(owner, project, e.target_id, e.comment_id),
+    })) });
+});
