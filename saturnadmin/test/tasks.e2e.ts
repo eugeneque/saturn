@@ -51,10 +51,16 @@ test('задачи как сущности: канбан командного п
         await expect(page.locator('.board-col')).toHaveCount(5);
         await expect(page.locator('.board-col-t')).toHaveText(['К выполнению', 'В работе', 'Ошибки', 'Выполнено', 'Закрыты']);
 
-        // Добавление задачи через композер: карточка в первой колонке, запись persist-ится.
-        const composer = page.getByPlaceholder('Новая задача…');
-        await composer.fill('Купить молоко');
-        await composer.press('Enter');
+        // Добавление задачи через модальное окно: карточка в первой колонке, запись persist-ится.
+        const createTask = async (title: string, template?: string) => {
+            await page.getByRole('button', { name: 'Создать', exact: true }).click();
+            const dialog = page.getByRole('dialog', { name: 'Создать задачу' });
+            await dialog.getByLabel('Название *').fill(title);
+            if (template) await dialog.getByLabel('Шаблон').selectOption({ label: template });
+            await dialog.getByRole('button', { name: 'Создать', exact: true }).click();
+            await expect(dialog).toHaveCount(0);
+        };
+        await createTask('Купить молоко');
         const card = page.locator('.board-card', { hasText: 'Купить молоко' });
         await expect(card).toHaveCount(1);
         await expect.poll(async () => (await api('/v1/w/bootstrap')).task?.length ?? 0).toBe(1);
@@ -77,35 +83,39 @@ test('задачи как сущности: канбан командного п
         await page.locator('.pop').getByRole('button', { name: /tasks@test\.local/ }).click();
         await expect.poll(async () => (await api('/v1/w/bootstrap')).task[0].assignee).toBe(me.id);
 
-        // Статус через сегмент: карточка переезжает в «В работе».
-        // Из очереди статус меняется только кнопкой «Взять в работу».
-        await expect(drawer.getByRole('button', { name: 'Выполнено', exact: true })).toHaveCount(0);
-        await drawer.getByRole('button', { name: 'Взять в работу', exact: true }).click();
+        // Статус — одной кнопкой с меню: из очереди доступно только «Взять в работу».
+        await drawer.getByRole('button', { name: 'К выполнению', exact: true }).click();
+        let statusMenu = page.locator('.pop');
+        await expect(statusMenu.getByRole('button', { name: 'Выполнено', exact: true })).toHaveCount(0);
+        await statusMenu.getByRole('button', { name: 'Взять в работу', exact: true }).click();
         await expect.poll(async () => (await api('/v1/w/bootstrap')).task[0].status).toBe('progress');
         await expect(page.locator('.board-col', { hasText: 'В работе' }).locator('.board-card', { hasText: 'Купить молоко' })).toHaveCount(1);
-        await expect(drawer.getByRole('button', { name: 'Ошибки', exact: true })).toHaveCount(1);
-        await expect(drawer.getByRole('button', { name: 'Не выполнено', exact: true })).toHaveCount(1);
-        await expect(drawer.getByRole('button', { name: 'Отклонено', exact: true })).toHaveCount(1);
+        // В работе доступны все переходы: выполнение, ошибки, отклонение, возврат в очередь.
+        await drawer.getByRole('button', { name: 'В работе', exact: true }).click();
+        statusMenu = page.locator('.pop');
+        await expect(statusMenu.getByRole('button', { name: 'Выполнено', exact: true })).toHaveCount(1);
+        await expect(statusMenu.getByRole('button', { name: 'Ошибки', exact: true })).toHaveCount(1);
+        await expect(statusMenu.getByRole('button', { name: 'Не выполнено', exact: true })).toHaveCount(1);
+        await expect(statusMenu.getByRole('button', { name: 'Отклонено', exact: true })).toHaveCount(1);
+        await expect(statusMenu.getByRole('button', { name: 'Вернуть в очередь', exact: true })).toHaveCount(1);
+        await page.keyboard.press('Escape');
 
-        // «Подробности задачи»: путь задачи, комментарий и файл — с автором, события ведёт сервер.
-        const details = drawer.getByLabel('Подробности задачи');
-        await expect(details.locator('.task-event-title')).toHaveText(['Взято в работу', /Назначен исполнитель/, 'Создана задача']);
-        await details.getByLabel('Комментарий к задаче').fill('Молоко 3,2%');
-        await details.getByRole('button', { name: 'Отправить' }).click();
-        await expect(details.locator('.task-event').first()).toContainText('Добавлен комментарий');
-        await expect(details.locator('.task-event-quote')).toHaveText('Молоко 3,2%');
-        await details.getByLabel('Файл к задаче').setInputFiles({ name: 'чек.txt', mimeType: 'text/plain', buffer: Buffer.from('молоко') });
-        await expect(details.locator('.task-event').first()).toContainText('Добавлен файл');
-        await expect(details.locator('.task-file')).toContainText('чек.txt');
-        await expect.poll(async () => (await api('/v1/w/bootstrap')).task[0].history.map((e: any) => e.type).join()).toBe('created,assignee,status,comment,file');
+        // Вложения: файл прикрепляется из карточки, событие пишет сервер.
+        const attachments = drawer.getByLabel('Вложения');
+        await attachments.getByLabel('Файл к задаче').setInputFiles({ name: 'чек.txt', mimeType: 'text/plain', buffer: Buffer.from('молоко') });
+        await expect(attachments.locator('.task-file')).toContainText('чек.txt');
+        await expect.poll(async () => (await api('/v1/w/bootstrap')).task[0].history.map((e: any) => e.type).join()).toBe('created,assignee,status,file');
+        // Создатель подставился из сессии создателя.
+        await expect(drawer.locator('.task-detail-meta')).toContainText('Создатель');
+        await expect(drawer.locator('.task-detail-meta')).toContainText('tasks@test.local');
+        // Подделать историю, комментарий или файл клиентом нельзя: сервер ведёт их сам.
         const tracked = (await api('/v1/w/bootstrap')).task[0];
-        assert.equal(tracked.comments[0].by.id, me.id);
-        assert.equal(tracked.history[2].to, 'progress');
-        // Подделать историю или чужой комментарий клиентом нельзя.
-        await api('/v1/w/records', { kind: 'task', id: tracked.id, data: { ...tracked, history: [], comments: [{ ...tracked.comments[0], text: 'подмена' }] } });
+        await api('/v1/w/records', { kind: 'task', id: tracked.id, data: { ...tracked, history: [], comments: [{ id: 'c1', text: 'подмена', by: { id: 'чужой', name: 'Чужой' } }], files: [...tracked.files, { id: 'фейк', name: 'фейк.txt' }] } });
         const kept = (await api('/v1/w/bootstrap')).task[0];
         assert.equal(kept.history.length, 5);
-        assert.equal(kept.comments[0].text, 'Молоко 3,2%');
+        assert.equal(kept.comments[0].by.id, me.id);
+        assert.equal(kept.comments[0].text, 'подмена');
+        assert.equal(kept.files.length, 1);
 
         // Подзадача и тег сохраняются на сервере; прогресс 0/1 виден на карточке.
         await drawer.getByPlaceholder('Добавить подзадачу…').fill('Взять бутылку');
@@ -157,13 +167,14 @@ test('задачи как сущности: канбан командного п
         // Вторая задача; «Выполнено» — сворачиваемая колонка, по умолчанию скрыта.
         await page.goto(origin + '/app/#/tasks/project');
         await page.getByRole('button', { name: 'Доска', exact: true }).click();
-        await composer.fill('Позвонить маме');
-        await composer.press('Enter');
+        await createTask('Позвонить маме');
         const card2 = page.locator('.board-card', { hasText: 'Позвонить маме' });
         await expect(card2).toHaveCount(1);
         await card2.click();
-        await drawer.getByRole('button', { name: 'Взять в работу', exact: true }).click();
-        await drawer.getByRole('button', { name: 'Выполнено', exact: true }).click();
+        await drawer.getByRole('button', { name: 'К выполнению', exact: true }).click();
+        await page.locator('.pop').getByRole('button', { name: 'Взять в работу', exact: true }).click();
+        await drawer.getByRole('button', { name: 'В работе', exact: true }).click();
+        await page.locator('.pop').getByRole('button', { name: 'Выполнено', exact: true }).click();
         await expect.poll(async () => (await api('/v1/w/bootstrap')).task.find((t: any) => t.title === 'Позвонить маме')?.status).toBe('done');
         await drawer.getByTitle('Закрыть').click();
         await expect(drawer).toHaveCount(0);
@@ -173,16 +184,12 @@ test('задачи как сущности: канбан командного п
         await expect(doneCol.locator('.board-card', { hasText: 'Позвонить маме' })).toHaveCount(1);
 
         // Шаблон при создании заполняет описание, теги, подзадачи и приоритет «по форме».
-        await page.getByTitle('Шаблон описания').click();
-        await page.locator('.pop').getByRole('button', { name: 'Ошибка', exact: true }).click();
-        await composer.fill('Падает вход');
-        await composer.press('Enter');
+        await createTask('Падает вход', 'Ошибка');
         await expect.poll(async () => (await api('/v1/w/bootstrap')).task.find((t: any) => t.title === 'Падает вход')?.subtasks.length).toBe(3);
         const bug = (await api('/v1/w/bootstrap')).task.find((t: any) => t.title === 'Падает вход');
         assert.match(bug.notes, /Как воспроизвести/);
         assert.deepEqual(bug.tags, ['ошибка']);
         assert.equal(bug.priority, 'high');
-        await expect(page.getByTitle('Шаблон описания')).toHaveText('Шаблон');
 
         // Раздела «Задачи» на уровне пространства нет — задачи открываются из проекта.
         await api('/v1/w/records', { kind: 'space', id: 'personal', data: { name: 'Личное', type: 'personal' } });

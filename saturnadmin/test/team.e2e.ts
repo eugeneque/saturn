@@ -65,39 +65,40 @@ test('командная работа: шара страницы в «Сторо
         await expect(extRow).toContainText('Босс');
         await extRow.click();
         await expect(g.page).toHaveURL(/#\/page\/plan/);
-        await expect(g.page.locator('.page-bar-title')).toHaveText('План запуска');
+        // Название страницы живёт в шапке редактора (iframe), а не в панели действий.
+        await expect(g.page.frameLocator('iframe.editor-frame').locator('#title')).toHaveText('План запуска');
         await expect(g.page.locator('.page-access')).toContainText('Сторонняя');
-        // У гостя нет чужих пространств: переключатель видит только его собственные (пусто — без «Команды»).
-        await expect(g.page.locator('.space-switch')).not.toContainText('Команда');
+        // У гостя нет чужих пространств: в панели переключения только его собственные (без «Команды»).
+        await g.page.locator('.space-card').click();
+        await expect(g.page.locator('.switcher')).not.toContainText('Команда');
+        await g.page.keyboard.press('Escape');
 
         // Владелец: командное пространство активно — «Задачи» в панели, в дереве проект с папкой внутри.
         await boss('/v1/w/records', { kind: 'setting', id: 'space.active', data: { value: 'team' } });
         const b = await openApp(bossToken, bossMe);
         await b.page.goto(origin + '/app/');
-        await expect(b.page.locator('.dock-btn', { hasText: 'Задачи' })).toHaveCount(1);
-        await expect(b.page.locator('.space-switch')).toContainText('Команда');
-        const projRow = b.page.locator('.tree-row', { hasText: 'Запуск продукта' });
+        await expect(b.page.locator('.space-card')).toContainText('Команда');
+        await expect(b.page.locator('.side-group', { hasText: 'Проекты' })).toHaveCount(1);
+        const projRow = b.page.locator('.proj-row', { hasText: 'Запуск продукта' });
         await expect(projRow).toHaveCount(1);
         await projRow.click(); // разворачиваем проект
         await expect(b.page.locator('.tree-row', { hasText: 'Документы' })).toHaveCount(1);
 
         // Создание пространства через диалог: выбор типа «Командное».
-        await b.page.locator('.space-switch').click();
-        await b.page.locator('.pop').getByRole('button', { name: 'Новое пространство…' }).click();
+        await b.page.goto(origin + '/app/'); // из проекта возвращаемся в пространство
+        await b.page.locator('.space-card').click();
+        await b.page.locator('.switcher').getByRole('button', { name: 'Новое пространство' }).click();
         const dialog = b.page.locator('.modal');
         await expect(dialog).toBeVisible();
-        await dialog.getByRole('button', { name: /Командное/ }).click();
+        await dialog.getByRole('button', { name: /Общее/ }).click();
         await dialog.getByPlaceholder('Например, «Команда продукта»').fill('Продукт');
         await dialog.getByRole('button', { name: 'Создать' }).click();
-        await expect(b.page.locator('.space-switch')).toContainText('Продукт');
-        // Новое командное пространство сразу активно — «Задачи» на месте.
-        await expect(b.page.locator('.dock-btn', { hasText: 'Задачи' })).toHaveCount(1);
+        await expect(b.page.locator('.space-card')).toContainText('Продукт');
 
-        // Переключение на личное: «Задачи» исчезают.
-        await b.page.locator('.space-switch').click();
-        await b.page.locator('.pop').getByRole('button', { name: /Личное/ }).click();
-        await expect(b.page.locator('.space-switch')).toContainText('Личное');
-        await expect(b.page.locator('.dock-btn', { hasText: 'Задачи' })).toHaveCount(0);
+        // Переключение на личное пространство.
+        await b.page.locator('.space-card').click();
+        await b.page.locator('.switcher').getByRole('button', { name: /Личное/ }).click();
+        await expect(b.page.locator('.space-card')).toContainText('Личное');
 
         assert.deepEqual(g.errors, []);
         assert.deepEqual(b.errors, []);

@@ -909,14 +909,6 @@ body { font-size: 15px; }
 /* Тёплые поверхности платформы + цветные чипы из референсов; анимации на --spring/--ease. */
 .tasks-view { max-width: 1060px; margin: 0 auto; padding: 28px 30px 80px; display: flex; flex-direction: column; gap: 16px; }
 
-/* Композер: страница не создаётся — задача становится отдельной сущностью. */
-.task-composer { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 9px 10px 9px 14px; background: var(--surface);
-  border: 1px solid var(--line); border-radius: var(--card-r);
-  transition: border-color .16s, box-shadow .16s, transform .16s var(--ease); }
-.task-composer:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent), var(--shadow); }
-.task-composer textarea { flex: 1; min-width: min(180px, 100%); border: 0; outline: 0; background: transparent; font-size: 13.5px; color: var(--ink); padding: 4px 0; line-height: 1.45; resize: none; overflow: hidden; overflow-wrap: anywhere; }
-
 /* Пилюли-фильтры со счётчиками, как в референсе offers. */
 .task-pills { display: flex; gap: 8px; flex-wrap: wrap; }
 .task-pill { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 13px; border-radius: 16px;
@@ -970,7 +962,6 @@ body { font-size: 15px; }
 .task-chip.as-btn:hover { background: color-mix(in srgb, var(--tc, var(--muted)) 19%, transparent); }
 .task-chip.as-btn:active { transform: scale(.93); }
 .task-chip.page-chip { color: var(--muted); max-width: 100%; }
-.task-chip.faint-chip { opacity: .75; }
 /* Чип проекта на карточке доски (показывается, когда доска не отфильтрована по этому проекту). */
 .task-chip.task-proj { max-width: 100%; }
 .task-chip.task-proj .proj-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--tc, var(--muted)); }
@@ -1345,31 +1336,74 @@ button.head-text:hover { background: var(--hover); }
   .task-search { margin: 0 6px; }
 }
 
-/* Статус задачи и «Подробности задачи»: путь задачи в виде ленты событий. */
+/* Статус задачи и вложения: чип статуса, файлы с удалением. */
 .board { overflow-x: auto; padding-bottom: 6px; }
 .board-col.folded { flex: 0 0 190px; min-width: 0; }
 .task-status-badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
   background: color-mix(in srgb, var(--tc) 14%, transparent); color: var(--ink); }
-.task-status-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.task-status-bar .btn { display: inline-flex; align-items: center; gap: 5px; }
-.task-details { gap: 12px; }
+.task-status-btn { gap: 7px; font-weight: 600; }
 .task-files { display: flex; flex-wrap: wrap; gap: 6px; }
-.task-file { display: inline-flex; align-items: center; gap: 6px; padding: 4px 4px 4px 9px; border: 1px solid var(--line); border-radius: 8px; font-size: 12.5px; max-width: 100%; }
+.task-file { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 4px 0 9px; border: 1px solid var(--line); border-radius: 8px; font-size: 12.5px; max-width: 100%; }
 .task-file a { color: var(--ink); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-file a:hover { text-decoration: underline; }
 .task-file .icon-btn { width: 20px; height: 20px; }
-.task-comment-box { display: flex; flex-direction: column; gap: 8px; }
-.task-comment-box .btn { display: inline-flex; align-items: center; gap: 5px; }
-.task-timeline { list-style: none; margin: 4px 0 0; padding: 0; }
-.task-event { position: relative; display: flex; gap: 12px; padding-bottom: 18px; }
-.task-event:not(:last-child)::before { content: ''; position: absolute; left: 11px; top: 26px; bottom: 2px; width: 2px; border-radius: 1px; background: var(--line); }
-.task-event-ico { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%;
-  background: var(--tc); color: #fff; }
-.task-event-body { min-width: 0; flex: 1; padding-top: 2px; }
-.task-event-title { font-size: 13.5px; color: var(--ink); }
-.task-event-meta { margin-top: 3px; font-size: 12px; color: var(--muted); }
-.task-event-meta b { font-weight: 600; color: var(--ink); }
-.task-event-quote { margin: 8px 0 0; padding: 10px 14px; border: 1px solid var(--line); border-left: 3px solid var(--line); border-radius: 8px;
-  background: var(--surface); box-shadow: 0 1px 2px rgba(0,0,0,.05); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.task-event-file { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12.5px; color: var(--accent); text-decoration: none; }
-.task-event-file:hover { text-decoration: underline; }
+
+
+/* Компактная работа с задачами: узкий список и двухколоночная карточка в духе Jira. */
+.task-split { grid-template-columns: minmax(240px, 300px) minmax(0, 1fr); }
+.task-list { border-right: 1px solid var(--line); }
+.task-list-heading { padding: 12px 14px; }
+.task-list-group { padding: 7px 14px 5px; }
+.task-list-item { gap: 6px; padding: 12px 14px; border-left-width: 2px; }
+.task-list-item strong { font-size: 13px; line-height: 1.35; }
+.task-list-item time, .task-list-item > .row, .task-list-excerpt { font-size: 11.5px; }
+.task-detail-empty { border-left: 0; }
+.task-detail-inline .task-drawer { padding: 20px 24px; gap: 16px; }
+.task-detail-inline .drawer-title { font-size: 20px; }
+.task-detail-inline .drawer-notes { min-height: 96px; }
+.task-drawer:not(.task-detail-inline .task-drawer) { width: min(760px, calc(100vw - 40px)); padding: 20px 24px; gap: 16px; }
+.task-detail-head { display: flex; align-items: flex-start; gap: 12px; }
+.task-detail-heading { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.task-detail-heading .drawer-title { width: 100%; }
+.task-detail-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 220px); gap: 28px; align-items: start; }
+.task-detail-main { min-width: 0; display: flex; flex-direction: column; gap: 20px; }
+.task-detail-main > * { min-width: 0; }
+.task-detail-meta { display: flex; flex-direction: column; gap: 12px; padding-left: 20px; border-left: 1px solid var(--line); }
+.task-detail-meta .drawer-sec { gap: 2px; }
+.task-meta-label { color: var(--muted); font-size: 12px; }
+.task-detail-meta .drawer-row { min-height: 30px; font-size: 12.5px; }
+.task-dates { display: flex; flex-direction: column; gap: 4px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--faint); font-size: 10.5px; line-height: 1.45; }
+/* Единый масштаб контролов в карточке: кнопки и поля 30px — чуть больше чипов (22px). */
+.task-drawer .btn { min-height: 0; height: 30px; padding: 0 12px; font-size: 12.5px; }
+.task-drawer .input { height: 30px; }
+.task-drawer .drawer-tag-input { height: 30px; }
+.task-create-button { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.task-modal-title { font-size: 18px; font-weight: 650; }
+.task-modal-title + p { margin: 5px 0 0; line-height: 1.45; }
+.task-create-form .modal-body { display: flex; flex-direction: column; gap: 14px; }
+.task-form-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; color: var(--ink); font-size: 12.5px; font-weight: 550; }
+.task-form-field > span b { color: var(--danger); }
+.task-form-field .input, .task-form-field .textarea { width: 100%; color: var(--ink); font-weight: 400; }
+.task-form-field .textarea { resize: vertical; min-height: 104px; line-height: 1.5; }
+.task-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.task-create-form .modal-foot .btn { display: inline-flex; align-items: center; gap: 6px; }
+
+@media (max-width: 1000px) {
+  .task-split { grid-template-columns: minmax(220px, 260px) minmax(0, 1fr); }
+  .task-detail-inline .task-drawer { padding: 18px; }
+  .task-detail-layout { grid-template-columns: minmax(0, 1fr) 180px; gap: 18px; }
+  .task-detail-meta { padding-left: 14px; }
+}
+@media (max-width: 700px) {
+  .task-detail-layout { grid-template-columns: 1fr; }
+  .task-detail-meta { order: -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; padding: 0 0 14px; border-left: 0; border-bottom: 1px solid var(--line); }
+  .task-detail-meta > .drawer-label, .task-detail-meta > .drawer-sec:last-of-type, .task-dates { grid-column: 1 / -1; }
+  .task-drawer:not(.task-detail-inline .task-drawer) { width: 100vw; max-width: 100vw; }
+}
+@media (max-width: 600px) {
+  .task-list { border-right: 0; }
+  .task-form-grid { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .task-create-form *, .task-detail-layout * { animation: none !important; transition: none !important; }
+}

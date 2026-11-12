@@ -37,16 +37,17 @@ test('creation and editing keep text and actions visible in narrow and short win
         }, { token, me });
         const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
         await page.goto(origin + '/app/#/tasks/project');
-        await expect(page.locator('.board-col')).toHaveCount(3);
+        await page.getByRole('button', { name: 'Доска', exact: true }).click();
+        await expect(page.locator('.board-col')).toHaveCount(5);
         await page.evaluate(() => document.fonts.ready);
 
         const longTitle = 'Подготовить подробное описание задачи для команды и проверить все поля '.repeat(5).trim();
-        const composer = page.getByPlaceholder('Новая задача…');
-        await composer.fill(longTitle);
-        assert.ok(await composer.evaluate(el => el.scrollHeight <= el.clientHeight + 1), 'Creation title must grow to show all text');
-        await composer.press('Enter');
+        await page.getByRole('button', { name: 'Создать', exact: true }).click();
+        const createDialog = page.getByRole('dialog', { name: 'Создать задачу' });
+        await createDialog.getByLabel('Название *').fill(longTitle);
+        await createDialog.getByRole('button', { name: 'Создать', exact: true }).click();
         await expect(page.locator('.board-card')).toHaveCount(1);
-        await expect(composer).toHaveValue('');
+        await expect(createDialog).toHaveCount(0);
         await page.locator('.board-card').click();
         const drawer = page.locator('.task-drawer');
         const title = drawer.getByRole('textbox', { name: 'Название задачи', exact: true });

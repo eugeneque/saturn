@@ -47,7 +47,7 @@ test('project roles UI protects architect and makes reader tasks read-only', { t
         await expect(reader.getByRole('region', { name: 'Детали задачи' })).toContainText('Только чтение');
         await reader.getByRole('button', { name: 'Доска', exact: true }).click();
         await expect(reader.locator('.board-card')).toHaveCount(1);
-        await expect(reader.getByPlaceholder('Новая задача…')).toHaveCount(0);
+        await expect(reader.getByRole('button', { name: 'Создать', exact: true })).toHaveCount(0);
         await expect(reader.locator('.board-card')).toHaveAttribute('draggable', 'false');
         await reader.locator('.board-card').click();
         await expect(reader.getByRole('dialog')).toContainText('Только чтение');
@@ -62,7 +62,7 @@ test('project roles UI protects architect and makes reader tasks read-only', { t
         await mod.getByLabel('Права: reader').selectOption('write');
         await expect.poll(async () => (await api('architect', '/v1/w/projects/project/access')).members.find((m: any) => m.id === 'reader').permission).toBe('write');
         await reader.reload();
-        await expect(reader.getByPlaceholder('Новая задача…')).toBeVisible();
+        await expect(reader.getByRole('button', { name: 'Создать', exact: true })).toBeVisible();
         const architect = await openAs('architect');
         await architect.getByTitle('Проекты пространства').click();
         await architect.getByText('Настройки проекта…', { exact: true }).click();

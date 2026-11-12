@@ -359,7 +359,7 @@ export function setAllWidgetsStyle(style) {
 export function createTask(data) {
   const now = Date.now();
   const status = data.status || (data.done ? 'done' : 'todo');
-  const t = { notes: '', done: false, due: null, priority: 'none', spaceId: null, projectId: null, pageId: null, assignee: null, tags: [], subtasks: [], ...data, status, done: status === 'done', id: uid(), created: now, sort: now };
+  const t = { notes: '', done: false, due: null, priority: 'none', spaceId: null, projectId: null, pageId: null, assignee: null, tags: [], subtasks: [], creator: me()?.id || null, ...data, status, done: status === 'done', id: uid(), created: now, sort: now };
   db.tasks.push(t); changed();
   // Номер в проекте назначает сервер (ключи вида SYNT-12 не повторяются) — забираем его из ответа.
   saveTask(t);
