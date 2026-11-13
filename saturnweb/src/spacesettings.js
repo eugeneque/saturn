@@ -7,6 +7,7 @@ import * as S from './store.js';
 import { confirmBox, html, Icon, modal, pickFile, toast, Toggle } from './ui.js';
 import { ProjectTile } from './project-tile.js';
 import { open, prune } from './workspace.js';
+import { configFrom, ProjectWorkSettings } from './workitems.js';
 
 const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? b : c; };
 const SVG_LIMIT = 64 * 1024;
@@ -69,7 +70,14 @@ function NewProject({ spaceId, close, onCreated }) {
   const auto = S.suggestCodes(name, spaceId)[0] || '';
   const value = touched ? code : auto;
   const ok = name.trim() && codeOk(spaceId, value);
-  const submit = (e) => { e.preventDefault(); if (!ok) return; const id = S.createProject(spaceId, name.trim(), value); close(); onCreated?.(id); };
+  const templates = S.projects(spaceId).filter((p) => p.template);
+  const [from, setFrom] = useState('');
+  const submit = (e) => {
+    e.preventDefault(); if (!ok) return;
+    const id = S.createProject(spaceId, name.trim(), value, configFrom(S.folder(from)));
+    close(); onCreated?.(id);
+    if (from) toast('Проект создан из шаблона: типы, поля, правила и версии скопированы');
+  };
   return html`<form onSubmit=${submit}>
     <div class="modal-head"><div style="font-weight:600;font-size:15px">Новый проект</div>
       <div class="muted" style="font-size:12.5px;margin-top:4px">Проект — своя структура папок и страниц, а у его задач — уникальные ключи.</div></div>
@@ -78,6 +86,10 @@ function NewProject({ spaceId, close, onCreated }) {
         <input class="input" value=${name} onInput=${(e) => setName(e.target.value)} placeholder="Например, «Синетрон»" autofocus /></label>
       <div class="col" style="gap:6px"><span class="drawer-label">Код задач</span>
         <${CodeField} spaceId=${spaceId} name=${name} value=${value} onChange=${(v) => { setTouched(true); setCode(v); }} /></div>
+      ${templates.length ? html`<label class="col" style="gap:6px"><span class="drawer-label">Шаблон</span>
+        <select class="input" value=${from} aria-label="Шаблон проекта" onChange=${(e) => setFrom(e.target.value)}>
+          <option value="">Пустой проект</option>${templates.map((p) => html`<option value=${p.id}>${p.name}</option>`)}</select>
+        <span class="muted small">Из шаблона копируются типы элементов, поля, правила переходов, категории, атрибуты и версии.</span></label>` : null}
     </div>
     <div class="modal-foot"><button type="button" class="btn" onClick=${close}>Отмена</button><button class="btn primary" disabled=${!ok}>Создать проект</button></div>
   </form>`;
@@ -322,6 +334,8 @@ function ProjectSettings({ id, close }) {
         <span class="muted small">SVG до 64 КБ</span></div>
         ` : html`<span class="muted small">Основные настройки меняет Архитектор пространства</span>`}
       <${ProjectMembers} p=${p} />
+      <h3 class="wi-settings-title">Рабочие элементы</h3>
+      <${ProjectWorkSettings} p=${p} />
       ${owner ? html`<section class="project-danger"><div><strong>Удалить проект</strong><p class="muted small">Страницы и папки проекта будут удалены без возможности восстановления.</p></div><button class="btn danger-ghost" onClick=${async () => { if (await removeFolder(p)) close(); }}>Удалить проект</button></section>` : null}
     </div>
     <div class="modal-foot"><button class="btn" onClick=${close}>Готово</button></div>

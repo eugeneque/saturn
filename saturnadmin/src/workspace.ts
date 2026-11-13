@@ -7,6 +7,7 @@ import { HttpError, json, Router, str, type Ctx } from './http.ts';
 import { open, seal } from './vault.ts';
 import { mergePage } from './merge.ts';
 import { emit, openStream } from './events.ts';
+import { categoryOf, checkWorkItem, cleanProjectConfig, configChanged, deliver, fieldChanges, STATUSES, webhookLog } from './workitems.ts';
 
 /**
  * Данные веб-версии Saturn: то, что в macOS лежит в базе профиля (Data/Library.swift), здесь — на сервере,
@@ -137,15 +138,16 @@ export function putRecord(userId: string, kind: string, id: string, data: Record
     if (kind === 'task') {
         const status = (t: any) => t.status || (t.done ? 'done' : 'todo');
         const type = !old ? 'task.created' : status(rest) !== status(old)
-            ? (status(rest) === 'done' ? 'task.closed' : 'task.moved')
+            ? (categoryOf(status(rest)) === 'done' ? 'task.closed' : 'task.moved')
             : old.projectId !== rest.projectId ? 'task.moved' : '';
         if (type) logProjectActivity(userId, String(rest.projectId || ''), type, id, String(rest.title || ''), actor);
+        taskEvents(userId, id, old, rest, actor);
     }
     touch(recordAudience(userId, kind, id, rest));
 
 }
 
-export const TASK_STATUSES = ['todo', 'progress', 'done', 'error', 'failed', 'rejected'];
+export const TASK_STATUSES = Object.keys(STATUSES);
 
 /**
  * Путь задачи ведёт сервер: история, комментарии и автор каждого события берутся из прошлой записи и
@@ -156,9 +158,10 @@ function trackTask(old: Record<string, any> | undefined, next: Record<string, an
     const user = one<{ name: string; nickname: string; email: string }>('SELECT name, nickname, email FROM users WHERE id=?', actor);
     const by = { id: actor, name: user?.name || user?.nickname || user?.email || 'Участник' };
     const status = (t: any) => (TASK_STATUSES.includes(t?.status) ? t.status : t?.done ? 'done' : 'todo');
+    const isDone = (t: any) => categoryOf(status(t)) === 'done';
     if (next.status !== undefined && !TASK_STATUSES.includes(String(next.status))) throw new HttpError(400, 'Неизвестный статус задачи');
     // Клиенты, знающие только флаг done (приложения, чек-листы), меняют его без статуса.
-    if (old && next.status === old.status && typeof next.done === 'boolean' && next.done !== (status(old) === 'done')) next.status = next.done ? 'done' : 'todo';
+    if (old && next.status === old.status && typeof next.done === 'boolean' && next.done !== isDone(old)) next.status = next.done ? 'done' : 'todo';
     const history: any[] = Array.isArray(old?.history) ? [...old!.history] : [];
     const log = (type: string, extra: Record<string, unknown> = {}) => history.push({ id: randomBytes(9).toString('base64url'), type, at, by, ...extra });
     if (!old) log('created');
@@ -167,6 +170,7 @@ function trackTask(old: Record<string, any> | undefined, next: Record<string, an
         if ((old.assignee || null) !== (next.assignee || null)) log('assignee', { to: next.assignee || null });
         if ((old.projectId || null) !== (next.projectId || null)) log('project', { to: next.projectId || null });
         if ((old.due || null) !== (next.due || null)) log('due', { to: next.due || null });
+        for (const change of fieldChanges(old, next)) log('field', change);
     }
     const oldComments: any[] = Array.isArray(old?.comments) ? old!.comments : [];
     const comments = [...oldComments];
@@ -194,10 +198,11 @@ function trackTask(old: Record<string, any> | undefined, next: Record<string, an
     next.comments = comments;
     next.files = files;
     next.status = status(next);
-    next.done = next.status === 'done';
+    next.done = isDone(next);
 }
 
 export function deleteRecord(userId: string, kind: string, id: string) {
+    if (kind === 'task') { const t = record(userId, 'task', id); if (t?.projectId) void deliver(projectOf(userId, t.projectId), 'task.deleted', { task: { id, key: taskKeyOf(userId, t), title: t.title } }); }
     const spaceId = kind === 'space' ? id : kind === 'folder' || kind === 'task' ? record(userId, kind, id)?.spaceId : undefined;
     if (spaceId) notifyDeleted(userId, String(spaceId), kind, id);
     touch(spaceId ? spaceUsers(userId, String(spaceId)) : [userId]);
@@ -493,8 +498,11 @@ function assertWritable(owner: string, spaceId: string, userId: string, folderId
 
 /** Код задач проекта: латиница и цифры, 2–5 символов, с буквы. */
 const PROJECT_CODE = /^[A-Z][A-Z0-9]{1,4}$/;
-function checkProject(owner: string, id: string, data: Record<string, unknown>) {
+function checkProject(owner: string, id: string, data: Record<string, unknown>, actor = owner) {
     if (data.type !== 'project') return;
+    cleanProjectConfig(data);
+    if (actor !== owner && configChanged(record(owner, 'folder', id), data) && !isManager(owner, String(data.spaceId), actor))
+        throw new HttpError(403, 'Типы, поля, версии и правила проекта меняют Архитектор и Модераторы');
     if (data.code == null || data.code === '') return;
     const code = String(data.code).toUpperCase();
     if (!PROJECT_CODE.test(code)) throw new HttpError(400, 'Код проекта — от 2 до 5 латинских букв и цифр, начиная с буквы');
@@ -517,12 +525,78 @@ function prepareTask(owner: string, userId: string, id: string, data: Record<str
         const s = scopeOf(owner, String(data.spaceId), userId);
         if (s.allowed && !(data.projectId && s.allowed.includes(String(data.projectId)))) throw new HttpError(403, 'Нет доступа к этому проекту');
     }
+    const project = data.projectId ? record(owner, 'folder', String(data.projectId)) : null;
+    if (data.projectId && (!project || project.type !== 'project' || project.spaceId !== data.spaceId)) throw new HttpError(400, 'Проект не найден');
+    const space = String(data.spaceId || old?.spaceId || '');
+    const members = space ? new Set(spaceUsers(owner, space)) : new Set([owner]);
+    checkWorkItem(old, data, {
+        id, actor: userId, project: project as any, manager: !space || isManager(owner, space, userId),
+        task: (x) => record(owner, 'task', x), isMember: (x) => members.has(x),
+    });
     if (!data.projectId) { delete data.number; return; }
-    const project = record(owner, 'folder', String(data.projectId));
-    if (!project || project.type !== 'project' || project.spaceId !== data.spaceId) throw new HttpError(400, 'Проект не найден');
     if (old && old.projectId === data.projectId && old.number) { data.number = old.number; return; }
     const max = records(owner, 'task').filter((t) => t.projectId === data.projectId).reduce((n, t) => Math.max(n, Number(t.number) || 0), 0);
     data.number = max + 1;
+}
+
+const isManager = (owner: string, space: string, user: string) => ['architect', 'moderator'].includes(memberRole(owner, space, user));
+const projectOf = (owner: string, id: unknown) => { const p = id ? record(owner, 'folder', String(id)) : undefined; return p?.type === 'project' ? (p as any) : null; };
+const taskKeyOf = (owner: string, t: Record<string, any>) => { const p = projectOf(owner, t.projectId); return p?.code && t.number ? `${p.code}-${t.number}` : ''; };
+
+// MARK: - Уведомления и вебхуки задач
+
+db.exec(`CREATE TABLE IF NOT EXISTS w_task_notifications (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL,
+    actor_id TEXT NOT NULL, owner_id TEXT NOT NULL, task_id TEXT NOT NULL, text TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL, read_at INTEGER);
+CREATE INDEX IF NOT EXISTS w_task_notifications_user ON w_task_notifications(user_id, created_at DESC);`);
+
+/** @-упоминание: ник, имя без пробелов или почта до @ — без учёта регистра. */
+function mentioned(owner: string, space: string, text: string) {
+    const handles = new Set([...text.matchAll(/@([\p{L}\p{N}_.-]+)/gu)].map((m) => m[1].toLowerCase().replace(/[.]+$/, '')));
+    if (!handles.size) return [];
+    return spaceUsers(owner, space).filter((id) => {
+        const u = one<{ name: string | null; nickname: string; email: string }>('SELECT name, nickname, email FROM users WHERE id=?', id);
+        if (!u) return false;
+        const names = [u.nickname, (u.name || '').replace(/\s+/g, ''), (u.name || '').split(/\s+/)[0], u.email.split('@')[0]].filter(Boolean).map((x) => x.toLowerCase());
+        return names.some((n) => handles.has(n));
+    });
+}
+function notifyTask(user: string, kind: string, actor: string, owner: string, task: string, text = '') {
+    if (!user || user === actor) return;
+    run('INSERT INTO w_task_notifications (id, user_id, kind, actor_id, owner_id, task_id, text, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', newId(), user, kind, actor, owner, task, text.slice(0, 300), Date.now());
+}
+/** Уведомления участникам (упоминания, назначение, смена статуса) и вебхуки проекта после сохранения задачи. */
+function taskEvents(owner: string, id: string, old: Record<string, any> | undefined, t: Record<string, any>, actor: string) {
+    const space = String(t.spaceId || '');
+    const fresh = (t.comments || []).filter((c: any) => !(old?.comments || []).some((x: any) => x.id === c.id));
+    if (space) {
+        for (const c of fresh) for (const u of mentioned(owner, space, c.text)) notifyTask(u, 'mention', actor, owner, id, c.text);
+        if (t.assignee && t.assignee !== old?.assignee) notifyTask(t.assignee, 'assigned', actor, owner, id, t.title);
+        if (old && old.status !== t.status) for (const u of new Set([t.assignee, t.creator])) if (u) notifyTask(u, 'status', actor, owner, id, t.status);
+    }
+    const project = projectOf(owner, t.projectId);
+    if (!project?.webhooks?.length) return;
+    const payload = { task: { id, key: taskKeyOf(owner, t), title: t.title, type: t.type, status: t.status, assignee: t.assignee || null, versionId: t.versionId || null, parentId: t.parentId || null, fields: t.fields || {} }, actor };
+    if (!old) void deliver(project, 'task.created', payload);
+    else {
+        if (old.status !== t.status) void deliver(project, 'task.status', { ...payload, from: old.status, to: t.status });
+        for (const c of fresh) void deliver(project, 'task.comment', { ...payload, comment: { id: c.id, text: c.text } });
+        void deliver(project, 'task.updated', payload);
+    }
+}
+
+export function taskNotifications(userId: string, limit = 50) {
+    return all<{ id: string; kind: string; actor_id: string; owner_id: string; task_id: string; text: string; created_at: number; read_at: number | null }>(
+        'SELECT * FROM w_task_notifications WHERE user_id=? ORDER BY created_at DESC LIMIT ?', userId, limit).flatMap((n) => {
+        const t = record(n.owner_id, 'task', n.task_id);
+        if (!t || !t.spaceId) return [];
+        try { if (spaceOwner(userId, String(t.spaceId)) !== n.owner_id) return []; } catch { return []; }
+        const s = scopeOf(n.owner_id, String(t.spaceId), userId);
+        if (s.allowed && !(t.projectId && s.allowed.includes(String(t.projectId)))) return [];
+        return [{ id: n.id, kind: 'task.' + n.kind, actorId: n.actor_id, taskId: n.task_id, taskKey: taskKeyOf(n.owner_id, t), taskTitle: t.title || '',
+            preview: n.text, created: n.created_at, read: !!n.read_at }];
+    });
 }
 
 /** Записи встреч, упомянутые на страницах пространств, где состоит пользователь. Только чтение и комментарии. */
@@ -799,14 +873,14 @@ ws.on('POST', '/v1/w/spaces/:id/presence', c => {
 
 /** Участники общих пространств (для назначения задач): владелец + члены. */
 function spaceMembers(userId: string) {
-    const members: Record<string, {id: string; name: string; email: string}[]> = {};
+    const members: Record<string, {id: string; name: string; email: string; role: string}[]> = {};
     for (const sid of teamSpaces(userId)) {
         let owner: string;
         try { owner = spaceOwner(userId, sid); } catch { continue; }
         const ids = [...new Set([owner, ...all<{user_id: string}>('SELECT user_id FROM w_space_members WHERE owner_id = ? AND space_id = ?', owner, sid).map(r => r.user_id)])];
         members[sid] = ids.map((id) => {
             const u = one<{name: string | null; email: string}>('SELECT name, email FROM users WHERE id = ?', id)!;
-            return { id, name: u.name || '', email: u.email };
+            return { id, name: u.name || '', email: u.email, role: memberRole(owner, sid, id) };
         });
     }
     return members;
@@ -861,7 +935,7 @@ ws.on('POST', '/v1/w/records', (c) => {
             if (data.type === 'project' && !existing) throw new HttpError(403, 'Проекты создаёт владелец пространства');
             assertWritable(owner, String(data.spaceId), user.id, data.type === 'project' ? id : (data.parentId as string | null));
         }
-        checkProject(owner, id, data);
+        checkProject(owner, id, data, user.id);
         if (!existing && record(owner, 'folder', id)) throw new HttpError(409, 'Идентификатор уже занят');
         if (data.parentId) { const parent = record(owner, 'folder', idOf(data.parentId)); if (!parent || parent.spaceId !== data.spaceId || parent.id === id) throw new HttpError(400, 'Неверная родительская папка'); }
         if (data.type === 'project' && data.parentId) throw new HttpError(400, 'Проект создаётся только в корне пространства');
@@ -910,7 +984,7 @@ ws.on('POST', '/v1/w/batch', (c) => {
                 if (kind === 'task') { owner = taskOwner(user.id, id, data.spaceId); prepareTask(owner, user.id, id, data); }
                 if (kind === 'folder') {
                     try { owner = itemOwner(user.id, 'folder', id); } catch { owner = spaceOwner(user.id, idOf(data.spaceId)); }
-                    checkProject(owner, id, data);
+                    checkProject(owner, id, data, user.id);
                 }
                 const { shared: _shared, ...clean } = data;
                 putRecord(owner, kind, id, clean, typeof op.sort === 'number' ? op.sort : undefined, user.id);
@@ -1291,6 +1365,7 @@ ws.on('POST', '/v1/w/sync', (c) => {
                 if (existing && (existing !== owner || record(existing, kind, id)?.spaceId !== data.spaceId)) throw new HttpError(400, 'Перенос папки между пространствами невозможен');
                 if (data.parentId) { const parent = record(owner, kind, idOf(data.parentId)); if (!parent || parent.spaceId !== data.spaceId || parent.id === id) throw new HttpError(400, 'Неверная родительская папка'); }
                 if (data.type === 'project' && data.parentId) throw new HttpError(400, 'Проект создаётся только в корне пространства');
+                if (data.type === 'project' || record(owner, kind, id)?.type === 'project') checkProject(owner, id, { ...record(owner, kind, id), ...data }, user.id);
             }
             if (op.deleted) {
                 removeRecord(owner, kind, id, user.id);
@@ -1429,6 +1504,23 @@ function assertRecordWritable(owner: string, kind: string, id: string, data: Rec
         assertWritable(owner, String(value.spaceId || old?.spaceId || ''), actor, folder);
     }
 }
+
+/** Вебхуки проекта: журнал последних доставок и проверочное событие. Только Архитектор и Модераторы. */
+function managedProject(c: Ctx) {
+    const user = member(c), id = idOf(c.params.id), owner = itemOwner(user.id, 'folder', id);
+    const p = projectOf(owner, id);
+    if (!p) throw new HttpError(404, 'Проект не найден');
+    if (!isManager(owner, String(p.spaceId), user.id)) throw new HttpError(403, 'Вебхуки настраивают Архитектор и Модераторы');
+    return { user, owner, p };
+}
+ws.on('GET', '/v1/w/projects/:id/webhooks/log', c => json(c.res, 200, { log: webhookLog(managedProject(c).p.id) }));
+ws.on('POST', '/v1/w/projects/:id/webhooks/test', async c => {
+    const { p, user } = managedProject(c);
+    const hook = str(c.body.hookId, 40);
+    if (!p.webhooks?.some((w: any) => w.id === hook)) throw new HttpError(404, 'Вебхук не найден — сохраните его');
+    const [status] = await deliver(p, 'ping', { actor: user.id, message: 'Проверка вебхука Saturn' }, hook);
+    json(c.res, 200, { status });
+});
 
 ws.on('GET', '/v1/w/projects/:id/access', c => {
     const user = member(c), id = idOf(c.params.id), owner = itemOwner(user.id, 'folder', id);

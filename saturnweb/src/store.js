@@ -265,8 +265,9 @@ export function suggestCodes(name, spaceId, exceptId = null) {
   for (let i = 2; unique.length < 3 && i < 10; i++) { const c = (consonants(all).slice(0, 3) + i).slice(0, 5); if (valid(c) && !unique.includes(c)) unique.push(c); }
   return unique.slice(0, 4);
 }
-export function createProject(spaceId, name, code) {
-  return createFolder(spaceId, null, name, 'project', { code: (code || '').toUpperCase() });
+export function createProject(spaceId, name, code, config = {}) {
+  const extra = Object.fromEntries(Object.entries(config).filter(([, v]) => v !== undefined));
+  return createFolder(spaceId, null, name, 'project', { ...extra, code: (code || '').toUpperCase() });
 }
 /** Ключ задачи: SYNT-12; у задачи без проекта ключа нет. */
 export function taskKey(t) {
@@ -414,7 +415,7 @@ function saveTask(t) {
   taskSeq.set(t.id, seq);
   return putRecord('task', t, t.sort).then((r) => {
     if (!r || taskSeq.get(t.id) !== seq) return;
-    for (const k of ['number', 'history', 'comments', 'files', 'status', 'done']) t[k] = r[k];
+    for (const k of ['number', 'history', 'comments', 'files', 'status', 'done', 'type', 'fields', 'relations', 'parentId', 'versionId', 'categoryId', 'start']) t[k] = r[k];
     changed();
   });
 }

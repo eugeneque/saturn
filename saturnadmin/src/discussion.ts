@@ -1,7 +1,7 @@
 import { member } from './api.ts';
 import { all, db, one, run, tx } from './db.ts';
 import { HttpError, json, str } from './http.ts';
-import { assertPageWritable, logPageActivity, newId, pageAccess, pageRow, setting, ws } from './workspace.ts';
+import { assertPageWritable, logPageActivity, newId, pageAccess, pageRow, setting, taskNotifications, ws } from './workspace.ts';
 
 /**
  * Обсуждение страницы: комментарии в конце документа, ответы на них, эмодзи-реакции и уведомления об ответах.
@@ -155,7 +155,10 @@ export function notifications(userId: string, limit = 50) {
             commentId: n.comment_id, preview: n.text.replace(/\s+/g, ' ').slice(0, 160), created: n.created_at, read: !!n.read_at,
         });
     }
-    return { notifications: out, unread: out.filter((n) => !n.read).length };
+    // Упоминания, назначения и смена статуса в задачах — в той же ленте «Входящих».
+    const tasks = taskNotifications(userId, limit).map((n) => ({ ...n, actor: person(n.actorId) }));
+    const merged = [...out, ...tasks].sort((a, b) => b.created - a.created).slice(0, limit);
+    return { notifications: merged, unread: merged.filter((n) => !n.read).length };
 }
 
 // MARK: - Маршруты
@@ -233,7 +236,7 @@ ws.on('GET', '/v1/w/notifications', (c) => {
 ws.on('POST', '/v1/w/notifications/read', (c) => {
     const user = member(c);
     const ids = Array.isArray(c.body.ids) ? c.body.ids.slice(0, 200).map((v) => str(v, 100)).filter(Boolean) : null;
-    if (ids) for (const id of ids) run('UPDATE w_notifications SET read_at=? WHERE id=? AND user_id=? AND read_at IS NULL', Date.now(), id, user.id);
-    else run('UPDATE w_notifications SET read_at=? WHERE user_id=? AND read_at IS NULL', Date.now(), user.id);
+    if (ids) for (const id of ids) for (const table of ['w_notifications', 'w_task_notifications']) run(`UPDATE ${table} SET read_at=? WHERE id=? AND user_id=? AND read_at IS NULL`, Date.now(), id, user.id);
+    else for (const table of ['w_notifications', 'w_task_notifications']) run(`UPDATE ${table} SET read_at=? WHERE user_id=? AND read_at IS NULL`, Date.now(), user.id);
     json(c.res, 200, notifications(user.id));
 });

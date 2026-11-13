@@ -15,7 +15,7 @@ async function poll() {
     if (known) {
       const fresh = list.filter((n) => !n.read && !known.has(n.id));
       if (fresh.length === 1) toast(`${fresh[0].actor.name} ${verb(fresh[0])}: «${clip(fresh[0].preview, 60)}»`);
-      else if (fresh.length > 1) toast(`Новых ответов на ваши комментарии: ${fresh.length}`);
+      else if (fresh.length > 1) toast(`Новых уведомлений: ${fresh.length}`);
     }
     known = new Set(list.map((n) => n.id));
     if (JSON.stringify(list) !== JSON.stringify(S.db.notifications)) { S.db.notifications = list; S.changed(); }
@@ -30,7 +30,7 @@ export function startNotifications() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') poll(); });
 }
 
-export const verb = (n) => (n.kind === 'reply' ? 'ответил(а) на ваш комментарий' : 'написал(а) комментарий');
+export const verb = (n) => ({ reply: 'ответил(а) на ваш комментарий', 'task.mention': 'упомянул(а) вас в задаче', 'task.assigned': 'назначил(а) вам задачу', 'task.status': 'изменил(а) статус задачи' }[n.kind] || 'написал(а) комментарий');
 const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
 /** Отметить прочитанными: конкретные или все. */

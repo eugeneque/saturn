@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+
+process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'saturn-workitems-'));
+process.env.ADMIN_EMAILS = 'owner@saturn.test';
+delete process.env.SMTP_URL;
+
+const { createApp } = await import('../src/app.ts');
+const { run } = await import('../src/db.ts');
+const { createSession } = await import('../src/auth.ts');
+const { signBody } = await import('../src/workitems.ts');
+
+const server = createApp();
+let base = '';
+let owner = '', dev = '', mod = '';
+
+async function call(path: string, body?: object, auth = owner) {
+    const r = await fetch(base + path, {
+        method: body ? 'POST' : 'GET',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${auth}` },
+        body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await r.json();
+    if (!r.ok) throw Object.assign(new Error(data.error), { status: r.status });
+    return data;
+}
+const put = (id: string, data: object, auth = owner) => call('/v1/w/records', { kind: 'task', id, data: { spaceId: 'team', projectId: 'meter', ...data } }, auth);
+const task = async (id: string, auth = owner) => (await call('/v1/w/bootstrap', undefined, auth)).task.find((t: any) => t.id === id);
+
+function signup(id: string, email: string, name: string) {
+    run('INSERT INTO users(id, email, name, created_at, onboarded_at) VALUES(?, ?, ?, ?, ?)', id, email, name, Date.now(), Date.now());
+    run("INSERT INTO beta_requests(user_id, status, created_at) VALUES(?, 'approved', ?)", id, Date.now());
+    return createSession('app', id, '', 'web');
+}
+
+before(async () => {
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => ((base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`), r())));
+    owner = signup('owner', 'owner@saturn.test', 'Анна Архитектор');
+    dev = signup('dev', 'ivan@saturn.test', 'Иван Разработчик');
+    mod = signup('mod', 'olga@saturn.test', 'Ольга Модератор');
+    await call('/v1/w/records', { kind: 'space', id: 'team', data: { name: 'Миртек', type: 'team' } });
+    await call('/v1/w/records', { kind: 'folder', id: 'meter', data: { spaceId: 'team', parentId: null, name: 'Счётчик', type: 'project', code: 'MTR' } });
+    await call('/v1/w/records', { kind: 'folder', id: 'other', data: { spaceId: 'team', parentId: null, name: 'Модем', type: 'project', code: 'MDM' } });
+    for (const [token, email] of [[dev, 'ivan@saturn.test'], [mod, 'olga@saturn.test']]) {
+        await call('/v1/w/invites', { spaceId: 'team', email });
+        const invite = (await call('/v1/w/invites', undefined, token)).invitations[0];
+        await call(`/v1/w/invites/${invite.id}/respond`, { action: 'accept' }, token);
+    }
+    await call('/v1/w/spaces/team/role', { userId: 'mod', role: 'moderator' });
+});
+after(() => server.close());
+
+test('настройки проекта: типы, поля, версии и правила меняют только Архитектор и Модераторы', async () => {
+    const project = { spaceId: 'team', parentId: null, name: 'Счётчик', type: 'project', code: 'MTR',
+        types: ['task', 'requirement', 'defect', 'testrun'],
+        fields: [
+            { id: 'ext', name: 'Внешний идентификатор', kind: 'text', required: true, types: ['requirement'] },
+            { id: 'variant', name: 'Вариант исполнения', kind: 'list', options: ['RS-485', 'PLC'] },
+            { id: 'weight', name: 'Вес', kind: 'number' },
+            { id: 'owner', name: 'Ответственный', kind: 'user' },
+        ],
+        typeConfig: { defect: { required: ['versionId'] } },
+        versions: [{ id: 'v1', name: '1.0', date: Date.now() + 864e5, status: 'open' }, { id: 'v0', name: '0.9', status: 'closed' }],
+        categories: [{ id: 'metro', name: 'Метрология' }],
+        attributes: { customer: 'Россети', variant: 'Однофазный', standards: ['ГОСТ 31818.11', 'ГОСТ 31819.21', 'ГОСТ 31818.11'] },
+        rules: { statusOwnerOnly: true, approveModerators: true, restrictedTypes: ['requirement'] } };
+    await assert.rejects(call('/v1/w/records', { kind: 'folder', id: 'meter', data: project }, dev), { status: 403 });
+    const saved = await call('/v1/w/records', { kind: 'folder', id: 'meter', data: project }, mod);
+    assert.deepEqual(saved.attributes.standards, ['ГОСТ 31818.11', 'ГОСТ 31819.21']);
+    // Участник с правом записи меняет то, что не относится к настройкам (например, обложку).
+    await call('/v1/w/records', { kind: 'folder', id: 'meter', data: { ...saved, cover: { kind: 'color' } } }, dev);
+    await assert.rejects(call('/v1/w/records', { kind: 'folder', id: 'meter', data: { ...saved, fields: [{ id: 'x', name: 'X', kind: 'list', options: [] }] } }), { status: 400 });
+});
+
+test('типы, жизненный цикл, обязательные и собственные поля', async () => {
+    // Требования создают только Модераторы; у требования обязателен внешний идентификатор.
+    await assert.rejects(put('r1', { title: 'Точность 1.0', type: 'requirement' }, dev), { status: 403 });
+    await assert.rejects(put('r1', { title: 'Точность 1.0', type: 'requirement' }, mod), /Внешний идентификатор/);
+    const r1 = await put('r1', { title: 'Точность 1.0', type: 'requirement', fields: { ext: 'REQ-001', variant: 'PLC', weight: '2.5', junk: 1 } }, mod);
+    assert.equal(r1.status, 'draft');
+    assert.deepEqual(r1.fields, { ext: 'REQ-001', variant: 'PLC', weight: 2.5 });
+    await assert.rejects(put('r1', { title: 'Точность 1.0', type: 'requirement', fields: { ext: 'REQ-001', variant: 'Wi-Fi' } }, mod), /не входит в список/);
+    await assert.rejects(put('r1', { title: 'Точность 1.0', type: 'requirement', fields: { ext: '' } }, mod), /Внешний идентификатор/);
+    await assert.rejects(put('r1', { title: 'x', type: 'release' }, mod), /не используется/);
+
+    // Дефект без версии не сохраняется; в закрытую версию — тоже.
+    await assert.rejects(put('d1', { title: 'Сбой RTC', type: 'defect' }, dev), /Версия/);
+    await assert.rejects(put('d1', { title: 'Сбой RTC', type: 'defect', versionId: 'v0' }, dev), /закрыта/);
+    const d1 = await put('d1', { title: 'Сбой RTC', type: 'defect', versionId: 'v1', assignee: 'dev', categoryId: 'metro' }, dev);
+    assert.equal(d1.status, 'new');
+
+    // Переходы строго по циклу; статус меняет только исполнитель; закрывают Модераторы.
+    await assert.rejects(put('d1', { ...d1, status: 'verified' }, dev), /переход/);
+    const before = await task('d1', dev);
+    await call('/v1/w/records', { kind: 'task', id: 'd1', data: { ...before, status: 'progress' } }, dev);
+    let d = await task('d1', dev);
+    await call('/v1/w/records', { kind: 'task', id: 'd1', data: { ...d, status: 'fixed' } }, dev);
+    d = await task('d1', dev);
+    await call('/v1/w/records', { kind: 'task', id: 'd1', data: { ...d, status: 'verified' } }, dev).then(() => assert.fail('исполнитель не подтверждает'), (e) => assert.match(e.message, /Подтверждают/));
+    await call('/v1/w/records', { kind: 'task', id: 'd1', data: { ...d, status: 'verified' } }, mod);
+    d = await task('d1', dev);
+    assert.equal(d.status, 'verified');
+    assert.equal(d.done, true);
+
+    // Обычная задача: чужой статус менять нельзя (правило владельца), исполнитель — может.
+    const t = await put('t1', { title: 'Разметка платы', assignee: 'mod' }, owner);
+    await assert.rejects(call('/v1/w/records', { kind: 'task', id: 't1', data: { ...t, status: 'progress' } }, dev), /исполнитель/);
+});
+
+test('иерархия, связи между проектами и история по каждому полю', async () => {
+    const parent = await put('p1', { title: 'Требования заказчика', fields: {} });
+    const child = await put('c1', { title: 'Технические требования', parentId: 'p1' });
+    assert.equal(child.parentId, 'p1');
+    await assert.rejects(put('p1', { ...parent, parentId: 'c1' }), /потомка/);
+    await assert.rejects(put('c1', { ...child, parentId: 'missing' }), /Родительский/);
+
+    // Связь с элементом другого проекта (общее требование для двух изделий).
+    await call('/v1/w/records', { kind: 'task', id: 'm1', data: { title: 'Общий протокол', spaceId: 'team', projectId: 'other' } });
+    const linked = await put('c1', { ...child, relations: [{ type: 'relates', to: 'm1' }, { type: 'blocks', to: 'p1' }, { type: 'relates', to: 'm1' }] });
+    assert.deepEqual(linked.relations, [{ type: 'relates', to: 'm1' }, { type: 'blocks', to: 'p1' }]);
+    await assert.rejects(put('c1', { ...linked, relations: [{ type: 'causes', to: 'p1' }] }), /тип связи/);
+    await assert.rejects(put('c1', { ...linked, relations: [{ type: 'relates', to: 'c1' }] }), /самим собой/);
+
+    const edited = await put('c1', { ...linked, title: 'ТТ: точность', notes: 'Критерий приёмки: класс 1', fields: { weight: 3 }, start: Date.now() });
+    const fields = edited.history.filter((e: any) => e.type === 'field').map((e: any) => e.field);
+    assert.ok(fields.includes('title') && fields.includes('notes') && fields.includes('relations') && fields.includes('fields.weight') && fields.includes('start'), fields.join());
+    const title = edited.history.find((e: any) => e.field === 'title');
+    assert.deepEqual([title.from, title.to, title.by.id], ['Технические требования', 'ТТ: точность', 'owner']);
+});
+
+test('упоминания и назначения приходят во «Входящие»', async () => {
+    const t = await put('n1', { title: 'Проверить пломбу' });
+    await put('n1', { ...t, assignee: 'dev', comments: [{ id: 'c1', text: '@ivan посмотри, пожалуйста. @Ольга тоже' }] });
+    const forDev = (await call('/v1/w/notifications', undefined, dev)).notifications.filter((n: any) => n.taskId === 'n1').map((n: any) => n.kind).sort();
+    assert.deepEqual(forDev, ['task.assigned', 'task.mention']);
+    const forMod = (await call('/v1/w/notifications', undefined, mod)).notifications.filter((n: any) => n.taskId === 'n1');
+    assert.equal(forMod[0].kind, 'task.mention');
+    assert.equal(forMod[0].taskKey, 'MTR-' + (await task('n1')).number);
+    await call('/v1/w/notifications/read', { ids: [forMod[0].id] }, mod);
+    assert.equal((await call('/v1/w/notifications', undefined, mod)).notifications.find((n: any) => n.id === forMod[0].id).read, true);
+});
+
+test('вебхуки: подписанные события о задачах и проверка доставки', async () => {
+    const got: { headers: any; body: string }[] = [];
+    const hook = createServer((req, res) => { let b = ''; req.on('data', (d) => (b += d)); req.on('end', () => { got.push({ headers: req.headers, body: b }); res.end('ok'); }); });
+    await new Promise<void>((r) => hook.listen(0, '127.0.0.1', () => r()));
+    const url = `http://127.0.0.1:${(hook.address() as AddressInfo).port}/saturn`;
+    const p = (await call('/v1/w/bootstrap')).folder.find((f: any) => f.id === 'meter');
+    await assert.rejects(call('/v1/w/records', { kind: 'folder', id: 'meter', data: { ...p, webhooks: [{ id: 'h', url: 'ftp://x' }] } }), /http/);
+    await call('/v1/w/records', { kind: 'folder', id: 'meter', data: { ...p, webhooks: [{ id: 'ci', url, secret: 's3cret', events: ['task.created', 'task.status'] }] } });
+    assert.deepEqual(await call('/v1/w/projects/meter/webhooks/test', { hookId: 'ci' }), { status: 200 });
+    await assert.rejects(call('/v1/w/projects/meter/webhooks/test', { hookId: 'ci' }, dev), { status: 403 });
+    const t = await put('w1', { title: 'Сборка 512' });
+    await put('w1', { ...t, status: 'progress' });
+    for (let i = 0; i < 50 && got.length < 3; i++) await new Promise((r) => setTimeout(r, 20));
+    hook.close();
+    assert.deepEqual(got.map((g) => g.headers['x-saturn-event']), ['ping', 'task.created', 'task.status']);
+    const last = got[2];
+    assert.equal(last.headers['x-saturn-signature'], signBody('s3cret', last.body));
+    assert.equal(JSON.parse(last.body).to, 'progress');
+    assert.equal((await call('/v1/w/projects/meter/webhooks/log')).log.length, 3);
+});

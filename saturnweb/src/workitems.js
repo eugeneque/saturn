@@ -1,0 +1,735 @@
+// Рабочие элементы проекта (по образцу OpenProject): типы со своим жизненным циклом, собственные поля,
+// иерархия и типизированные связи, версии, категории, сохранённые фильтры с группировкой, таблица с экспортом
+// (CSV, Excel, PDF) и диаграмма Ганта. Правила проверяет сервер (saturnadmin/src/workitems.ts) — здесь их зеркало для интерфейса.
+import { useState } from '../vendor/preact-htm.js';
+import { api } from './api.js';
+import * as S from './store.js';
+import { confirmBox, html, Icon, menu, popover, promptBox, toast } from './ui.js';
+
+// MARK: - Справочники
+
+export const TYPES = {
+  task: { title: 'Задача', plural: 'Задачи', icon: 'circle-check', color: '#1F8A8A' },
+  requirement: { title: 'Требование', plural: 'Требования', icon: 'scroll', color: '#4D7CDB' },
+  clarification: { title: 'Запрос уточнения', plural: 'Запросы уточнения', icon: 'message-circle-question', color: '#8F80FF' },
+  defect: { title: 'Дефект', plural: 'Дефекты', icon: 'triangle-alert', color: '#FF6B5C' },
+  testrun: { title: 'Тест-прогон', plural: 'Тест-прогоны', icon: 'badge-check', color: '#30A46C' },
+  release: { title: 'Релиз', plural: 'Релизы', icon: 'package-open', color: '#D9751B' },
+};
+export const TYPE_IDS = Object.keys(TYPES);
+
+/** Все статусы: категория (очередь, в работе, готово, закрыто) задаёт колонку доски и флаг done. */
+export const STATUS = {
+  todo: { title: 'К выполнению', color: 'var(--muted)', cat: 'queue' },
+  progress: { title: 'В работе', color: '#E0A21B', cat: 'active' },
+  done: { title: 'Выполнено', color: '#30D158', cat: 'done' },
+  error: { title: 'Ошибки', color: '#FF6B5C', cat: 'active' },
+  failed: { title: 'Не выполнено', color: '#8E8E93', cat: 'closed' },
+  rejected: { title: 'Отклонено', color: '#8E8E93', cat: 'closed' },
+  draft: { title: 'Черновик', color: 'var(--muted)', cat: 'queue' },
+  review: { title: 'На согласовании', color: '#8F80FF', cat: 'active' },
+  approved: { title: 'Утверждено', color: '#4DA8FF', cat: 'active' },
+  implemented: { title: 'Реализовано', color: '#E0A21B', cat: 'active' },
+  verified: { title: 'Проверено', color: '#30D158', cat: 'done' },
+  open: { title: 'Открыт', color: 'var(--muted)', cat: 'queue' },
+  answered: { title: 'Ответ дан', color: '#4DA8FF', cat: 'active' },
+  closed: { title: 'Закрыт', color: '#30D158', cat: 'done' },
+  new: { title: 'Новый', color: 'var(--muted)', cat: 'queue' },
+  fixed: { title: 'Исправлен', color: '#4DA8FF', cat: 'active' },
+  planned: { title: 'Запланирован', color: 'var(--muted)', cat: 'queue' },
+  running: { title: 'Выполняется', color: '#E0A21B', cat: 'active' },
+  passed: { title: 'Пройден', color: '#30D158', cat: 'done' },
+  released: { title: 'Выпущен', color: '#30D158', cat: 'done' },
+};
+/** У тест-прогона «Ошибки» читается как «Провален». */
+const STATUS_BY_TYPE = { testrun: { error: 'Провален' } };
+export const statusTitle = (s, type) => STATUS_BY_TYPE[type]?.[s] || STATUS[s]?.title || s;
+export const typeOf = (t) => (TYPES[t?.type] ? t.type : 'task');
+export const statusOf = (t) => (STATUS[t?.status] ? t.status : t?.done ? 'done' : 'todo');
+export const categoryOf = (t) => STATUS[statusOf(t)]?.cat || 'queue';
+export const isOpen = (t) => ['queue', 'active'].includes(categoryOf(t));
+
+const T = (to, label, icon, primary) => ({ to, label, icon, primary });
+/** Жизненный цикл: разрешённые переходы из каждого статуса. Первый — основной. */
+export const WORKFLOWS = {
+  task: { initial: 'todo', transitions: {
+    todo: [T('progress', 'Взять в работу', 'play', true)],
+    progress: [T('done', 'Выполнено', 'circle-check', true), T('error', 'Ошибки', 'triangle-alert'), T('failed', 'Не выполнено', 'x'),
+      T('rejected', 'Отклонено', 'hand'), T('todo', 'Вернуть в очередь', 'rotate-cw')],
+    error: [T('progress', 'Взять в работу', 'play', true)],
+    done: [T('todo', 'Переоткрыть', 'rotate-cw')], failed: [T('todo', 'Переоткрыть', 'rotate-cw')], rejected: [T('todo', 'Переоткрыть', 'rotate-cw')],
+  } },
+  requirement: { initial: 'draft', transitions: {
+    draft: [T('review', 'На согласование', 'send', true), T('rejected', 'Отклонить', 'hand')],
+    review: [T('approved', 'Утвердить', 'badge-check', true), T('draft', 'Вернуть на доработку', 'rotate-cw'), T('rejected', 'Отклонить', 'hand')],
+    approved: [T('implemented', 'Реализовано', 'circle-check', true), T('draft', 'Вернуть в черновик', 'rotate-cw')],
+    implemented: [T('verified', 'Подтвердить проверку', 'badge-check', true), T('approved', 'Вернуть в утверждённые', 'rotate-cw')],
+    verified: [T('approved', 'Переоткрыть', 'rotate-cw')], rejected: [T('draft', 'Вернуть в черновик', 'rotate-cw')],
+  } },
+  clarification: { initial: 'open', transitions: {
+    open: [T('answered', 'Ответ дан', 'reply', true), T('rejected', 'Отклонить', 'hand')],
+    answered: [T('closed', 'Закрыть', 'circle-check', true), T('open', 'Переоткрыть', 'rotate-cw')],
+    closed: [T('open', 'Переоткрыть', 'rotate-cw')], rejected: [T('open', 'Переоткрыть', 'rotate-cw')],
+  } },
+  defect: { initial: 'new', transitions: {
+    new: [T('progress', 'Взять в работу', 'play', true), T('rejected', 'Отклонить', 'hand')],
+    progress: [T('fixed', 'Исправлено', 'circle-check', true), T('new', 'Вернуть в новые', 'rotate-cw')],
+    fixed: [T('verified', 'Проверено', 'badge-check', true), T('progress', 'Не исправлено', 'triangle-alert')],
+    verified: [T('closed', 'Закрыть', 'circle-check', true), T('progress', 'Вернуть в работу', 'rotate-cw')],
+    closed: [T('progress', 'Переоткрыть', 'rotate-cw')], rejected: [T('new', 'Вернуть в новые', 'rotate-cw')],
+  } },
+  testrun: { initial: 'planned', transitions: {
+    planned: [T('running', 'Запустить', 'play', true)],
+    running: [T('passed', 'Пройден', 'circle-check', true), T('error', 'Провален', 'triangle-alert'), T('planned', 'Вернуть в план', 'rotate-cw')],
+    passed: [T('planned', 'Повторить', 'rotate-cw')], error: [T('running', 'Перезапустить', 'play', true)],
+  } },
+  release: { initial: 'planned', transitions: {
+    planned: [T('progress', 'Начать подготовку', 'play', true)],
+    progress: [T('released', 'Выпустить', 'package-open', true), T('planned', 'Вернуть в план', 'rotate-cw')],
+    released: [T('progress', 'Вернуть в подготовку', 'rotate-cw')],
+  } },
+};
+export const transitionsOf = (t) => WORKFLOWS[typeOf(t)].transitions[statusOf(t)] || [];
+export const canMove = (t, to) => transitionsOf(t).some((x) => x.to === to);
+export const statusesOfType = (type) => {
+  const w = WORKFLOWS[type] || WORKFLOWS.task;
+  return [...new Set([w.initial, ...Object.keys(w.transitions)])];
+};
+
+/** Связи и их обратные подписи (как видит связь второй элемент). */
+export const RELATIONS = {
+  relates: { title: 'Относится к', back: 'Относится к', icon: 'link' },
+  blocks: { title: 'Блокирует', back: 'Заблокирован', icon: 'lock-keyhole' },
+  follows: { title: 'Следует за', back: 'Предшествует', icon: 'arrow-up-right' },
+  duplicates: { title: 'Дублирует', back: 'Дублируется', icon: 'copy' },
+};
+
+export const FIELD_KINDS = { text: 'Текст', number: 'Число', date: 'Дата', list: 'Список', multi: 'Множественный выбор', user: 'Пользователь' };
+export const BUILTIN = { notes: 'Описание', assignee: 'Исполнитель', due: 'Срок', start: 'Начало', priority: 'Приоритет', versionId: 'Версия', categoryId: 'Категория', parentId: 'Родитель' };
+
+// MARK: - Проект и права
+
+export const enabledTypes = (p) => {
+  const list = (p?.types || []).filter((x) => TYPES[x]);
+  return list.length ? list : TYPE_IDS;
+};
+export const fieldsFor = (p, type) => (p?.fields || []).filter((f) => !f.types?.length || f.types.includes(type));
+export const requiredFor = (p, type) => [...(p?.typeConfig?.[type]?.required || []), ...fieldsFor(p, type).filter((f) => f.required).map((f) => 'fields.' + f.id)];
+export const version = (p, id) => (p?.versions || []).find((v) => v.id === id);
+export const category = (p, id) => (p?.categories || []).find((c) => c.id === id);
+
+/** Архитектор (создатель) или Модератор пространства — им доступны настройки проекта. */
+export function isManager(space) {
+  if (!space) return false;
+  if (S.isSpaceOwner(space)) return true;
+  const me = S.me()?.id;
+  return ['architect', 'moderator'].includes((S.db.members[space.id] || []).find((m) => m.id === me)?.role);
+}
+
+const uidShort = () => Math.random().toString(36).slice(2, 10);
+const fmtDate = (ms) => (ms ? new Date(ms).toLocaleDateString('ru', { day: 'numeric', month: 'short', year: new Date(ms).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' }) : '');
+const isoDate = (ms) => { if (!ms) return ''; const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const fromIso = (s) => { if (!s) return null; const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d, 12).getTime(); };
+export const memberName = (space, id) => { const m = (S.db.members[space?.id] || []).find((x) => x.id === id); return m ? m.name || m.email : ''; };
+
+/** Значение поля в читаемом виде — для таблицы, экспорта и истории. */
+export function fieldText(f, v, space) {
+  if (v == null || v === '' || (Array.isArray(v) && !v.length)) return '';
+  if (f.kind === 'date') return fmtDate(Number(v));
+  if (f.kind === 'multi') return [].concat(v).join(', ');
+  if (f.kind === 'user') return memberName(space, v) || 'Участник';
+  return String(v);
+}
+
+// MARK: - Значки
+
+export const TypeBadge = ({ t, type, label = false, size = 12 }) => {
+  const m = TYPES[type || typeOf(t)];
+  return html`<span class=${'wi-type' + (label ? ' with-label' : '')} style=${{ '--tc': m.color }} title=${m.title}><${Icon} name=${m.icon} size=${size} />${label ? html`<span>${m.title}</span>` : null}</span>`;
+};
+export const StatusDot = ({ t }) => html`<span class="wi-status"><span class="board-dot" style=${{ background: STATUS[statusOf(t)].color }}></span>${statusTitle(statusOf(t), typeOf(t))}</span>`;
+
+// MARK: - Свойства элемента в карточке
+
+const Row = ({ icon, label, children, req }) => html`
+  <div class="tp-row">
+    <span class="tp-ico"><${Icon} name=${icon} size=${15} /></span>
+    <span class="tp-name">${label}${req ? html`<b class="wi-req" title="Обязательное поле">*</b>` : null}</span>
+    <div class="tp-val">${children}</div>
+  </div>`;
+const Btn = ({ onClick, children }) => html`<button class="tp-btn" onClick=${onClick}>${children}<span class="grow"></span><${Icon} name="chevron-down" size=${13} /></button>`;
+const Faint = ({ children }) => html`<span class="faint">${children}</span>`;
+
+/** Выбор элемента пространства: поиск по ключу и названию, с фильтром допустимых. */
+export function pickItem(anchor, { spaceId, exclude = [], title = 'Найти элемент', onPick }) {
+  popover(anchor, (close) => html`<${ItemPicker} spaceId=${spaceId} exclude=${exclude} title=${title} onPick=${(t) => { close(); onPick(t); }} />`, { width: 340 });
+}
+function ItemPicker({ spaceId, exclude, title, onPick }) {
+  const [q, setQ] = useState('');
+  const words = q.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
+  const list = S.db.tasks.filter((t) => t.spaceId === spaceId && !exclude.includes(t.id)
+    && words.every((w) => `${S.taskKey(t)} ${t.title}`.toLocaleLowerCase().includes(w))).slice(0, 30);
+  return html`<div class="col wi-picker">
+    <input class="input" autofocus placeholder=${title + ': ключ или название'} aria-label=${title} value=${q} onInput=${(e) => setQ(e.target.value)}
+      onKeyDown=${(e) => { if (e.key === 'Enter' && list[0]) onPick(list[0]); }} />
+    <div class="wi-picker-list">${list.map((t) => html`<button key=${t.id} class="mi" onClick=${() => onPick(t)}>
+      <${TypeBadge} t=${t} /><span class="task-key">${S.taskKey(t)}</span><span class="ellipsis grow">${t.title}</span>
+      <span class="muted small">${S.folder(t.projectId)?.code || ''}</span></button>`)}
+      ${!list.length ? html`<p class="muted small" style="margin:6px">Ничего не найдено</p>` : null}</div>
+  </div>`;
+}
+
+/** Тип, родитель, версия, категория, начало и собственные поля проекта — строками свойств в карточке. */
+export function WorkProps({ t, space, project, readOnly, patch }) {
+  const type = typeOf(t);
+  const req = new Set(requiredFor(project, type));
+  const parent = t.parentId ? S.taskById(t.parentId) : null;
+  const ver = version(project, t.versionId);
+  const cat = category(project, t.categoryId);
+  const types = enabledTypes(project);
+  const changeType = (e) => menu(e.currentTarget, types.map((id) => ({ label: TYPES[id].title, icon: TYPES[id].icon, action: async () => {
+    if (id === type) return;
+    if (await confirmBox('Сменить тип?', `Статус станет начальным для типа «${TYPES[id].title}»: «${statusTitle(WORKFLOWS[id].initial, id)}».`, { ok: 'Сменить', danger: false }))
+      patch({ type: id, status: WORKFLOWS[id].initial });
+  } })));
+  return html`
+    <${Row} icon=${TYPES[type].icon} label="Тип">
+      ${readOnly ? html`<${TypeBadge} t=${t} label />` : html`<${Btn} onClick=${changeType}><${TypeBadge} t=${t} label /></${Btn}>`}
+    <//>
+    <${Row} icon="layers" label="Родитель" req=${req.has('parentId')}>
+      ${readOnly ? (parent ? html`<span class="ellipsis">${S.taskKey(parent)} ${parent.title}</span>` : html`<${Faint}>Нет</${Faint}>`)
+        : html`<${Btn} onClick=${(e) => {
+          const descendants = (id) => S.db.tasks.filter((x) => x.parentId === id).flatMap((x) => [x.id, ...descendants(x.id)]);
+          const items = [{ label: 'Выбрать родителя…', icon: 'search', action: () => pickItem(e.target.closest('.tp-btn') || e.target, { spaceId: t.spaceId, exclude: [t.id, ...descendants(t.id)], title: 'Родитель', onPick: (x) => patch({ parentId: x.id }) }) }];
+          if (parent) items.push({ label: 'Убрать родителя', icon: 'x', action: () => patch({ parentId: null }) });
+          menu(e.currentTarget, items);
+        }}>${parent ? html`<span class="ellipsis"><span class="task-key">${S.taskKey(parent)}</span> ${parent.title}</span>` : html`<${Faint}>Нет</${Faint}>`}</${Btn}>`}
+    <//>
+    ${project?.versions?.length || t.versionId ? html`<${Row} icon="bookmark" label="Версия" req=${req.has('versionId')}>
+      ${readOnly ? (ver ? ver.name : html`<${Faint}>Не указана</${Faint}>`) : html`<${Btn} onClick=${(e) => menu(e.currentTarget, [
+        ...(project?.versions || []).filter((v) => v.status !== 'closed' || v.id === t.versionId).map((v) => ({ label: v.name + (v.date ? ' · ' + fmtDate(v.date) : '') + (v.status === 'locked' ? ' · заблокирована' : ''), icon: 'bookmark', action: () => patch({ versionId: v.id }) })),
+        t.versionId ? '-' : null, t.versionId ? { label: 'Без версии', icon: 'x', action: () => patch({ versionId: null }) } : null,
+      ].filter(Boolean))}>${ver ? ver.name : html`<${Faint}>Не указана</${Faint}>`}</${Btn}>`}
+    <//>` : null}
+    ${project?.categories?.length || t.categoryId ? html`<${Row} icon="folder" label="Категория" req=${req.has('categoryId')}>
+      ${readOnly ? (cat ? cat.name : html`<${Faint}>Нет</${Faint}>`) : html`<${Btn} onClick=${(e) => menu(e.currentTarget, [
+        ...(project?.categories || []).map((c) => ({ label: c.name, icon: 'folder', action: () => patch({ categoryId: c.id }) })),
+        t.categoryId ? '-' : null, t.categoryId ? { label: 'Без категории', icon: 'x', action: () => patch({ categoryId: null }) } : null,
+      ].filter(Boolean))}>${cat ? cat.name : html`<${Faint}>Нет</${Faint}>`}</${Btn}>`}
+    <//>` : null}
+    <${Row} icon="calendar-plus" label="Начало" req=${req.has('start')}>
+      ${readOnly ? (t.start ? fmtDate(t.start) : html`<${Faint}>Не задано</${Faint}>`)
+        : html`<input type="date" class="input wi-date" aria-label="Дата начала" value=${isoDate(t.start)} onChange=${(e) => patch({ start: fromIso(e.target.value) })} />`}
+    <//>
+    ${fieldsFor(project, type).map((f) => html`<${Row} key=${f.id} icon="sliders-horizontal" label=${f.name} req=${f.required}>
+      <${FieldInput} f=${f} value=${t.fields?.[f.id]} space=${space} readOnly=${readOnly} onChange=${(v) => patch({ fields: { ...(t.fields || {}), [f.id]: v } })} />
+    <//>`)}`;
+}
+
+/** Редактор значения собственного поля. Пустое значение — null. */
+export function FieldInput({ f, value, space, readOnly, onChange }) {
+  if (readOnly) return fieldText(f, value, space) || html`<${Faint}>—</${Faint}>`;
+  const label = `Поле «${f.name}»`;
+  if (f.kind === 'list') return html`<select class="input wi-field" aria-label=${label} value=${value || ''} onChange=${(e) => onChange(e.target.value || null)}>
+    <option value="">—</option>${f.options.map((o) => html`<option value=${o}>${o}</option>`)}</select>`;
+  if (f.kind === 'multi') {
+    const list = [].concat(value || []);
+    return html`<${Btn} onClick=${(e) => menu(e.currentTarget, f.options.map((o) => ({ label: (list.includes(o) ? '✓ ' : '') + o, action: () => onChange(list.includes(o) ? list.filter((x) => x !== o) : [...list, o]) })))}>
+      ${list.length ? html`<span class="wi-chips">${list.map((o) => html`<span class="tag-chip">${o}</span>`)}</span>` : html`<${Faint}>—</${Faint}>`}</${Btn}>`;
+  }
+  if (f.kind === 'user') return html`<select class="input wi-field" aria-label=${label} value=${value || ''} onChange=${(e) => onChange(e.target.value || null)}>
+    <option value="">—</option>${(S.db.members[space?.id] || []).map((m) => html`<option value=${m.id}>${m.name || m.email}</option>`)}</select>`;
+  if (f.kind === 'date') return html`<input type="date" class="input wi-field" aria-label=${label} value=${isoDate(value)} onChange=${(e) => onChange(fromIso(e.target.value))} />`;
+  return html`<input class="input wi-field" aria-label=${label} type=${f.kind === 'number' ? 'number' : 'text'} defaultValue=${value ?? ''} key=${String(value ?? '')}
+    onBlur=${(e) => { const raw = e.target.value.trim(); const v = raw === '' ? null : f.kind === 'number' ? Number(raw) : raw; if (v !== (value ?? null)) onChange(v); }}
+    onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); }} />`;
+}
+
+// MARK: - Связи и структура
+
+/** Входящие связи: элементы, которые ссылаются на этот. */
+export const incoming = (t) => S.db.tasks.flatMap((x) => (x.relations || []).filter((r) => r.to === t.id).map((r) => ({ type: r.type, from: x })));
+
+export function RelationsPanel({ t, readOnly, patch, onOpen }) {
+  const out = (t.relations || []).map((r) => ({ ...r, item: S.taskById(r.to), label: RELATIONS[r.type]?.title }));
+  const back = incoming(t).map((r) => ({ type: r.type, item: r.from, label: RELATIONS[r.type]?.back, back: true }));
+  const children = S.db.tasks.filter((x) => x.parentId === t.id);
+  const add = (anchor) => menu(anchor, Object.entries(RELATIONS).map(([type, m]) => ({ label: m.title + '…', icon: m.icon, action: () =>
+    pickItem(anchor, { spaceId: t.spaceId, exclude: [t.id], title: m.title, onPick: (x) => patch({ relations: [...(t.relations || []), { type, to: x.id }] }) }) })));
+  const addChild = (anchor) => pickItem(anchor, { spaceId: t.spaceId, exclude: [t.id, t.parentId].filter(Boolean), title: 'Дочерний элемент',
+    onPick: (x) => S.updateTask(x.id, { parentId: t.id }) });
+  const item = (x, extra) => html`<div class="wi-rel">
+    <${TypeBadge} t=${x} />
+    <button class="wi-rel-link" onClick=${() => onOpen?.(x)}><span class="task-key">${S.taskKey(x)}</span><span class="ellipsis">${x.title}</span></button>
+    <${StatusDot} t=${x} />
+    ${x.projectId !== t.projectId ? html`<span class="muted small" title="Другой проект">${S.folder(x.projectId)?.name || ''}</span>` : null}
+    ${extra}
+  </div>`;
+  return html`<div class="wi-relations">
+    <div class="row"><b class="grow small">Дочерние элементы · ${children.length}</b>${readOnly ? null : html`<button class="btn small" onClick=${(e) => addChild(e.currentTarget)}><${Icon} name="plus" size=${12} /> Добавить</button>`}</div>
+    ${children.map((x) => item(x, readOnly ? null : html`<button class="icon-btn" title="Отвязать" onClick=${() => S.updateTask(x.id, { parentId: null })}><${Icon} name="x" size=${11} /></button>`))}
+    ${!children.length ? html`<p class="muted small" style="margin:0">Нет — разбейте элемент на части или детализируйте требование.</p>` : null}
+    <div class="row" style="margin-top:10px"><b class="grow small">Связи · ${out.length + back.length}</b>${readOnly ? null : html`<button class="btn small" onClick=${(e) => add(e.currentTarget)}><${Icon} name="link" size=${12} /> Связать</button>`}</div>
+    ${[...out, ...back].map((r, i) => r.item ? html`<div key=${i} class="wi-rel-group"><span class="wi-rel-kind">${r.label}</span>
+      ${item(r.item, readOnly || r.back ? null : html`<button class="icon-btn" title="Удалить связь" onClick=${() => patch({ relations: (t.relations || []).filter((x) => !(x.type === r.type && x.to === r.to)) })}><${Icon} name="x" size=${11} /></button>`)}</div>` : null)}
+    ${!out.length && !back.length ? html`<p class="muted small" style="margin:0">Связей нет. Например: требование → тест-прогон, который его проверяет; дефект → исправляющая задача.</p>` : null}
+  </div>`;
+}
+
+/** Подпись события истории «поле: было → стало». */
+export function fieldEventText(e, project, space) {
+  const key = e.field || '';
+  if (key.startsWith('fields.')) {
+    const f = (project?.fields || []).find((x) => x.id === key.slice(7));
+    return { name: f?.name || 'Поле', from: f ? fieldText(f, e.from, space) : String(e.from ?? ''), to: f ? fieldText(f, e.to, space) : String(e.to ?? '') };
+  }
+  const show = (v) => {
+    if (v == null) return '';
+    if (key === 'type') return TYPES[v]?.title || v;
+    if (key === 'priority') return { high: 'Высокий', medium: 'Средний', low: 'Низкий' }[v] || v;
+    if (key === 'start') return fmtDate(v);
+    if (key === 'versionId') return version(project, v)?.name || 'версия удалена';
+    if (key === 'categoryId') return category(project, v)?.name || 'категория удалена';
+    if (key === 'parentId') { const p = S.taskById(v); return p ? `${S.taskKey(p)} ${p.title}`.trim() : 'элемент'; }
+    if (key === 'tags') return [].concat(v).join(', ');
+    if (key === 'relations') return [].concat(v).map((r) => `${RELATIONS[r.type]?.title || r.type} ${S.taskKey(S.taskById(r.to)) || '…'}`).join(', ');
+    return String(v);
+  };
+  return { name: { title: 'Название', notes: 'Описание', type: 'Тип', priority: 'Приоритет', tags: 'Теги', start: 'Начало', parentId: 'Родитель', versionId: 'Версия', categoryId: 'Категория', relations: 'Связи' }[key] || key,
+    from: show(e.from), to: show(e.to) };
+}
+
+// MARK: - Сохранённые фильтры и группировка
+
+export const GROUPS = { none: 'Без группировки', type: 'Тип', status: 'Статус', versionId: 'Версия', categoryId: 'Категория', assignee: 'Исполнитель', parentId: 'Родитель' };
+const BUILTIN_VIEWS = [
+  { id: 'all', name: 'Все элементы', filters: {}, groupBy: 'none' },
+  { id: 'req-untested', name: 'Требования без проверок', filters: { type: 'requirement', untested: true }, groupBy: 'none' },
+  { id: 'open-defects', name: 'Открытые дефекты по версиям', filters: { type: 'defect', state: 'open' }, groupBy: 'versionId' },
+  { id: 'by-type', name: 'Открытое по типам', filters: { state: 'open' }, groupBy: 'type' },
+];
+export const viewsOf = (p) => [...BUILTIN_VIEWS, ...(p?.views || [])];
+
+/** Проверяется ли требование: есть связь с тест-прогоном (в любую сторону). */
+const tested = (t) => [...(t.relations || []).map((r) => S.taskById(r.to)), ...incoming(t).map((r) => r.from)].some((x) => x && typeOf(x) === 'testrun');
+
+export function applyFilters(tasks, f) {
+  return tasks.filter((t) => (!f.type || typeOf(t) === f.type)
+    && (!f.state || (f.state === 'open' ? isOpen(t) : !isOpen(t)))
+    && (!f.status || statusOf(t) === f.status)
+    && (!f.versionId || (f.versionId === 'none' ? !t.versionId : t.versionId === f.versionId))
+    && (!f.categoryId || (f.categoryId === 'none' ? !t.categoryId : t.categoryId === f.categoryId))
+    && (!f.untested || !tested(t)));
+}
+
+function groupKey(t, by) {
+  if (by === 'type') return typeOf(t);
+  if (by === 'status') return statusOf(t);
+  return t[by] || '';
+}
+function groupLabel(key, by, project, space) {
+  if (!key) return { versionId: 'Без версии', categoryId: 'Без категории', assignee: 'Без исполнителя', parentId: 'Без родителя' }[by] || '—';
+  if (by === 'type') return TYPES[key]?.title || key;
+  if (by === 'status') return STATUS[key]?.title || key;
+  if (by === 'versionId') { const v = version(project, key); return v ? v.name + (v.date ? ` · ${fmtDate(v.date)}` : '') : 'Версия удалена'; }
+  if (by === 'categoryId') return category(project, key)?.name || 'Категория удалена';
+  if (by === 'assignee') return memberName(space, key) || 'Участник';
+  if (by === 'parentId') { const p = S.taskById(key); return p ? `${S.taskKey(p)} ${p.title}` : 'Элемент'; }
+  return key;
+}
+
+/** Порядок «дерево»: родитель, под ним потомки (с уровнем вложенности). */
+function treeOrder(tasks) {
+  const ids = new Set(tasks.map((t) => t.id));
+  const kids = new Map();
+  for (const t of tasks) { const p = ids.has(t.parentId) ? t.parentId : ''; kids.set(p, [...(kids.get(p) || []), t]); }
+  const out = [];
+  const walk = (p, depth) => { for (const t of kids.get(p) || []) { out.push({ t, depth }); if (depth < 12) walk(t.id, depth + 1); } };
+  walk('', 0);
+  return out;
+}
+
+// MARK: - Колонки таблицы и экспорт
+
+export function columnsFor(project, space) {
+  return [
+    { id: 'key', title: 'Ключ', get: (t) => S.taskKey(t) },
+    { id: 'type', title: 'Тип', get: (t) => TYPES[typeOf(t)].title },
+    { id: 'title', title: 'Название', get: (t) => t.title },
+    { id: 'status', title: 'Статус', get: (t) => statusTitle(statusOf(t), typeOf(t)) },
+    { id: 'assignee', title: 'Исполнитель', get: (t) => memberName(space, t.assignee) },
+    { id: 'version', title: 'Версия', get: (t) => version(project, t.versionId)?.name || '' },
+    { id: 'category', title: 'Категория', get: (t) => category(project, t.categoryId)?.name || '' },
+    { id: 'priority', title: 'Приоритет', get: (t) => ({ high: 'Высокий', medium: 'Средний', low: 'Низкий' }[t.priority] || '') },
+    { id: 'parent', title: 'Родитель', get: (t) => S.taskKey(S.taskById(t.parentId)) || '' },
+    { id: 'start', title: 'Начало', get: (t) => (t.start ? new Date(t.start).toLocaleDateString('ru') : '') },
+    { id: 'due', title: 'Срок', get: (t) => (t.due ? new Date(t.due).toLocaleDateString('ru') : '') },
+    ...(project?.fields || []).map((f) => ({ id: 'f.' + f.id, title: f.name, get: (t) => fieldText(f, t.fields?.[f.id], space) })),
+    { id: 'relations', title: 'Связи', get: (t) => (t.relations || []).map((r) => `${RELATIONS[r.type]?.title} ${S.taskKey(S.taskById(r.to))}`).join('; ') },
+  ];
+}
+
+const download = (name, type, data) => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([data], { type }));
+  a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+const fileBase = (project, view) => `${project.code || project.name}-${view?.name || 'элементы'}-${isoDate(Date.now())}`.replace(/[\\/:*?"<>|]+/g, '_');
+const escXml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** CSV для Excel: разделитель «;», BOM, кавычки по RFC 4180. */
+export function toCsv(cols, rows) {
+  const cell = (v) => { const s = String(v ?? ''); return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  return '﻿' + [cols.map((c) => cell(c.title)).join(';'), ...rows.map((t) => cols.map((c) => cell(c.get(t))).join(';'))].join('\r\n');
+}
+/** Книга Excel (SpreadsheetML 2003): открывается Excel и LibreOffice как .xls, без сторонних библиотек. */
+export function toXls(cols, rows, sheet) {
+  const row = (cells, style) => `<Row>${cells.map((v) => `<Cell${style ? ` ss:StyleID="${style}"` : ''}><Data ss:Type="String">${escXml(v ?? '')}</Data></Cell>`).join('')}</Row>`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+<Styles><Style ss:ID="h"><Font ss:Bold="1"/><Interior ss:Color="#EEF1F5" ss:Pattern="Solid"/></Style></Styles>
+<Worksheet ss:Name="${escXml(String(sheet).slice(0, 31).replace(/[\\/?*[\]:]/g, ' '))}"><Table>
+${row(cols.map((c) => c.title), 'h')}
+${rows.map((t) => row(cols.map((c) => c.get(t)))).join('\n')}
+</Table></Worksheet></Workbook>`;
+}
+/** PDF — через печать браузера: отдельное окно с таблицей и заголовком отчёта. */
+function printPdf(cols, rows, title) {
+  const w = window.open('', '_blank');
+  if (!w) return toast('Разрешите всплывающие окна, чтобы сохранить PDF', true);
+  w.document.write(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>${escXml(title)}</title><style>
+    body{font:11px -apple-system,Segoe UI,Roboto,sans-serif;margin:24px;color:#111}h1{font-size:16px;margin:0 0 4px}p{color:#666;margin:0 0 14px}
+    table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccd;padding:4px 6px;text-align:left;vertical-align:top}th{background:#eef1f5}
+    @page{size:A4 landscape;margin:12mm}</style></head><body><h1>${escXml(title)}</h1><p>Сформировано ${new Date().toLocaleString('ru')} · элементов: ${rows.length}</p>
+    <table><thead><tr>${cols.map((c) => `<th>${escXml(c.title)}</th>`).join('')}</tr></thead><tbody>
+    ${rows.map((t) => `<tr>${cols.map((c) => `<td>${escXml(c.get(t))}</td>`).join('')}</tr>`).join('')}</tbody></table>
+    <script>onload=()=>{print()}<\/script></body></html>`);
+  w.document.close();
+}
+export function exportItems(kind, project, space, rows, view) {
+  const cols = columnsFor(project, space);
+  const base = fileBase(project, view);
+  if (kind === 'csv') download(base + '.csv', 'text/csv;charset=utf-8', toCsv(cols, rows));
+  if (kind === 'xls') download(base + '.xls', 'application/vnd.ms-excel', toXls(cols, rows, project.name));
+  if (kind === 'pdf') printPdf(cols, rows, `${project.name} — ${view?.name || 'Элементы'}`);
+}
+
+// MARK: - Таблица
+
+export function TableView({ tasks, project, space, onOpen, readOnly }) {
+  const views = viewsOf(project);
+  const [viewId, setViewId] = useState(() => { try { return localStorage.getItem('saturn.wi.view.' + project.id) || 'all'; } catch { return 'all'; } });
+  const view = views.find((v) => v.id === viewId) || views[0];
+  const [filters, setFilters] = useState(view.filters);
+  const [groupBy, setGroupBy] = useState(view.groupBy || 'none');
+  const pickView = (v) => { setViewId(v.id); setFilters(v.filters || {}); setGroupBy(v.groupBy || 'none'); try { localStorage.setItem('saturn.wi.view.' + project.id, v.id); } catch {} };
+  const dirty = JSON.stringify(filters) !== JSON.stringify(view.filters || {}) || groupBy !== (view.groupBy || 'none');
+  const rows = applyFilters(tasks, filters);
+  const cols = columnsFor(project, space).filter((c) => !['relations'].includes(c.id));
+  const set = (p) => setFilters((f) => { const n = { ...f, ...p }; for (const k of Object.keys(n)) if (n[k] === '' || n[k] == null || n[k] === false) delete n[k]; return n; });
+
+  const save = async () => {
+    const name = await promptBox('Сохранить фильтр', dirty && !view.builtin && project.views?.some((v) => v.id === view.id) ? view.name : '', { placeholder: 'Например, «Дефекты версии 2.1»' });
+    if (!name?.trim()) return;
+    const v = { id: uidShort(), name: name.trim(), filters, groupBy };
+    S.updateFolder(project.id, { views: [...(project.views || []), v] });
+    pickView(v);
+    toast('Фильтр сохранён — он виден всем участникам проекта');
+  };
+  const remove = async (v) => {
+    if (!(await confirmBox('Удалить фильтр?', `«${v.name}» исчезнет у всех участников проекта.`))) return;
+    S.updateFolder(project.id, { views: (project.views || []).filter((x) => x.id !== v.id) });
+    pickView(views[0]);
+  };
+  const types = enabledTypes(project);
+  const groups = groupBy === 'none' ? [{ key: '', rows: treeOrder(rows) }]
+    : [...new Set(rows.map((t) => groupKey(t, groupBy)))].sort((a, b) => groupLabel(a, groupBy, project, space).localeCompare(groupLabel(b, groupBy, project, space), 'ru'))
+      .map((key) => ({ key, rows: rows.filter((t) => groupKey(t, groupBy) === key).map((t) => ({ t, depth: 0 })) }));
+
+  return html`<div class="wi-table-view">
+    <div class="wi-filterbar">
+      <button class="btn wi-view-btn" aria-label="Сохранённые фильтры" onClick=${(e) => menu(e.currentTarget, [
+        ...views.map((v) => ({ label: (v.id === view.id ? '✓ ' : '') + v.name, icon: BUILTIN_VIEWS.includes(v) ? 'list-filter' : 'bookmark', action: () => pickView(v) })),
+        project.views?.length && !readOnly ? '-' : null,
+        ...(readOnly ? [] : (project.views || []).map((v) => ({ label: 'Удалить «' + v.name + '»', icon: 'trash-2', action: () => remove(v) }))),
+      ].filter(Boolean))}><${Icon} name="list-filter" size=${14} /> ${view.name}${dirty ? ' *' : ''}<${Icon} name="chevron-down" size=${13} /></button>
+      <select class="input wi-select" aria-label="Тип" value=${filters.type || ''} onChange=${(e) => set({ type: e.target.value })}>
+        <option value="">Все типы</option>${types.map((id) => html`<option value=${id}>${TYPES[id].plural}</option>`)}</select>
+      <select class="input wi-select" aria-label="Состояние" value=${filters.state || ''} onChange=${(e) => set({ state: e.target.value })}>
+        <option value="">Открытые и закрытые</option><option value="open">Открытые</option><option value="closed">Завершённые</option></select>
+      ${project.versions?.length ? html`<select class="input wi-select" aria-label="Версия" value=${filters.versionId || ''} onChange=${(e) => set({ versionId: e.target.value })}>
+        <option value="">Все версии</option><option value="none">Без версии</option>${project.versions.map((v) => html`<option value=${v.id}>${v.name}</option>`)}</select>` : null}
+      ${project.categories?.length ? html`<select class="input wi-select" aria-label="Категория" value=${filters.categoryId || ''} onChange=${(e) => set({ categoryId: e.target.value })}>
+        <option value="">Все категории</option><option value="none">Без категории</option>${project.categories.map((c) => html`<option value=${c.id}>${c.name}</option>`)}</select>` : null}
+      <label class="wi-check"><input type="checkbox" checked=${!!filters.untested} onChange=${(e) => set({ untested: e.target.checked })} /> Без связанных тест-прогонов</label>
+      <span class="grow"></span>
+      <label class="wi-group"><span class="muted small">Группировать</span>
+        <select class="input wi-select" aria-label="Группировка" value=${groupBy} onChange=${(e) => setGroupBy(e.target.value)}>
+          ${Object.entries(GROUPS).map(([k, v]) => html`<option value=${k}>${v}</option>`)}</select></label>
+      ${readOnly ? null : html`<button class="btn" onClick=${save} title="Сохранить текущие условия и группировку как общий фильтр проекта"><${Icon} name="bookmark" size=${14} /> Сохранить</button>`}
+      <button class="btn" onClick=${(e) => menu(e.currentTarget, [
+        { label: 'Excel (.xls)', icon: 'table', action: () => exportItems('xls', project, space, rows, view) },
+        { label: 'CSV', icon: 'file-text', action: () => exportItems('csv', project, space, rows, view) },
+        { label: 'PDF (печать)', icon: 'file', action: () => exportItems('pdf', project, space, rows, view) },
+      ])}><${Icon} name="download" size=${14} /> Экспорт</button>
+    </div>
+    <div class="wi-table-wrap"><table class="wi-table">
+      <thead><tr>${cols.map((c) => html`<th key=${c.id}>${c.title}</th>`)}</tr></thead>
+      ${groups.map((g) => html`<tbody key=${'g' + g.key}>
+        ${groupBy !== 'none' ? html`<tr class="wi-group-row"><td colspan=${cols.length}>${groupBy === 'type' ? html`<${TypeBadge} type=${g.key} /> ` : null}${groupLabel(g.key, groupBy, project, space)} <span class="muted">· ${g.rows.length}</span></td></tr>` : null}
+        ${g.rows.map(({ t, depth }) => html`<tr key=${t.id} class=${isOpen(t) ? '' : 'is-done'} tabindex="0" onClick=${() => onOpen(t)} onKeyDown=${(e) => { if (e.key === 'Enter') onOpen(t); }}>
+          ${cols.map((c) => html`<td key=${c.id} class=${'c-' + c.id}>${
+            c.id === 'type' ? html`<${TypeBadge} t=${t} label />`
+            : c.id === 'status' ? html`<${StatusDot} t=${t} />`
+            : c.id === 'title' ? html`<span class="wi-title" style=${{ paddingLeft: depth * 16 + 'px' }}>${depth ? html`<span class="wi-branch">└</span>` : null}${t.title}</span>`
+            : c.get(t)}</td>`)}
+        </tr>`)}
+      </tbody>`)}
+    </table>
+    ${!rows.length ? html`<div class="empty-state">Нет элементов по выбранным условиям</div>` : null}</div>
+  </div>`;
+}
+
+// MARK: - Диаграмма Ганта
+
+const DAY = 86400000;
+const dayOf = (ms) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
+
+export function GanttView({ tasks, project, onOpen }) {
+  const [scale, setScale] = useState('week'); // day | week | month — ширина дня
+  const px = { day: 34, week: 14, month: 5 }[scale];
+  const dated = treeOrder(tasks.filter((t) => t.start || t.due));
+  const undated = tasks.filter((t) => !t.start && !t.due).length;
+  const versions = (project.versions || []).filter((v) => v.date);
+  const points = [...dated.flatMap(({ t }) => [t.start, t.due]), ...versions.map((v) => v.date), Date.now()].filter(Boolean);
+  const from = dayOf(Math.min(...points)) - 7 * DAY;
+  const until = dayOf(Math.max(...points)) + 14 * DAY;
+  const days = Math.round((until - from) / DAY);
+  const x = (ms) => Math.round((dayOf(ms) - from) / DAY) * px;
+  const months = [];
+  for (let d = new Date(from); d.getTime() < until; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
+    const start = Math.max(d.getTime(), from);
+    months.push({ start, label: new Date(start).toLocaleDateString('ru', { month: scale === 'month' ? 'short' : 'long', year: 'numeric' }) });
+  }
+  const width = days * px;
+  return html`<div class="gantt">
+    <div class="row gantt-bar">
+      <span class="muted small grow">Полосы — от начала до срока элемента; ромбы — версии и вехи проекта.${undated ? ` Без дат: ${undated}.` : ''}</span>
+      <div class="seg" aria-label="Масштаб">${[['day', 'Дни'], ['week', 'Недели'], ['month', 'Месяцы']].map(([id, t]) => html`<button class=${'seg-btn' + (scale === id ? ' on' : '')} onClick=${() => setScale(id)}>${t}</button>`)}</div>
+    </div>
+    ${!dated.length && !versions.length ? html`<div class="empty-state">Задайте элементам даты начала и срока, а версиям — даты, чтобы увидеть их на диаграмме</div>` : html`
+    <div class="gantt-wrap">
+      <div class="gantt-names">
+        <div class="gantt-head-cell">Элемент</div>
+        ${versions.length ? html`<div class="gantt-row gantt-ms-row"><${Icon} name="bookmark" size=${12} /> Версии и вехи</div>` : null}
+        ${dated.map(({ t, depth }) => html`<button key=${t.id} class="gantt-row gantt-name" style=${{ paddingLeft: 8 + depth * 14 + 'px' }} onClick=${() => onOpen(t)} title=${t.title}>
+          <${TypeBadge} t=${t} /><span class="task-key">${S.taskKey(t)}</span><span class="ellipsis">${t.title}</span></button>`)}
+      </div>
+      <div class="gantt-scroll"><div class="gantt-canvas" style=${{ width: width + 'px' }}>
+        <div class="gantt-head-cell gantt-months">${months.map((m) => html`<span key=${m.start} style=${{ left: x(m.start) + 'px' }}>${m.label}</span>`)}</div>
+        <div class="gantt-today" style=${{ left: x(Date.now()) + px / 2 + 'px' }} title="Сегодня"></div>
+        ${versions.length ? html`<div class="gantt-row gantt-ms-row">${versions.map((v) => html`<span key=${v.id} class=${'gantt-ms' + (v.status === 'closed' ? ' closed' : '')} style=${{ left: x(v.date) + px / 2 + 'px' }} title=${`${v.name} · ${fmtDate(v.date)}`}><i></i><b>${v.name}</b></span>`)}</div>` : null}
+        ${dated.map(({ t }) => {
+          const a = t.start || t.due, b = t.due || t.start;
+          const left = x(Math.min(a, b)), w = Math.max(px, x(Math.max(a, b)) - left + px);
+          const late = t.due && isOpen(t) && dayOf(t.due) < dayOf(Date.now());
+          return html`<div key=${t.id} class="gantt-row"><button class=${'gantt-item' + (isOpen(t) ? '' : ' done') + (late ? ' late' : '')}
+            style=${{ left: left + 'px', width: w + 'px', '--tc': TYPES[typeOf(t)].color }} onClick=${() => onOpen(t)}
+            title=${`${S.taskKey(t)} ${t.title}\n${fmtDate(t.start) || '…'} — ${fmtDate(t.due) || '…'} · ${statusTitle(statusOf(t), typeOf(t))}${late ? ' · просрочено' : ''}`}>
+            <span class="ellipsis">${t.title}</span></button></div>`;
+        })}
+      </div></div>
+    </div>`}
+  </div>`;
+}
+
+// MARK: - Настройки проекта
+
+const list = (v) => (Array.isArray(v) ? v : []);
+const Section = ({ title, hint, children }) => html`<section class="wi-set"><h3>${title}</h3>${hint ? html`<p class="muted small">${hint}</p>` : null}${children}</section>`;
+
+/** Атрибуты проекта: заказчик, вариант исполнения, применимые стандарты. */
+function Attributes({ p, can }) {
+  const a = p.attributes || {};
+  const save = (patch) => S.updateFolder(p.id, { attributes: { customer: '', variant: '', description: '', standards: [], ...a, ...patch } });
+  const [std, setStd] = useState('');
+  const addStd = () => { const v = std.trim(); if (v && !list(a.standards).includes(v)) save({ standards: [...list(a.standards), v] }); setStd(''); };
+  const text = (key, label, ph) => html`<label class="col wi-attr"><span class="drawer-label">${label}</span>
+    <input class="input" disabled=${!can} defaultValue=${a[key] || ''} key=${a[key] || ''} placeholder=${ph} aria-label=${label}
+      onBlur=${(e) => { const v = e.target.value.trim(); if (v !== (a[key] || '')) save({ [key]: v }); }} onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); }} /></label>`;
+  return html`<${Section} title="Атрибуты проекта" hint="Паспорт изделия: виден в настройках и экспортах; состав стандартов — свой у каждого проекта.">
+    <div class="wi-attrs">${text('customer', 'Заказчик', 'Например, «Россети»')}${text('variant', 'Вариант исполнения', 'Например, «трёхфазный, RS-485»')}</div>
+    <div class="col" style="gap:6px"><span class="drawer-label">Применимые стандарты</span>
+      <div class="drawer-tags">${list(a.standards).map((s) => html`<span key=${s} class=${'tag-chip' + (can ? ' as-btn' : '')} onClick=${can ? () => save({ standards: list(a.standards).filter((x) => x !== s) }) : null} title=${can ? 'Убрать' : s}>${s}${can ? html`<${Icon} name="x" size=${9} />` : null}</span>`)}
+        ${can ? html`<input class="drawer-tag-input" value=${std} placeholder="ГОСТ, IEC… Enter — добавить" aria-label="Новый стандарт" onInput=${(e) => setStd(e.target.value)} onKeyDown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); addStd(); } }} />` : null}
+        ${!can && !list(a.standards).length ? html`<span class="faint">Не заданы</span>` : null}</div></div>
+  <//>`;
+}
+
+function TypesAndRules({ p, can }) {
+  const types = enabledTypes(p);
+  const cfg = p.typeConfig || {};
+  const rules = p.rules || {};
+  const toggleType = (id) => {
+    const next = types.includes(id) ? types.filter((x) => x !== id) : [...types, id];
+    if (!next.length) return toast('Нужен хотя бы один тип', true);
+    S.updateFolder(p.id, { types: TYPE_IDS.filter((x) => next.includes(x)) });
+  };
+  const toggleReq = (type, key) => {
+    const cur = list(cfg[type]?.required);
+    S.updateFolder(p.id, { typeConfig: { ...cfg, [type]: { required: cur.includes(key) ? cur.filter((x) => x !== key) : [...cur, key] } } });
+  };
+  const rule = (key, value) => S.updateFolder(p.id, { rules: { statusOwnerOnly: false, approveModerators: false, restrictedTypes: [], ...rules, [key]: value } });
+  return html`<${Section} title="Типы элементов и жизненный цикл" hint="У каждого типа — свой путь статусов. Обязательные поля проверяются при создании элемента и при попытке их очистить.">
+    <div class="wi-types">${TYPE_IDS.map((id) => html`<div key=${id} class=${'wi-type-card' + (types.includes(id) ? ' on' : '')}>
+      <label class="row" style="gap:8px"><input type="checkbox" disabled=${!can} checked=${types.includes(id)} onChange=${() => toggleType(id)} aria-label=${'Тип ' + TYPES[id].title} />
+        <${TypeBadge} type=${id} label /></label>
+      <div class="wi-flow">${statusesOfType(id).map((s, i) => html`${i ? html`<span class="faint">→</span>` : null}<span class="wi-status"><span class="board-dot" style=${{ background: STATUS[s].color }}></span>${statusTitle(s, id)}</span>`)}</div>
+      ${types.includes(id) ? html`<div class="wi-req-list"><span class="muted small">Обязательно:</span>
+        ${Object.entries(BUILTIN).map(([k, label]) => html`<label key=${k} class="wi-check small"><input type="checkbox" disabled=${!can} checked=${list(cfg[id]?.required).includes(k)} onChange=${() => toggleReq(id, k)} /> ${label}</label>`)}
+        <label class="wi-check small"><input type="checkbox" disabled=${!can} checked=${list(rules.restrictedTypes).includes(id)}
+          onChange=${(e) => rule('restrictedTypes', e.target.checked ? [...list(rules.restrictedTypes), id] : list(rules.restrictedTypes).filter((x) => x !== id))} /> Создают только Архитектор и Модераторы</label>
+      </div>` : null}
+    </div>`)}</div>
+    <div class="col" style="gap:6px;margin-top:10px">
+      <label class="wi-check"><input type="checkbox" disabled=${!can} checked=${!!rules.statusOwnerOnly} onChange=${(e) => rule('statusOwnerOnly', e.target.checked)} />
+        Статус меняет только владелец элемента (исполнитель, а без него — автор), Архитектор или Модератор</label>
+      <label class="wi-check"><input type="checkbox" disabled=${!can} checked=${!!rules.approveModerators} onChange=${(e) => rule('approveModerators', e.target.checked)} />
+        Подтверждают и закрывают элементы (кроме обычных задач) только Архитектор и Модераторы</label>
+    </div>
+  <//>`;
+}
+
+function Fields({ p, can }) {
+  const fields = list(p.fields);
+  const save = (next) => S.updateFolder(p.id, { fields: next });
+  const add = async () => {
+    const name = await promptBox('Новое поле', '', { ok: 'Добавить', placeholder: 'Например, «Внешний идентификатор»' });
+    if (!name?.trim()) return;
+    save([...fields, { id: uidShort(), name: name.trim(), kind: 'text', types: [], required: false }]);
+  };
+  const patch = (i, d) => save(fields.map((f, j) => (j === i ? { ...f, ...d } : f)));
+  return html`<${Section} title="Собственные поля" hint="Текст, число, дата, список, множественный выбор или участник. Поле можно ограничить типами и сделать обязательным.">
+    ${fields.length ? html`<div class="wi-fields">${fields.map((f, i) => html`<div key=${f.id} class="wi-field-row">
+      <input class="input" disabled=${!can} defaultValue=${f.name} key=${f.name} aria-label="Название поля" onBlur=${(e) => { const v = e.target.value.trim(); if (v && v !== f.name) patch(i, { name: v }); }} />
+      <select class="input" disabled=${!can} value=${f.kind} aria-label="Вид поля" onChange=${(e) => patch(i, { kind: e.target.value, options: ['list', 'multi'].includes(e.target.value) ? (f.options?.length ? f.options : ['Вариант 1']) : undefined })}>
+        ${Object.entries(FIELD_KINDS).map(([k, v]) => html`<option value=${k}>${v}</option>`)}</select>
+      ${['list', 'multi'].includes(f.kind) ? html`<input class="input" disabled=${!can} defaultValue=${(f.options || []).join(', ')} key=${(f.options || []).join('|')} aria-label="Значения через запятую" placeholder="Значения через запятую"
+        onBlur=${(e) => { const o = e.target.value.split(',').map((x) => x.trim()).filter(Boolean); if (o.length && o.join('|') !== (f.options || []).join('|')) patch(i, { options: o }); }} />` : html`<span></span>`}
+      <button class="btn small" disabled=${!can} onClick=${(e) => menu(e.currentTarget, [
+        { label: (f.types?.length ? '' : '✓ ') + 'Все типы', action: () => patch(i, { types: [] }) }, '-',
+        ...TYPE_IDS.map((id) => ({ label: (f.types?.includes(id) ? '✓ ' : '') + TYPES[id].title, icon: TYPES[id].icon, action: () => patch(i, { types: f.types?.includes(id) ? f.types.filter((x) => x !== id) : [...(f.types || []), id] }) })),
+      ])}>${f.types?.length ? f.types.map((id) => TYPES[id]?.title).join(', ') : 'Все типы'}</button>
+      <label class="wi-check small"><input type="checkbox" disabled=${!can} checked=${!!f.required} onChange=${(e) => patch(i, { required: e.target.checked })} /> Обязательное</label>
+      ${can ? html`<button class="icon-btn" title="Удалить поле" onClick=${async () => { if (await confirmBox('Удалить поле?', `Значения поля «${f.name}» у элементов перестанут показываться.`)) save(fields.filter((_, j) => j !== i)); }}><${Icon} name="trash-2" size=${14} /></button>` : null}
+    </div>`)}</div>` : html`<p class="muted small">Полей пока нет.</p>`}
+    ${can ? html`<div><button class="btn" onClick=${add}><${Icon} name="plus" size=${14} /> Добавить поле</button></div>` : null}
+  <//>`;
+}
+
+function Versions({ p, can }) {
+  const versions = list(p.versions);
+  const save = (next) => S.updateFolder(p.id, { versions: next });
+  const patch = (i, d) => save(versions.map((v, j) => (j === i ? { ...v, ...d } : v)));
+  const add = async () => {
+    const name = await promptBox('Новая версия', '', { ok: 'Добавить', placeholder: 'Например, «ПО 2.1» или «Испытания»' });
+    if (name?.trim()) save([...versions, { id: uidShort(), name: name.trim(), date: null, status: 'open' }]);
+  };
+  const used = (id) => S.db.tasks.filter((t) => t.projectId === p.id && t.versionId === id).length;
+  return html`<${Section} title="Версии и вехи" hint="Требования и дефекты привязываются к версии ПО. Дата версии — веха на диаграмме Ганта. В закрытую версию новые элементы не добавляются.">
+    ${versions.length ? html`<div class="wi-fields">${versions.map((v, i) => html`<div key=${v.id} class="wi-version-row">
+      <input class="input" disabled=${!can} defaultValue=${v.name} key=${v.name} aria-label="Название версии" onBlur=${(e) => { const x = e.target.value.trim(); if (x && x !== v.name) patch(i, { name: x }); }} />
+      <input class="input" type="date" disabled=${!can} value=${isoDate(v.date)} aria-label="Дата версии" onChange=${(e) => patch(i, { date: fromIso(e.target.value) })} />
+      <select class="input" disabled=${!can} value=${v.status || 'open'} aria-label="Состояние версии" onChange=${(e) => patch(i, { status: e.target.value })}>
+        <option value="open">Открыта</option><option value="locked">Заблокирована</option><option value="closed">Закрыта</option></select>
+      <span class="muted small">${used(v.id)} эл.</span>
+      ${can ? html`<button class="icon-btn" title="Удалить версию" onClick=${async () => { if (used(v.id)) return toast('Версия используется — сначала перенесите элементы или закройте её', true); save(versions.filter((_, j) => j !== i)); }}><${Icon} name="trash-2" size=${14} /></button>` : null}
+    </div>`)}</div>` : html`<p class="muted small">Версий пока нет.</p>`}
+    ${can ? html`<div><button class="btn" onClick=${add}><${Icon} name="plus" size=${14} /> Добавить версию</button></div>` : null}
+  <//>`;
+}
+
+function Categories({ p, can }) {
+  const cats = list(p.categories);
+  const save = (next) => S.updateFolder(p.id, { categories: next });
+  const add = async () => {
+    const name = await promptBox('Новая категория', '', { ok: 'Добавить', placeholder: 'Функциональная область, например «Метрология»' });
+    if (name?.trim()) save([...cats, { id: uidShort(), name: name.trim() }]);
+  };
+  return html`<${Section} title="Категории" hint="Группировка элементов по функциональным областям.">
+    <div class="drawer-tags">${cats.map((c) => html`<span key=${c.id} class=${'tag-chip' + (can ? ' as-btn' : '')} title=${can ? 'Удалить категорию' : c.name}
+      onClick=${can ? async () => { if (await confirmBox('Удалить категорию?', `У элементов категории «${c.name}» она будет снята.`)) save(cats.filter((x) => x.id !== c.id)); } : null}>${c.name}${can ? html`<${Icon} name="x" size=${9} />` : null}</span>`)}
+      ${can ? html`<button class="btn small" onClick=${add}><${Icon} name="plus" size=${12} /> Категория</button>` : null}
+      ${!can && !cats.length ? html`<span class="faint">Нет</span>` : null}</div>
+  <//>`;
+}
+
+const EVENTS = { 'task.created': 'Создание', 'task.updated': 'Изменение', 'task.status': 'Смена статуса', 'task.comment': 'Комментарий', 'task.deleted': 'Удаление' };
+function Webhooks({ p, can }) {
+  const hooks = list(p.webhooks);
+  const [log, setLog] = useState(null);
+  const save = (next) => S.updateFolder(p.id, { webhooks: next });
+  const patch = (i, d) => save(hooks.map((h, j) => (j === i ? { ...h, ...d } : h)));
+  const add = async () => {
+    const url = await promptBox('Адрес вебхука', 'https://', { ok: 'Добавить', placeholder: 'https://ci.example.ru/hooks/saturn' });
+    if (!url?.trim() || url.trim() === 'https://') return;
+    save([...hooks, { id: uidShort(), url: url.trim(), secret: '', events: [], active: true }]);
+  };
+  const test = async (h) => {
+    try { const r = await api(`/v1/w/projects/${encodeURIComponent(p.id)}/webhooks/test`, { hookId: h.id }); toast(typeof r.status === 'number' && r.status < 300 ? `Доставлено: ответ ${r.status}` : `Не доставлено: ${r.status}`, !(typeof r.status === 'number' && r.status < 300)); }
+    catch (e) { toast(e.message, true); }
+    showLog();
+  };
+  const showLog = () => api(`/v1/w/projects/${encodeURIComponent(p.id)}/webhooks/log`).then((r) => setLog(r.log)).catch((e) => toast(e.message, true));
+  if (!can) return null;
+  return html`<${Section} title="Вебхуки" hint="Saturn отправит POST с JSON о событии во внешнюю систему (сервер сборки, система тестирования). С секретом тело подписывается: X-Saturn-Signature: sha256=HMAC.">
+    ${hooks.map((h, i) => html`<div key=${h.id} class="wi-hook">
+      <div class="row" style="gap:8px">
+        <label class="wi-check"><input type="checkbox" checked=${h.active !== false} onChange=${(e) => patch(i, { active: e.target.checked })} aria-label="Вебхук включён" /></label>
+        <input class="input grow" defaultValue=${h.url} key=${h.url} aria-label="Адрес вебхука" onBlur=${(e) => { const v = e.target.value.trim(); if (v && v !== h.url) patch(i, { url: v }); }} />
+        <input class="input" style="width:160px" type="password" defaultValue=${h.secret || ''} placeholder="Секрет подписи" aria-label="Секрет подписи" onBlur=${(e) => { if (e.target.value !== (h.secret || '')) patch(i, { secret: e.target.value }); }} />
+        <button class="btn small" onClick=${() => test(h)}>Проверить</button>
+        <button class="icon-btn" title="Удалить вебхук" onClick=${() => save(hooks.filter((_, j) => j !== i))}><${Icon} name="trash-2" size=${14} /></button>
+      </div>
+      <div class="row wi-req-list"><span class="muted small">События:</span>${Object.entries(EVENTS).map(([k, v]) => html`<label key=${k} class="wi-check small">
+        <input type="checkbox" checked=${!h.events?.length || h.events.includes(k)} onChange=${(e) => {
+          const all = h.events?.length ? h.events : Object.keys(EVENTS);
+          const next = e.target.checked ? [...new Set([...all, k])] : all.filter((x) => x !== k);
+          patch(i, { events: next.length === Object.keys(EVENTS).length ? [] : next.length ? next : [k === 'task.status' ? 'task.created' : 'task.status'] });
+        }} /> ${v}</label>`)}</div>
+    </div>`)}
+    <div class="row" style="gap:8px"><button class="btn" onClick=${add}><${Icon} name="plus" size=${14} /> Добавить вебхук</button>
+      ${hooks.length ? html`<button class="btn" onClick=${showLog}><${Icon} name="history" size=${14} /> Журнал доставок</button>` : null}</div>
+    ${log ? html`<div class="wi-log">${log.length ? log.map((l) => html`<div class="row small"><span class="muted">${new Date(l.at).toLocaleString('ru')}</span><span>${l.event}</span><b class=${typeof l.status === 'number' && l.status < 300 ? 'ok' : 'bad'}>${l.status}</b></div>`) : html`<span class="muted small">Доставок ещё не было (журнал хранится до перезапуска сервера)</span>`}</div>` : null}
+  <//>`;
+}
+
+/** Раздел настроек проекта «Рабочие элементы». Менять могут Архитектор и Модераторы, остальные — смотрят. */
+export function ProjectWorkSettings({ p }) {
+  const can = isManager(S.space(p.spaceId));
+  return html`<div class="col wi-settings" style="gap:18px">
+    ${can ? null : html`<p class="muted small">Типы, поля, версии и правила меняют Архитектор и Модераторы пространства.</p>`}
+    <${Attributes} p=${p} can=${can} />
+    <${TypesAndRules} p=${p} can=${can} />
+    <${Fields} p=${p} can=${can} />
+    <${Versions} p=${p} can=${can} />
+    <${Categories} p=${p} can=${can} />
+    <${Webhooks} p=${p} can=${can} />
+    ${can ? html`<${Section} title="Шаблон проекта" hint="Новое изделие можно запустить из шаблона: типы, поля, правила, категории, атрибуты и версии будут скопированы.">
+      <label class="wi-check"><input type="checkbox" checked=${!!p.template} onChange=${(e) => S.updateFolder(p.id, { template: e.target.checked })} /> Использовать проект как шаблон</label>
+    <//>` : null}
+  </div>`;
+}
+
+/** Что копируется в новый проект из шаблона. Версии — без дат и открытыми; вебхуки не копируются. */
+export function configFrom(src) {
+  if (!src) return {};
+  const fresh = (xs) => list(xs).map((x) => ({ ...x, id: x.id }));
+  return {
+    types: list(src.types), fields: fresh(src.fields), typeConfig: src.typeConfig || {}, rules: src.rules || {},
+    categories: fresh(src.categories), attributes: src.attributes ? { ...src.attributes } : undefined, views: fresh(src.views),
+    versions: list(src.versions).map((v) => ({ id: v.id, name: v.name, date: null, status: 'open' })),
+  };
+}
