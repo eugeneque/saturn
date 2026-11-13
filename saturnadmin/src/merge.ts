@@ -61,15 +61,32 @@ function mergeArray(base: any[], local: any[], remote: any[]): any[] {
     return [...base.slice(0, first.from), ...first.insert, ...base.slice(first.end, second.from), ...second.insert, ...base.slice(second.end)];
 }
 
+/**
+ * Текст правят вживую сразу несколько человек, поэтому одновременная правка одного места не останавливает
+ * сохранение конфликтом: обе вставки в одну точку сохраняются (сначала уже сохранённая), а пересекающиеся
+ * правки дают более полный вариант фрагмента или оба варианта подряд — набранный текст не теряется.
+ */
+function mergeText(base: string, local: string, remote: string) {
+    const a = edit(base, local), b = edit(base, remote);
+    if (a.end <= b.from || b.end <= a.from) {
+        // Непересекающиеся правки; две вставки в одну точку — тоже сюда: вставка соавтора первой.
+        if (a.from === b.from && a.from === a.end && b.from === b.end) return base.slice(0, a.from) + b.insert + a.insert + base.slice(a.from);
+        if (!(a.from === b.from && (a.from === a.end || b.from === b.end))) {
+            const [first, second] = [a, b].sort((x, y) => x.from - y.from);
+            return base.slice(0, first.from) + first.insert + base.slice(first.end, second.from) + second.insert + base.slice(second.end);
+        }
+    }
+    const from = Math.min(a.from, b.from), end = Math.max(a.end, b.end);
+    const part = (e: { from: number; end: number; insert: string }) => base.slice(from, e.from) + e.insert + base.slice(e.end, end);
+    const mine = part(a), theirs = part(b);
+    const middle = mine.includes(theirs) ? mine : theirs.includes(mine) ? theirs : theirs + mine;
+    return base.slice(0, from) + middle + base.slice(end);
+}
+
 function mergeValue(base: any, local: any, remote: any): any {
     if (equal(local, base)) return remote;
     if (equal(remote, base) || equal(local, remote)) return local;
-    if (typeof base === 'string' && typeof local === 'string' && typeof remote === 'string') {
-        const a = edit(base, local), b = edit(base, remote);
-        if ((a.from === b.from && (a.from === a.end || b.from === b.end)) || !(a.end <= b.from || b.end <= a.from)) return conflict();
-        const [first, second] = [a, b].sort((x, y) => x.from - y.from);
-        return base.slice(0, first.from) + first.insert + base.slice(first.end, second.from) + second.insert + base.slice(second.end);
-    }
+    if (typeof base === 'string' && typeof local === 'string' && typeof remote === 'string') return mergeText(base, local, remote);
     if (Array.isArray(base) && Array.isArray(local) && Array.isArray(remote)) return mergeArray(base, local, remote);
     if (base && local && remote && typeof base === 'object' && typeof local === 'object' && typeof remote === 'object' && !Array.isArray(base) && !Array.isArray(local) && !Array.isArray(remote)) {
         const out: Record<string, unknown> = {};
@@ -128,6 +145,8 @@ export function mergePage(base: Record<string, unknown>, patch: Record<string, u
             merged[key] = equal(local, base[key]) ? current[key] : local;
             continue;
         }
+        // Заголовок короткий: при одновременной правке остаётся последний вариант, а не склейка двух.
+        if (key === 'title') { merged[key] = equal(local, base[key]) ? current[key] : local; continue; }
         merged[key] = key === 'content' && typeof base[key] === 'string' && typeof local === 'string' && typeof current[key] === 'string'
             ? mergeContent(base[key] as string, local, current[key] as string)
             : mergeValue(base[key], local, current[key]);

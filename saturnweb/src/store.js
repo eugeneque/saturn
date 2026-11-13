@@ -86,8 +86,35 @@ export const onRemoteEdits = (fn) => { remoteListeners.add(fn); return () => rem
 
 /** Подтянуть изменения с других устройств, если здесь ничего не сохраняется прямо сейчас. */
 export async function pullChanges() {
-  if (inflight || creating.size) return;
+  if (inflight || creating.size) return false;
   await reload().catch(() => {});
+  return true;
+}
+
+/** Несколько уведомлений подряд (синхронизация Mac, перенос папки) — одно перечитывание. */
+let reloadTimer = null;
+export function requestReload(delay = 700) {
+  clearTimeout(reloadTimer);
+  reloadTimer = setTimeout(async () => { if (!await pullChanges()) requestReload(1000); }, delay);
+}
+
+/**
+ * Живое уведомление о странице (src/live.js): её название и значок в списках обновляются сразу, без перечитывания
+ * всей базы; открытый редактор подтягивает содержимое сам (onRemoteEdits). Новая или перенесённая страница —
+ * повод перечитать базу.
+ */
+export function remotePage(e) {
+  const p = page(e.id);
+  if (!p || p.spaceId !== e.spaceId || (p.folderId ?? null) !== (e.folderId ?? null)) requestReload();
+  else {
+    const fresh = sync().state(e.id) ? sync().known(e.id) >= e.updated : (p.updated ?? 0) >= e.updated;
+    if (!sync().busy(e.id) && (p.title !== e.title || p.icon !== e.icon)) { p.title = e.title; p.icon = e.icon; }
+    if ((p.updated ?? 0) < e.updated) p.updated = e.updated;
+    changed();
+    if (fresh) return;
+  }
+  serverUpdated.set(e.id, Math.max(serverUpdated.get(e.id) || 0, e.updated));
+  remoteListeners.forEach((fn) => fn(new Set([e.id])));
 }
 
 // MARK: - Записи
@@ -278,13 +305,27 @@ function sync() {
     const credential = token.get();
     engine = new PageSync({ storage: localStorage, scope, clientId, changed,
       request: (path, body) => api(path, body, { token: credential }),
-      remote: id => remoteListeners.forEach(fn => fn(new Set([id]))) });
+      remote: id => remoteListeners.forEach(fn => fn(new Set([id]), { cached: true })) });
   }
   return engine;
 }
 export const loadPage = async id => { await created(id); return sync().load(id); };
 export const fetchRemotePage = id => sync().fetchRemote(id);
 export const adoptRemotePage = (id, doc) => sync().adopt(id, doc);
+/** Что сервер подтвердил последним (база для объединения) и что видно здесь. */
+export const pageBase = id => sync().state(id)?.base || null;
+export const pageSending = id => !!sync().state(id)?.sending;
+export const pageVisible = id => sync().visible(id);
+/** Ответ сервера на нашу же отправку уже несёт чужие правки — перечитывать страницу не нужно. */
+export const cachedRemotePage = id => sync().state(id)?.remote || null;
+/** Чужая версия показана в редакторе: своё — только отличие от неё; отправляем, если оно есть. */
+export function rebasePage(id, doc, local) {
+  sync().rebase(id, doc, local);
+  const p = page(id), v = sync().visible(id);
+  if (p && v) { Object.assign(p, { title: v.title, icon: v.icon, cover: v.cover, updated: Math.max(p.updated || 0, doc.updated || 0) }); changed(); }
+  serverUpdated.set(id, Math.max(serverUpdated.get(id) || 0, doc.updated || 0));
+  if (sync().busy(id)) { clearTimeout(flushTimer); flushTimer = setTimeout(flushPages, 300); }
+}
 // Обновление времени на сервере может относиться к нашей собственной отправке.
 export function pageEditorMatches(id, doc) {
   const visible = sync().visible(id);
@@ -303,7 +344,7 @@ export function savePage(id, patch) {
   const p = page(id); if (!p) return;
   sync().edit(id, patch, { ...p });
   const { content, ...meta } = patch; Object.assign(p, meta); changed();
-  clearTimeout(flushTimer); flushTimer = setTimeout(flushPages, 600);
+  clearTimeout(flushTimer); flushTimer = setTimeout(flushPages, 300);
 }
 export async function flushPages() {
   clearTimeout(flushTimer);

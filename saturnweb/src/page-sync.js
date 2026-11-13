@@ -29,7 +29,11 @@ export class PageSync {
   edit(id, patch, fallback) {
     const s = this.state(id) || this.seed(id, fallback);
     if ('content' in patch) s.dirty = false;
-    s.patch = { ...s.patch, ...patch }; s.recoveryId = null; s.version++; s.status = 'pending'; s.message = '';
+    if (!Object.keys(s.patch).length) s.since = Date.now();
+    s.patch = { ...s.patch, ...patch }; s.recoveryId = null; s.version++; s.message = '';
+    // Вернули как было на сервере — отправлять нечего (так же правка, пришедшая от соавтора, не уходит обратно).
+    if (!s.sending) for (const k of Object.keys(s.patch)) if (k in s.base && equal(s.base[k], s.patch[k])) delete s.patch[k];
+    s.status = Object.keys(s.patch).length ? 'pending' : 'saved';
     this.persist(id);
   }
   async load(id) {
@@ -48,6 +52,18 @@ export class PageSync {
     if (s && (!s.remote || doc.updated >= s.remote.updated)) s.remote = doc;
     return s?.remote || doc;
   }
+  /** Чужая версия уже показана в редакторе: база — она, своё — только то, чем редактор от неё отличается. */
+  rebase(id, doc, local = {}) {
+    const s = this.state(id);
+    if (!s || !this.active) return;
+    if (!s.sending) { s.base = doc; s.remote = null; }
+    const visible = { ...this.visible(id), ...local };
+    s.patch = diff(s.base, visible); s.version++; s.recoveryId = null;
+    if (['conflict', 'error'].includes(s.status) || !s.sending) s.status = Object.keys(s.patch).length ? 'pending' : 'saved';
+    this.persist(id);
+  }
+  /** Время последней известной версии сервера: событие о ней же повторно не перечитываем. */
+  known(id) { const s = this.state(id); return Math.max(s?.base?.updated || 0, s?.remote?.updated || 0); }
   adopt(id, doc) {
     if (!this.active || this.busy(id)) return false;
     const s = this.state(id) || this.seed(id, doc);
@@ -58,13 +74,18 @@ export class PageSync {
     const s = this.state(id);
     if (!s || !this.active) return Promise.resolve(false);
     if (s.sending) return s.sending;
-    if (s.dirty || (!retry && ['conflict', 'error'].includes(s.status))) return Promise.resolve(false);
+    if (!retry && ['conflict', 'error'].includes(s.status)) return Promise.resolve(false);
+    if (s.dirty && !this.stale(s)) {
+      // Вернёмся, когда ожидание истечёт, даже если новых сохранений не будет.
+      if (Object.keys(s.patch).length && !s.staleTimer) s.staleTimer = setTimeout(() => { s.staleTimer = null; this.flush(id); }, Math.max(50, 1010 - (Date.now() - (s.since || 0))));
+      return Promise.resolve(false);
+    }
     s.sending = this.send(id).finally(() => { s.sending = null; this.changed(id); });
     return s.sending;
   }
   async send(id) {
     const s = this.state(id);
-    while (this.active && !s.dirty && Object.keys(s.patch).length) {
+    while (this.active && (!s.dirty || this.stale(s)) && Object.keys(s.patch).length) {
       const base = structuredClone(s.base), patch = structuredClone(s.patch), version = s.version;
       s.status = 'saving'; this.persist(id);
       try {
@@ -74,7 +95,7 @@ export class PageSync {
         const visible = this.visible(id), sent = { ...base, ...patch };
         s.base = sent;
         s.patch = version === s.version ? {} : diff(sent, visible);
-        s.remote = doc; s.status = Object.keys(s.patch).length ? 'pending' : 'saved';
+        s.remote = doc; s.status = Object.keys(s.patch).length ? 'pending' : 'saved'; s.since = Date.now();
         this.persist(id);
         if (!equal(diff(sent, doc), {})) this.remote(id);
       } catch (e) {
@@ -85,6 +106,11 @@ export class PageSync {
     }
     return !this.busyExceptSending(id);
   }
+  /**
+   * Пока редактор не передал последний ввод (dirty), отправку откладываем, чтобы не слать полуслово. Но при
+   * непрерывном наборе — не дольше секунды: иначе соавторы не увидят ни строчки, пока человек не остановится.
+   */
+  stale(s) { return Object.keys(s.patch).length > 0 && Date.now() - (s.since || 0) > 1000; }
   busyExceptSending(id) { const s = this.state(id); return s.dirty || Object.keys(s.patch).length > 0; }
   drafts(id) {
     const prefix = `${this.prefix}${encodeURIComponent(id)}.`, out = [];

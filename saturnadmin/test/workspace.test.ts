@@ -305,9 +305,15 @@ test('трёхстороннее объединение сохраняет не�
         { id: 'a', type: 'paragraph', data: { text: 'ИНАЧЕ два' } },
         { id: 'b', type: 'paragraph', data: { text: 'другой' } },
     ] });
-    await assert.rejects(call('/v1/w/pages/merge-test/merge', { base, patch: { content: conflicting } }), { status: 409 });
-    assert.equal((await call('/v1/w/pages/merge-test')).content, merged.content);
-    const disjointBase = merged;
+    // Одно и то же слово заменили по-разному: сохраняются оба варианта, правка не отклоняется.
+    const both = await call('/v1/w/pages/merge-test/merge', { base, patch: { content: conflicting } });
+    assert.deepEqual(JSON.parse(both.content).blocks.map((b: any) => b.data.text), ['ОДИНИНАЧЕ два', 'изменён']);
+    // Параллельное перемещение блоков по-прежнему не угадывается.
+    const swapped = JSON.stringify({ blocks: [...JSON.parse(base.content).blocks].reverse() });
+    const moved = await call('/v1/w/pages/merge-test/merge', { base: both, patch: { content: JSON.stringify({ blocks: [...JSON.parse(both.content).blocks].reverse() }) } });
+    await assert.rejects(call('/v1/w/pages/merge-test/merge', { base, patch: { content: swapped.replace('один два', 'один два!') } }), { status: 409 });
+    assert.equal((await call('/v1/w/pages/merge-test')).content, moved.content);
+    const disjointBase = await call('/v1/w/pages/merge-test/merge', { base: moved, patch: { content: merged.content } });
     const changeStart = JSON.parse(merged.content), changeEnd = JSON.parse(merged.content);
     changeStart.blocks[0].data.text = 'НОВЫЙ ' + changeStart.blocks[0].data.text;
     changeEnd.blocks[0].data.text += ' конец';
@@ -378,7 +384,8 @@ test('конфликт восстанавливается идемпотентн
     const storage = memoryStorage(), a = new PageSync({ request: call, storage, scope: 'u', clientId: 'a' });
     const b = new PageSync({ request: call, storage, scope: 'u', clientId: 'b' });
     await Promise.all([a.load('recovery-source'), b.load('recovery-source')]);
-    a.edit('recovery-source', { title: 'First' }); b.edit('recovery-source', { title: 'Second' });
+    // Значок не склеивается и не выбирается молча: одновременная смена — конфликт.
+    a.edit('recovery-source', { title: 'First', icon: '🍎' }); b.edit('recovery-source', { title: 'Second', icon: '🍌' });
     await a.flush('recovery-source'); await b.flush('recovery-source');
     assert.equal(b.state('recovery-source').status, 'conflict');
     const recovered = await b.recover('recovery-source', 'recovery-operation');

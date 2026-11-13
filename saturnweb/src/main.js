@@ -5,7 +5,8 @@ import { access, account, refresh, signOut, useAccount } from './account.js';
 import { Gate } from './gate.js';
 import { Onboarding } from './onboarding.js';
 import { Shell } from './shell.js';
-import { db, flushPages, pullChanges, reload, seed, setting } from './store.js';
+import { db, flushPages, pullChanges, reload, remotePage, requestReload, seed, setting } from './store.js';
+import { connectLive } from './live.js';
 import { accentFor, html, Moment, render, SaturnMascot, toast } from './ui.js';
 import { loadTabs } from './workspace.js';
 
@@ -63,10 +64,22 @@ function App() {
     document.addEventListener('visibilitychange', save);
     return () => document.removeEventListener('visibilitychange', save);
   }, [phase]);
+  // Изменения других людей и устройств приходят живыми уведомлениями (src/live.js). Пока поток открыт, база
+  // перечитывается только по делу; опрос остаётся запасным — раз в 15 с без потока и раз в 5 мин с ним.
   useEffect(() => {
     if (phase !== 'ready') return;
-    const t = setInterval(() => { if (document.visibilityState === 'visible') pullChanges(); }, 5_000);
-    return () => clearInterval(t);
+    let live = false, last = Date.now();
+    const pull = () => { last = Date.now(); pullChanges(); };
+    const stop = connectLive({
+      page: remotePage,
+      workspace: () => { last = Date.now(); requestReload(); },
+      // Поток (пере)открылся — забираем то, что могли пропустить, пока его не было.
+      state: (on) => { if (on && !live) pull(); live = on; },
+    });
+    const t = setInterval(() => {
+      if (document.visibilityState === 'visible' && Date.now() - last >= (live ? 300_000 : 15_000)) pull();
+    }, 5_000);
+    return () => { stop(); clearInterval(t); };
   }, [phase]);
 
   if (state !== 'granted' || loginPage) return html`<${Gate} onContinue=${continueToApp} />`;

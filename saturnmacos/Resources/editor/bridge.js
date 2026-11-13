@@ -9,9 +9,15 @@
   document.addEventListener('compositionstart', () => { composing = true; });
   document.addEventListener('compositionend', () => { composing = false; scheduleSave(); });
   document.addEventListener('input', e => { if (e.target.closest('#editor')) scheduleSave(); }, true);
-  let selectionBookmark = null, saving = false, remoteLocked = false;
+  // Любой ввод пользователя (символ, вставка, удаление): чужая правка не применяется поверх него.
+  let inputSeq = 0;
+  document.addEventListener('beforeinput', () => { inputSeq++; }, true);
+  document.addEventListener('keydown', () => { inputSeq++; }, true);
+  let selectionBookmark = null, saving = false, remoteLocked = false, remoteCaret = null;
   function prepareRemote() {
     if (remoteLocked || dirty || saving || composing || loading || unacked.size || formatBar.visible || C.busy || UI.Bridge.history?.restoring) return false;
+    // Курсор целиком (поле и выделение): inert ниже снимает фокус, а обновление без перезагрузки вернёт его на место.
+    remoteCaret = saveCaret();
     const sel = document.getSelection(), node = sel?.anchorNode;
     const el = node?.nodeType === 1 ? node : node?.parentElement;
     const block = el?.closest('.ce-block');
@@ -21,7 +27,26 @@
   }
   function cancelRemote() { remoteLocked = false; document.body.inert = false; }
   async function loadRemote(doc) {
-    const bookmark = selectionBookmark;
+    const bookmark = selectionBookmark, caret = remoteCaret;
+    remoteCaret = null;
+    // Та же страница в том же режиме: меняем только чужие блоки, без пересоздания редактора (macOS, Sync.swift).
+    if (editor && lastDoc && doc.id === lastDoc.id && !!doc.readOnly === locked && (doc.editing === undefined || (!!doc.editing && !locked) === editing)) {
+      try {
+        const meta = {};
+        if ((doc.title || '') !== $('title').textContent) meta.title = doc.title || '';
+        if ((doc.icon || '') !== $('icon').textContent) meta.icon = doc.icon || '';
+        if (JSON.stringify(doc.cover || null) !== JSON.stringify(lastDoc.cover || null)) meta.cover = doc.cover;
+        document.body.inert = false;
+        const result = await applyRemote({ base: lastDoc.data, data: doc.data, meta, caret, locked: true });
+        if (result) {
+          refreshChrome(doc);
+          lastDoc = { ...doc, data: lastDoc.data, title: $('title').textContent, icon: $('icon').textContent };
+          cancelRemote();
+          restoreCaret(caret);
+          return;
+        }
+      } catch (e) { console.warn('loadRemote', e); }
+    }
     try {
       await load(doc);
       cancelRemote();
@@ -38,7 +63,7 @@
   window.addEventListener('unhandledrejection', (e) => post({ type: 'jsError', text: String(e.reason?.stack || e.reason) }));
   const $ = (id) => document.getElementById(id);
   let editor = null;
-  let saveTimer = null;
+  let saveTimer = null, dirtySince = 0;
   let releaseEditor = null;
 
   const i18n = {
@@ -196,7 +221,9 @@
     dirty = true;
     post({ type: 'dirty' });
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(saveNow, 350);
+    // Непрерывный ввод сохраняется не реже раза в секунду — соавторы видят текст по ходу набора, а не после паузы.
+    dirtySince ||= Date.now();
+    saveTimer = setTimeout(saveNow, Math.max(0, Math.min(350, 1000 - (Date.now() - dirtySince))));
     window.SaturnDates.schedule();
   }
 
@@ -204,12 +231,14 @@
     clearTimeout(saveTimer);
     if (!editor || loading || composing || locked || UI.Bridge.history?.restoring || (!editing && !dirty)) return;
     if (saving) { await saving; return saveNow(); }
-    const current = editor, epoch = generation;
-    dirty = false;
+    const current = editor, epoch = generation, remoteAt = remoteEpoch;
+    dirty = false; dirtySince = 0;
     saving = UI.Editors.save(current);
     let data;
     try { data = await saving; } catch (e) { dirty = true; throw e; } finally { saving = false; }
     if (epoch !== generation || current !== editor) return;
+    // Пока сохраняли, в редактор пришла чужая правка: снимок устарел — сохраним заново, уже с ней.
+    if (remoteEpoch !== remoteAt) { dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 50); return; }
     // В просмотре сохраняем также исходные метаданные документа.
     let previous = {};
     try { previous = JSON.parse(lastDoc.data || '{}'); } catch (e) {}
@@ -263,7 +292,7 @@
       data,
       readOnly: !!doc.readOnly,
       placeholder: 'Пишите или нажмите «/» для команд',
-      onChange: scheduleSave,
+      onChange: editorChanged,
     });
     await editor.isReady;
     C.configure({ list: data.comments, user: doc.user, readOnly: locked, onChange: scheduleSave });
@@ -275,7 +304,213 @@
     }
     window.SaturnDates.configure(doc.dates);
     if (!doc.title) $('title').focus();
+    rememberPristine(editor, data.blocks || [], true);
     } finally { loading = false; document.body.classList.toggle('editing', editing && !locked); }
+  }
+
+  // MARK: - Чужие правки без перезагрузки
+
+  const R = window.SaturnRemote;
+  let remoteEpoch = 0, applying = false, remoteMute = null, lastPresence = [];
+  /**
+   * Как редактор сохраняет блок, который он сам отрисовал из данных src: так «не меняли здесь» не путается
+   * с нормализацией HTML. Запись верна, только пока src совпадает с базой, — свой несохранённый текст сюда не попадёт.
+   */
+  let pristine = new Map();
+  async function rememberPristine(current, sources, reset = false) {
+    const seq = inputSeq, src = new Map(sources.map(b => [b.id, R.blockKey(b)]));
+    if (reset) pristine = new Map();
+    try {
+      const data = await UI.Editors.save(current);
+      if (current !== editor || seq !== inputSeq) return;
+      for (const b of data.blocks || []) if (src.has(b.id)) pristine.set(b.id, { src: src.get(b.id), norm: R.blockKey(b) });
+    } catch (e) { /* блок без сохранения — сравним с базой напрямую */ }
+  }
+  /** Изменения блоков, которые вызвали мы сами, не считаются правкой пользователя (иначе «изменена @я»). */
+  function editorChanged() {
+    if (remoteMute && remoteMute.seq === inputSeq && Date.now() < remoteMute.until) {
+      dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 350);
+      return;
+    }
+    scheduleSave();
+  }
+  const parseDoc = (text) => { try { const d = text ? JSON.parse(text) : {}; return d && typeof d === 'object' ? d : {}; } catch (e) { return {}; } };
+
+  /** Курсор и выделение — как смещения в тексте поля, чтобы вернуть их после замены его содержимого. */
+  function textOffset(el, node, offset) {
+    const r = document.createRange(); r.selectNodeContents(el);
+    try { r.setEnd(node, offset); } catch (e) { return 0; }
+    return r.toString().length;
+  }
+  function placeAt(el, offset) {
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let left = offset, node;
+    while ((node = walk.nextNode())) {
+      if (left <= node.length) return [node, left];
+      left -= node.length;
+    }
+    return [el, el.childNodes.length];
+  }
+  function saveCaret() {
+    const sel = document.getSelection();
+    if (!sel?.rangeCount) return null;
+    const range = sel.getRangeAt(0), start = range.startContainer;
+    const el = (start.nodeType === 1 ? start : start.parentElement)?.closest('[contenteditable=true]');
+    if (!el || !el.closest('#editor, #title')) return null;
+    const holder = el.closest('.ce-block');
+    return {
+      el, title: el.id === 'title', id: holder?.dataset.id, text: el.textContent,
+      // Фокус возвращаем, только если он был здесь: не отбираем его у поиска или другой части приложения.
+      focused: document.hasFocus() && el.contains(document.activeElement),
+      index: holder ? [...holder.querySelectorAll('[contenteditable=true]')].indexOf(el) : 0,
+      start: textOffset(el, range.startContainer, range.startOffset), end: textOffset(el, range.endContainer, range.endOffset),
+    };
+  }
+  function restoreCaret(c) {
+    if (!c) return;
+    let el = c.title ? $('title') : c.el;
+    if (!el.isConnected) {
+      const holder = [...document.querySelectorAll('#editor .ce-block')].find(b => b.dataset.id === c.id);
+      el = holder?.querySelectorAll('[contenteditable=true]')[c.index];
+    }
+    if (!el) return;
+    const text = el.textContent, sel = document.getSelection();
+    // Поле не тронули — выделение осталось на месте.
+    if (el === c.el && text === c.text && sel.rangeCount && el.contains(sel.anchorNode) && el.contains(document.activeElement)) return;
+    const [a, ao] = placeAt(el, Math.min(R.shift(c.text, text, c.start), text.length));
+    const [b, bo] = placeAt(el, Math.min(R.shift(c.text, text, c.end), text.length));
+    if (c.focused && document.activeElement !== el) el.focus({ preventScroll: true });
+    const range = document.createRange(); range.setStart(a, ao); range.setEnd(b, bo);
+    sel.removeAllRanges(); sel.addRange(range);
+  }
+  /** Верх блока, который сейчас на экране: вставки выше него не должны сдвигать текст перед глазами. */
+  function scrollAnchor(caret) {
+    const blocks = [...document.querySelectorAll('#editor > .codex-editor > .codex-editor__redactor > .ce-block')];
+    const focus = caret?.id && blocks.find(b => b.dataset.id === caret.id);
+    const inView = (b) => { const r = b.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; };
+    const el = (focus && inView(focus) && focus) || blocks.find(b => b.getBoundingClientRect().bottom > 0);
+    return el ? { id: el.dataset.id, top: el.getBoundingClientRect().top } : null;
+  }
+  function keepAnchor(anchor) {
+    if (!anchor) return;
+    const el = [...document.querySelectorAll('#editor .ce-block')].find(b => b.dataset.id === anchor.id);
+    if (!el) return;
+    const delta = el.getBoundingClientRect().top - anchor.top;
+    if (Math.abs(delta) > 0.5) scrollBy(0, delta);
+  }
+
+  /** Блок с теми же ключами данных: абзац и заголовок того же уровня меняем только текстом — поле остаётся на месте. */
+  async function updateBlock(ed, from, to, index) {
+    const sameShape = Object.keys(from.data || {}).every(k => k in (to.data || {}));
+    if (from.type === to.type && JSON.stringify(from.tunes || null) === JSON.stringify(to.tunes || null) && sameShape) {
+      const holder = ed.blocks.getById(to.id)?.holder;
+      const onlyText = Object.keys(to.data || {}).every(k => k === 'text' || JSON.stringify(to.data[k]) === JSON.stringify(from.data[k]));
+      const field = holder && onlyText && (to.type === 'paragraph' ? holder.querySelector('.ce-paragraph') : to.type === 'header' ? holder.querySelector('.ce-header') : null);
+      if (field) { field.innerHTML = to.data.text || ''; return; }
+      await ed.blocks.update(to.id, to.data, to.tunes);
+      return;
+    }
+    ed.blocks.delete(index);
+    insertBlock(ed, to, index);
+  }
+  function insertBlock(ed, block, index) {
+    ed.blocks.insert(block.type, block.data, undefined, index, false, false, block.id);
+    if (block.tunes) ed.blocks.update(block.id, block.data, block.tunes);
+  }
+  /** Привести редактор от local к target минимальными операциями: вставить, переставить, обновить, удалить. */
+  async function patchBlocks(ed, local, target) {
+    const before = new Map(local.map(b => [b.id, b]));
+    for (let i = 0; i < target.length; i++) {
+      const block = target[i];
+      const at = ed.blocks.getBlockIndex(block.id);
+      if (at === undefined || at < 0) { insertBlock(ed, block, i); continue; }
+      if (at !== i) ed.blocks.move(i, at);
+      const was = before.get(block.id);
+      if (was && R.blockKey(was) !== R.blockKey(block)) await updateBlock(ed, was, block, i);
+    }
+    for (let i = ed.blocks.getBlocksCount() - 1; i >= target.length && i > 0; i--) ed.blocks.delete(i);
+  }
+
+  /**
+   * Показать новую версию сервера, не перезагружая страницу: меняются только блоки, которые правил соавтор,
+   * курсор, выделение, прокрутка и история отмены остаются. Свои несохранённые правки не трогаются.
+   * Возвращает объединённый документ (его страница отправит как свою версию) или null — повторить позже.
+   */
+  /** Подписи и справочники страницы, которые приходят вместе с документом. */
+  function refreshChrome(doc) {
+    if (doc.crumbs !== undefined) $('crumbs').textContent = doc.crumbs || '';
+    if (doc.meta !== undefined) $('meta').textContent = doc.meta || '';
+    if (doc.accent) document.documentElement.style.setProperty('--accent', doc.accent);
+    if (doc.pages) UI.Pages.set(doc.pages, doc.id || '');
+    if (doc.tasks) UI.Tasks.set(doc.tasks);
+    if (doc.folders) window.SaturnPolygon.Folders.set(doc.folders);
+    if (doc.wide !== undefined) document.body.classList.toggle('page-wide', !!doc.wide);
+    if (doc.smallText !== undefined) document.body.classList.toggle('page-small-text', !!doc.smallText);
+  }
+
+  async function applyRemote({ base, data, meta = {}, caret: knownCaret = null, locked: underLock = false }) {
+    if (!editor || !lastDoc || loading || composing || saving || applying || (remoteLocked && !underLock) || UI.Bridge.history?.restoring || C.busy) return null;
+    applying = true;
+    const current = editor, epoch = generation, seq = inputSeq;
+    try {
+      const baseDoc = parseDoc(base), remoteDoc = parseDoc(data);
+      const saved = await UI.Editors.save(current);
+      if (current !== editor || epoch !== generation || seq !== inputSeq || composing || saving) return null;
+      const local = saved.blocks || [], baseBlocks = baseDoc.blocks || [], remoteBlocks = remoteDoc.blocks || [];
+      const baseKeys = new Map(baseBlocks.map(b => [b.id, R.blockKey(b)]));
+      const untouched = (id, block) => { const p = pristine.get(id); return !!p && p.norm === R.blockKey(block) && p.src === baseKeys.get(id); };
+      const merged = R.mergeBlocks(baseBlocks, local, remoteBlocks, untouched);
+      const changedBlocks = JSON.stringify(merged) !== JSON.stringify(local);
+      // Обсуждения: если здесь их не меняли — список соавтора.
+      const localComments = C.list() || [], baseComments = baseDoc.comments || [], remoteComments = remoteDoc.comments || [];
+      const takeComments = JSON.stringify(localComments) === JSON.stringify(baseComments) && JSON.stringify(remoteComments) !== JSON.stringify(baseComments);
+      const caret = knownCaret || saveCaret(), anchor = scrollAnchor(caret);
+      remoteEpoch++;
+      if (changedBlocks) {
+        remoteMute = { seq, until: Date.now() + 1500 };
+        try { await patchBlocks(current, local, merged); }
+        catch (e) {
+          // Не получилось точечно — перерисовываем тот же редактор целиком (без пересоздания и блокировки ввода).
+          console.warn('applyRemote', e);
+          await current.render({ blocks: merged });
+        }
+        remoteMute = { seq: inputSeq, until: Date.now() + 1500 };
+      }
+      if (takeComments) C.setList(remoteComments);
+      if ('title' in meta && $('title').textContent !== (meta.title || '')) $('title').textContent = meta.title || '';
+      if ('icon' in meta) { $('icon').textContent = meta.icon || ''; document.body.classList.toggle('has-icon', !!meta.icon); }
+      if ('cover' in meta) cover.load(meta.cover, document.body.classList.contains('read-only'));
+      restoreCaret(caret);
+      keepAnchor(anchor);
+      // Версия редактора: документ сервера с нашими блоками и обсуждениями.
+      const out = { ...remoteDoc, ...(saved.time ? { time: saved.time } : {}), ...(saved.version ? { version: saved.version } : {}), blocks: merged };
+      const comments = takeComments ? remoteComments : localComments;
+      if (comments.length) out.comments = comments; else delete out.comments;
+      lastDoc = { ...lastDoc, data: JSON.stringify(out), title: $('title').textContent, icon: $('icon').textContent };
+      // База для следующей отправки: версия сервера, но там, где здесь осталась своя правка, — прежняя база блока.
+      // Иначе сервер принял бы свою версию блока за «отмену» правки соавтора и стёр её.
+      const oldBase = new Map(baseBlocks.map(b => [b.id, b])), kept = new Map(merged.map(b => [b.id, b]));
+      const hybrid = [];
+      for (const b of remoteBlocks) {
+        const mine = kept.get(b.id), was = oldBase.get(b.id);
+        if (mine && R.blockKey(mine) !== R.blockKey(b)) { if (was) hybrid.push(was); }
+        else hybrid.push(b);
+      }
+      const baseOut = { ...remoteDoc, blocks: hybrid };
+      const nextBaseComments = takeComments || JSON.stringify(localComments) === JSON.stringify(baseComments) ? remoteComments : baseComments;
+      if (nextBaseComments.length) baseOut.comments = nextBaseComments; else delete baseOut.comments;
+      if (changedBlocks) {
+        // История отмены: чужие блоки появляются и в прошлых состояниях — Ctrl+Z отменяет только своё.
+        const history = UI.Bridge.history;
+        if (history) { history.rebase(state => JSON.stringify({ blocks: R.mergeBlocks(baseBlocks, JSON.parse(state).blocks || [], remoteBlocks) })); history.capture(); }
+        C.refresh(); window.SaturnDates.refresh();
+        presenceSignature = ''; setPresence(lastPresence);
+        // Запоминаем только блоки, пришедшие с сервера: свои несохранённые правки «нетронутыми» не станут.
+        const fromRemote = new Map(remoteBlocks.map(b => [b.id, R.blockKey(b)]));
+        rememberPristine(current, merged.filter(b => fromRemote.get(b.id) === R.blockKey(b)));
+      }
+      return { data: lastDoc.data, base: JSON.stringify(baseOut) };
+    } finally { applying = false; }
   }
 
   function importXlsx() {
@@ -339,6 +574,7 @@
   const initials = (name) => String(name || '?').split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
   function setPresence(participants) {
     const list = participants || [];
+    lastPresence = list;
     // Аватары тех, кто сейчас редактирует, — справа на панели.
     const box = formatBar.el.querySelector('.tb-editors');
     const editors = list.filter(p => p.editing);
@@ -366,7 +602,7 @@
     isEditing: () => editing,
     /** Были ли правки с прошлого опроса присутствия (для «изменена @user»). */
     takeEdited() { const v = editedSincePing; editedSincePing = false; return v; },
-    prepareRemote, cancelRemote, loadRemote, saveNow,
+    prepareRemote, cancelRemote, loadRemote, applyRemote, saveNow,
     async flushLocal() {
       await saveNow();
       for (let i = 0; i < 100; i++) {

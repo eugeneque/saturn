@@ -337,6 +337,8 @@
       onChange = cb || (() => {});
       refreshMarks();
     },
+    /** Обсуждения соавтора пришли с сервера: обновляем список и метки, открытая карточка остаётся. */
+    setList(list) { comments = Array.isArray(list) ? JSON.parse(JSON.stringify(list)) : []; refreshMarks(); },
     list() { return comments.length ? JSON.parse(JSON.stringify(comments)) : undefined; },
     canComment, start, open,
     /** Пока пишется комментарий или ответ, удалённая версия не должна перерисовывать страницу. */

@@ -1,7 +1,9 @@
 # Один домен на всё: API и админка — saturnadmin, веб-версия — /app/ (saturnweb), установщики — /download/*,
 # остальное — лендинг (saturnsite).
 {$DOMAIN} {
-    encode zstd gzip
+    # Поток живых уведомлений (/v1/w/events) не сжимаем: сжатие копит байты, и события приходили бы пачками.
+    @compressible not path /v1/w/events
+    encode @compressible zstd gzip
 
     # Журнал запросов со временем ответа (duration, сек.) — чтобы разбирать «долго грузится».
     # На сервере: /opt/saturn/caddy/data/access.log; заголовки не пишем, токены входа из /auth/<токен> вырезаем.

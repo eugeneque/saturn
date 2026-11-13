@@ -56,6 +56,56 @@ test('два открытых веб-редактора: присутствие,
         await Promise.all([fa.locator('.ce-paragraph').nth(0).fill('Alpha from A'), fb.locator('.ce-paragraph').nth(1).fill('Beta from B')]);
         await expect(fa.locator('.ce-paragraph').nth(1)).toHaveText('Beta from B', { timeout: 20_000 });
         await expect(fb.locator('.ce-paragraph').nth(0)).toHaveText('Alpha from A', { timeout: 20_000 });
+        // Бесшовно: правка соавтора приходит, пока здесь печатают, — без пересоздания редактора и без потери ввода.
+        const frameOf = (p: typeof a) => p.frames().find(f => f.url().includes('editor/index.html'))!;
+        const [ea, eb] = [frameOf(a), frameOf(b)];
+        await eb.evaluate(() => { (window as any).__marks = { editor: document.querySelector('.codex-editor'), first: document.querySelectorAll('.ce-block')[0] }; });
+        await fb.locator('.ce-paragraph').nth(1).click();
+        await b.keyboard.press('End');
+        const typing = b.keyboard.type(' и ещё текст без пауз', { delay: 60 });
+        await fa.locator('.ce-paragraph').nth(0).fill('Alpha live');
+        await typing;
+        await expect(fb.locator('.ce-paragraph').nth(0)).toHaveText('Alpha live', { timeout: 10_000 });
+        await expect(fb.locator('.ce-paragraph').nth(1)).toHaveText('Beta from B и ещё текст без пауз');
+        // Курсор остался там, где печатали: продолжение ввода дописывается в конец того же абзаца.
+        await b.keyboard.type('!');
+        await expect(fb.locator('.ce-paragraph').nth(1)).toHaveText('Beta from B и ещё текст без пауз!');
+        assert.deepEqual(await eb.evaluate(() => {
+            const m = (window as any).__marks;
+            return [m.editor === document.querySelector('.codex-editor'), m.first === document.querySelectorAll('.ce-block')[0], m.editor.isConnected];
+        }), [true, true, true]);
+        await expect(fa.locator('.ce-paragraph').nth(1)).toHaveText('Beta from B и ещё текст без пауз!', { timeout: 10_000 });
+        // Соавторы пишут в одном абзаце одновременно — сохраняется текст обоих, без конфликта.
+        await fa.locator('.ce-paragraph').nth(0).click(); await a.keyboard.press('End');
+        await fb.locator('.ce-paragraph').nth(0).click(); await b.keyboard.press('Home');
+        await Promise.all([a.keyboard.type(' (A)', { delay: 40 }), b.keyboard.type('(B) ', { delay: 40 })]);
+        for (const f of [fa, fb]) await expect(f.locator('.ce-paragraph').nth(0)).toHaveText('(B) Alpha live (A)', { timeout: 10_000 });
+        // Отмена отменяет только своё: текст соавтора остаётся.
+        await fa.locator('.ce-paragraph').nth(1).click(); await a.keyboard.press('End'); await a.keyboard.type(' A-undo');
+        // Задержка: правка соавтора видна меньше чем через 3 секунды.
+        const sent = Date.now();
+        await expect(fb.locator('.ce-paragraph').nth(1)).toHaveText('Beta from B и ещё текст без пауз! A-undo', { timeout: 3_000 });
+        console.log(`правка соавтора видна через ${Date.now() - sent} мс`);
+        await fb.locator('.ce-paragraph').nth(0).click(); await b.keyboard.press('End'); await b.keyboard.type(' B2');
+        await expect(fa.locator('.ce-paragraph').nth(0)).toHaveText('(B) Alpha live (A) B2', { timeout: 10_000 });
+        await fa.locator('.ce-paragraph').nth(1).click();
+        await a.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
+        await expect(fa.locator('.ce-paragraph').nth(1)).toHaveText('Beta from B и ещё текст без пауз!', { timeout: 5_000 });
+        await expect(fa.locator('.ce-paragraph').nth(0)).toHaveText('(B) Alpha live (A) B2');
+        // macOS: обновление через prepareRemote/loadRemote тоже меняет блок на месте.
+        const macDoc = JSON.parse((await api('/v1/w/pages/shared')).content);
+        macDoc.blocks[1].data.text = 'Из macOS';
+        assert.deepEqual(await eb.evaluate(async (data) => {
+            const w = window as any, editor = document.querySelector('.codex-editor');
+            if (!w.saturn.prepareRemote()) return 'locked';
+            await w.saturn.loadRemote({ id: 'shared', title: 'Shared', data, editing: true, readOnly: false });
+            return [editor === document.querySelector('.codex-editor'), document.querySelectorAll('.ce-paragraph')[1].textContent, document.body.inert];
+        }, JSON.stringify(macDoc)), [true, 'Из macOS', false]);
+        // Без опроса: в тишине база целиком не перечитывается.
+        let bootstraps = 0;
+        a.on('request', r => { if (r.url().includes('/v1/w/bootstrap')) bootstraps++; });
+        await a.waitForTimeout(12_000);
+        assert.ok(bootstraps === 0, `перечитываний базы за 12 с: ${bootstraps}`);
         await fb.locator('.ce-paragraph').nth(1).click();
         await expect(fa.locator('.saturn-presence-label').first()).toBeVisible({ timeout: 15_000 });
         await expect(fa.locator('.tb-editors')).toContainText('Редактирует', { timeout: 15_000 });
@@ -68,17 +118,30 @@ test('два открытых веб-редактора: присутствие,
         await b.evaluate(() => window.dispatchEvent(new Event('online')));
         await expect(fa.locator('.ce-paragraph').nth(1)).toHaveText('Beta offline', { timeout: 20_000 });
         await expect(fb.locator('.ce-paragraph').nth(0)).toHaveText('Alpha online', { timeout: 20_000 });
-        // Same-fragment edits remain recoverable instead of silently replacing each other.
+        // Один и тот же фрагмент правили офлайн по-разному: сохраняются оба варианта, ни один не теряется.
         await contexts[1].setOffline(true);
         await fb.locator('.ce-paragraph').nth(0).fill('Conflicting B');
         await fa.locator('.ce-paragraph').nth(0).fill('Conflicting A');
         await expect.poll(async () => (await api('/v1/w/pages/shared')).content).toContain('Conflicting A');
         await contexts[1].setOffline(false); await b.evaluate(() => window.dispatchEvent(new Event('online')));
-        const recover = b.getByRole('button', { name: 'Сохранить отдельной страницей', exact: true });
-        await expect(recover).toBeVisible({ timeout: 15_000 });
-        await recover.click();
-        await expect.poll(async () => (await api('/v1/w/bootstrap')).pages.filter((p: any) => p.title.includes('восстановленная')).length).toBe(1);
-        await expect(fb.locator('.ce-paragraph').nth(0)).toHaveText('Conflicting A', { timeout: 20_000 });
+        for (const f of [fa, fb]) await expect(f.locator('.ce-paragraph').nth(0)).toHaveText('Conflicting AConflicting B', { timeout: 20_000 });
+        // Непрерывный набор без пауз: соавтор видит текст по ходу, а не только когда человек остановится.
+        await fa.locator('.ce-paragraph').nth(1).click(); await a.keyboard.press('End');
+        const phrase = ' печатаю долго и без единой паузы, чтобы проверить живой показ';
+        const long = a.keyboard.type(phrase, { delay: 70 });
+        await expect(fb.locator('.ce-paragraph').nth(1)).toContainText(' печатаю долго', { timeout: 3_000 });
+        assert.ok(!(await fb.locator('.ce-paragraph').nth(1).textContent())!.endsWith('живой показ'), 'текст должен появиться до конца набора');
+        await long;
+        await expect(fb.locator('.ce-paragraph').nth(1)).toContainText(phrase, { timeout: 5_000 });
+        await expect(fa.locator('.ce-paragraph').nth(1)).toContainText(phrase);
+        // Режим просмотра у соавтора: новые и изменённые блоки появляются так же, без пересоздания редактора.
+        await fb.locator('.toolbar .tb-save').click();
+        await expect(fb.locator('.toolbar .fbar')).toBeHidden();
+        await eb.evaluate(() => { (window as any).__view = document.querySelector('.codex-editor'); });
+        await fa.locator('.ce-paragraph').nth(1).click(); await a.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End'); await a.keyboard.press('Enter');
+        await a.keyboard.type('Новый абзац для читателя');
+        await expect(fb.locator('.ce-paragraph').nth(2)).toHaveText('Новый абзац для читателя', { timeout: 5_000 });
+        assert.equal(await eb.evaluate(() => (window as any).__view === document.querySelector('.codex-editor')), true);
         assert.deepEqual(errors, []);
     } finally { await browser.close(); await new Promise<void>(r => server.close(() => r())); }
 });

@@ -14,6 +14,7 @@ import { mcp } from './mcp.ts';
 import './services.ts';
 import './transcribe.ts';
 import { ws } from './workspace.ts';
+import { origin } from './events.ts';
 import './discussion.ts';
 
 const ASSETS: Record<string, [string, string]> = {
@@ -69,7 +70,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 
     if (isApi) {
         res.setHeader('access-control-allow-origin', '*');
-        res.setHeader('access-control-allow-headers', 'authorization, content-type, x-saturn-platform, x-saturn-version, x-saturn-os, mcp-protocol-version, mcp-session-id');
+        res.setHeader('access-control-allow-headers', 'authorization, content-type, x-saturn-platform, x-saturn-version, x-saturn-os, x-saturn-session, mcp-protocol-version, mcp-session-id');
         res.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
         if (req.method === 'OPTIONS') return void res.writeHead(204).end();
     } else if (path.startsWith('/admin')) {
@@ -98,7 +99,9 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         const raw = path === '/v1/w/files';
         const max = path.startsWith('/v1/w/') || path === '/v1/mcp' || path.startsWith('/admin/db/') ? 8 * 1024 * 1024 : undefined;
         const ctx: Ctx = { req, res, url, params: found.params, body: raw ? {} : await readBody(req, max), ip: clientIp(req) };
-        await found.handler(ctx);
+        // Вкладка-источник правки: живые уведомления (events.ts) ей самой не отправляются.
+        const session = String(req.headers['x-saturn-session'] ?? '').slice(0, 100);
+        await origin.run(session, () => found.handler(ctx));
     } catch (err) {
         const known = err instanceof HttpError;
         if (!known) console.error(err);

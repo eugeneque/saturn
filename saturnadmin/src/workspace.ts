@@ -6,6 +6,7 @@ import { addColumn, all, db, one, run, tx } from './db.ts';
 import { HttpError, json, Router, str, type Ctx } from './http.ts';
 import { open, seal } from './vault.ts';
 import { mergePage } from './merge.ts';
+import { emit, openStream } from './events.ts';
 
 /**
  * Данные веб-версии Saturn: то, что в macOS лежит в базе профиля (Data/Library.swift), здесь — на сервере,
@@ -140,6 +141,7 @@ export function putRecord(userId: string, kind: string, id: string, data: Record
             : old.projectId !== rest.projectId ? 'task.moved' : '';
         if (type) logProjectActivity(userId, String(rest.projectId || ''), type, id, String(rest.title || ''), actor);
     }
+    touch(recordAudience(userId, kind, id, rest));
 
 }
 
@@ -198,6 +200,7 @@ function trackTask(old: Record<string, any> | undefined, next: Record<string, an
 export function deleteRecord(userId: string, kind: string, id: string) {
     const spaceId = kind === 'space' ? id : kind === 'folder' || kind === 'task' ? record(userId, kind, id)?.spaceId : undefined;
     if (spaceId) notifyDeleted(userId, String(spaceId), kind, id);
+    touch(spaceId ? spaceUsers(userId, String(spaceId)) : [userId]);
     run('DELETE FROM w_records WHERE user_id = ? AND kind = ? AND id = ?', userId, kind, id);
     tombstone(userId, kind, id);
 }
@@ -221,6 +224,35 @@ const pageMeta = (p: PageRow) => ({
 
 export const pageRow = (userId: string, id: string) =>
     one<PageRow>('SELECT * FROM w_pages WHERE user_id = ? AND id = ?', userId, id);
+
+// MARK: - Живые уведомления (events.ts)
+
+/** Владелец пространства и все его участники. */
+const spaceUsers = (owner: string, spaceId: string) =>
+    [owner, ...all<{ user_id: string }>('SELECT user_id FROM w_space_members WHERE owner_id=? AND space_id=?', owner, spaceId).map(r => r.user_id)];
+/** Что-то в рабочем пространстве изменилось — клиенты этих людей перечитают данные. */
+const touch = (users: Iterable<string>) => emit(users, 'workspace');
+/** Кому видна страница: владелец, участники пространства с доступом к её проекту и приглашённые на неё. */
+function pageAudience(owner: string, p: PageRow) {
+    const out = new Set([owner]);
+    let folders: Map<string, any> | undefined;
+    for (const { user_id } of all<{ user_id: string }>('SELECT user_id FROM w_space_members WHERE owner_id=? AND space_id=?', owner, p.space_id)) {
+        const allowed = allowedProjects(owner, p.space_id, user_id);
+        if (allowed) {
+            folders ??= new Map(records(owner, 'folder').filter((f) => f.spaceId === p.space_id).map((f) => [f.id as string, f]));
+            const project = projectIn(folders, p.folder_id);
+            if (!project || !allowed.includes(project)) continue;
+        }
+        out.add(user_id);
+    }
+    for (const { user_id } of all<{ user_id: string }>('SELECT user_id FROM w_page_shares WHERE owner_id=? AND page_id=?', owner, p.id)) out.add(user_id);
+    return out;
+}
+/** Записи с пространством видят его участники, личные (настройки, виджеты, почта) — только владелец. */
+function recordAudience(owner: string, kind: string, id: string, data: Record<string, unknown> | undefined) {
+    const space = kind === 'space' ? id : typeof data?.spaceId === 'string' ? data.spaceId : '';
+    return space ? spaceUsers(owner, space) : [owner];
+}
 
 export function pageList(userId: string) {
     return all<PageRow>('SELECT id, space_id, folder_id, title, icon, cover, sort, created_at, updated_at, changed_at FROM w_pages WHERE user_id = ? ORDER BY sort, created_at', userId).map(pageMeta);
@@ -278,7 +310,14 @@ export function savePage(userId: string, id: string, f: Record<string, unknown>,
     for (const comment of inlineActivityComments(content)) {
         if (!before.has(comment.id)) logPageActivity(userId, id, 'comment', actor, 'inline:' + comment.id);
     }
-    return pageMeta(pageRow(userId, id)!);
+    const saved = pageRow(userId, id)!;
+    const meta = pageMeta(saved);
+    // Открытая у соавтора страница подтянет правку сама; остальным хватит новых названия и значка в списке.
+    const audience = pageAudience(userId, saved);
+    emit(audience, 'page', { id, title: meta.title, icon: meta.icon, updated: meta.updated, spaceId: meta.spaceId, folderId: meta.folderId, by: actor });
+    // Страницу перенесли — тем, кто её больше не видит, нужно убрать её из списка.
+    if (old && (old.space_id !== saved.space_id || old.folder_id !== saved.folder_id)) touch([...pageAudience(userId, old)].filter(u => !audience.has(u)));
+    return meta;
 }
 
 const plainOf = (userId: string, id: string) => one<{ plain: string }>('SELECT plain FROM w_pages WHERE user_id = ? AND id = ?', userId, id)?.plain ?? '';
@@ -303,7 +342,7 @@ export function deletePage(userId: string, id: string, actor = userId) {
     assertPageWritable(userId, id, actor);
     logPageActivity(userId, id, 'page.deleted', actor);
     const old = pageRow(userId, id);
-    if (old) notifyDeleted(userId, old.space_id, 'page', id);
+    if (old) { notifyDeleted(userId, old.space_id, 'page', id); touch(pageAudience(userId, old)); }
     run('DELETE FROM w_pages WHERE user_id = ? AND id = ?', userId, id);
     run('DELETE FROM w_page_shares WHERE owner_id = ? AND page_id = ?', userId, id);
     run('DELETE FROM w_page_grants WHERE owner_id = ? AND page_id = ?', userId, id);
@@ -584,6 +623,7 @@ ws.on('POST', '/v1/w/invites', c => {
     const existing = one('SELECT 1 FROM w_space_email_invites WHERE owner_id=? AND space_id=? AND email=? AND status=\'pending\'', owner, spaceId, email);
     if (existing) throw new HttpError(409, 'Приглашение уже отправлено');
     run('INSERT INTO w_space_email_invites (id, owner_id, space_id, sender_id, email, created_at, projects) VALUES (?, ?, ?, ?, ?, ?, ?)', newId(), owner, spaceId, user.id, email, Date.now(), projects ? JSON.stringify(projects) : null);
+    touch(target ? [owner, target.id] : [owner]);
     json(c.res, 200, { ok: true });
 });
 ws.on('POST', '/v1/w/invites/:id/respond', c => {
@@ -595,6 +635,7 @@ ws.on('POST', '/v1/w/invites/:id/respond', c => {
         if (action === 'accept' && invite.owner_id !== user.id) run('INSERT OR IGNORE INTO w_space_members (owner_id, space_id, user_id, projects) VALUES (?, ?, ?, ?)', invite.owner_id, invite.space_id, user.id, invite.projects);
         run('UPDATE w_space_email_invites SET status=?, decided_at=? WHERE id=? AND status=\'pending\'', action === 'accept' ? 'accepted' : 'declined', Date.now(), id);
     });
+    touch([...spaceUsers(invite.owner_id, invite.space_id), user.id]);
     json(c.res, 200, { ok: true, spaceId: invite.space_id });
 });
 
@@ -629,6 +670,7 @@ ws.on('POST', '/v1/w/spaces/:id/access', c => {
     if (!one('SELECT 1 FROM w_space_members WHERE owner_id=? AND space_id=? AND user_id=?', user.id, spaceId, target) || target === user.id) throw new HttpError(404, 'Участник не найден');
     const projects = projectList(user.id, spaceId, c.body.projects);
     run('UPDATE w_space_members SET projects=? WHERE owner_id=? AND space_id=? AND user_id=?', projects ? JSON.stringify(projects) : null, user.id, spaceId, target);
+    touch([user.id, target]);
     json(c.res, 200, { ok: true });
 });
 ws.on('POST', '/v1/w/spaces/:id/members/remove', c => {
@@ -636,6 +678,7 @@ ws.on('POST', '/v1/w/spaces/:id/members/remove', c => {
     const target = idOf(c.body.userId);
     if (target === user.id) throw new HttpError(400, 'Создатель не может покинуть своё пространство');
     run('DELETE FROM w_space_members WHERE owner_id=? AND space_id=? AND user_id=?', user.id, spaceId, target);
+    touch([...spaceUsers(user.id, spaceId), target]);
     json(c.res, 200, { ok: true });
 });
 ws.on('POST', '/v1/w/spaces/:id/invites/cancel', c => {
@@ -649,6 +692,7 @@ ws.on('POST', '/v1/w/spaces/:id/leave', c => {
     const owner = spaceOwner(user.id, spaceId);
     if (owner === user.id) throw new HttpError(400, 'Создатель не может покинуть своё пространство');
     run('DELETE FROM w_space_members WHERE owner_id=? AND space_id=? AND user_id=?', owner, spaceId, user.id);
+    touch([...spaceUsers(owner, spaceId), user.id]);
     json(c.res, 200, { ok: true });
 });
 
@@ -767,6 +811,13 @@ function spaceMembers(userId: string) {
     }
     return members;
 }
+
+/** Живые уведомления: один поток на вкладку вместо опроса (events.ts). */
+ws.on('GET', '/v1/w/events', (c) => {
+    const user = member(c);
+    const session = str(c.url.searchParams.get('session') || c.req.headers['x-saturn-session'], 100);
+    openStream(c.res, user.id, session);
+});
 
 ws.on('GET', '/v1/w/bootstrap', (c) => {
     const user = member(c);
@@ -961,6 +1012,7 @@ ws.on('POST', '/v1/w/pages/:id/share', c => {
     if (!target) throw new HttpError(404, 'Пользователь с такой почтой не зарегистрирован в Saturn');
     if (target.id === owner) throw new HttpError(400, 'Это ваша страница');
     run('INSERT OR IGNORE INTO w_page_shares (owner_id, page_id, user_id, created_at) VALUES (?, ?, ?, ?)', owner, id, target.id, Date.now());
+    touch([owner, target.id]);
     json(c.res, 200, { ok: true });
 });
 ws.on('POST', '/v1/w/pages/:id/share/delete', c => {
@@ -971,6 +1023,7 @@ ws.on('POST', '/v1/w/pages/:id/share/delete', c => {
     const target = one<{id: string}>('SELECT id FROM users WHERE lower(email) = ?', email);
     if (!target) throw new HttpError(404, 'Пользователь не найден');
     run('DELETE FROM w_page_shares WHERE owner_id = ? AND page_id = ? AND user_id = ?', owner, id, target.id);
+    touch([owner, target.id]);
     json(c.res, 200, { ok: true });
 });
 
@@ -1407,6 +1460,7 @@ ws.on('POST', '/v1/w/projects/:id/access', c => {
     if (permission === 'none') projects = (projects || records(owner, 'folder').filter(f => f.spaceId === space && f.type === 'project').map(f => String(f.id))).filter(x => x !== id);
     else if (projects && !projects.includes(id)) projects.push(id);
     run('UPDATE w_space_members SET projects=?, permissions=? WHERE owner_id=? AND space_id=? AND user_id=?', projects ? JSON.stringify(projects) : null, JSON.stringify(permissions), owner, space, target);
+    touch([owner, target, user.id]);
     json(c.res, 200, { ok: true });
 });
 ws.on('POST', '/v1/w/spaces/:id/role', c => {
@@ -1415,6 +1469,7 @@ ws.on('POST', '/v1/w/spaces/:id/role', c => {
     if (!membership(user.id, spaceId, target)) throw new HttpError(404, 'Участник не найден');
     if (!['member', 'moderator'].includes(String(c.body.role))) throw new HttpError(400, 'Неверная роль');
     run('UPDATE w_space_members SET role=? WHERE owner_id=? AND space_id=? AND user_id=?', String(c.body.role), user.id, spaceId, target);
+    touch([user.id, target]);
     json(c.res, 200, { ok: true });
 });
 
@@ -1449,5 +1504,6 @@ ws.on('POST', '/v1/w/spaces/:id/transfer', c => {
         for (const table of ['w_space_members', 'w_space_invites', 'w_space_email_invites']) run(`UPDATE ${table} SET owner_id=? WHERE owner_id=? AND space_id=?`, target, owner, spaceId);
         run('UPDATE w_page_grants SET space_owner=? WHERE space_owner=? AND space_id=?', target, owner, spaceId);
     });
+    touch(spaceUsers(target, spaceId));
     json(c.res, 200, { ok: true });
 });

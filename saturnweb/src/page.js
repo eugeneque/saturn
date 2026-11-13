@@ -220,25 +220,51 @@ export function PageView({ id }) {
     return () => { active = false; clearInterval(timer); api(`/v1/w/pages/${encodeURIComponent(id)}/presence`, { session, leave: true }).catch(() => {}); };
   }, [id]);
 
-  // Страницу поправили на Mac — показываем новую версию.
+  /**
+   * Соавтор (или другое устройство) изменил страницу — показываем его правки на месте, без перезагрузки:
+   * редактор меняет только чужие блоки, курсор, прокрутка и история отмены остаются (editor/bridge.js, applyRemote).
+   * Пока здесь идёт ввод, попытка откладывается на долю секунды — набранное не перебивается.
+   */
   useEffect(() => {
-    let timer, disposed = false, waiting = false;
+    let timer, disposed = false, running = false, wanted = 0, done = 0, cached = false;
+    const schedule = (ms) => { clearTimeout(timer); timer = setTimeout(apply, ms); };
     const apply = async () => {
-      if (disposed || !waiting) return;
+      if (disposed || running || done >= wanted) return;
+      if (!ready.current) return schedule(300);
+      running = true;
+      const target = wanted, useCached = cached;
+      cached = false;
+      let retry = 0;
       try {
-        if (S.hasLocalPageChanges(id)) return;
-        const doc = await S.fetchRemotePage(id);
+        // Пока своя правка в пути, база ещё не подтверждена — дождёмся ответа сервера.
+        if (S.pageSending(id)) { retry = 120; return; }
+        const doc = (useCached && S.cachedRemotePage(id)) || await S.fetchRemotePage(id);
+        if (disposed || !doc) return;
+        if (S.pageSending(id)) { retry = 120; return; }
+        if (S.pageEditorMatches(id, doc)) { S.rebasePage(id, doc, {}); done = target; return; }
+        const base = S.pageBase(id), visible = S.pageVisible(id);
+        if (!base || !visible) { done = target; return; }
+        // Название, значок и обложку меняем, только если здесь их не трогали.
+        const meta = {};
+        for (const k of ['title', 'icon', 'cover']) {
+          if ((visible[k] ?? '') === (base[k] ?? '') && (doc[k] ?? '') !== (base[k] ?? '')) meta[k] = k === 'cover' ? coverObject(doc.cover) : (doc[k] ?? '');
+        }
+        const result = await call('applyRemote', { base: base.content ?? '', data: doc.content ?? '', meta });
         if (disposed) return;
-        if (S.pageEditorMatches(id, doc)) { if (S.adoptRemotePage(id, doc)) waiting = false; return; }
-        if (!call('prepareRemote')) return;
-        try {
-          if (!S.adoptRemotePage(id, doc)) return;
-          await load(doc, true); waiting = false;
-        } finally { call('cancelRemote'); }
-      } catch (e) { console.warn(e); }
-      finally { if (!disposed && waiting) timer = setTimeout(apply, 1000); }
+        if (!result) { retry = 250; return; }
+        S.rebasePage(id, { ...doc, content: result.base ?? doc.content }, { content: result.data });
+        done = target;
+      } catch (e) { console.warn(e); retry = 2000; }
+      finally {
+        running = false;
+        if (!disposed && done < wanted) schedule(retry || 60);
+      }
     };
-    const unsub = S.onRemoteEdits(ids => { if (ids.has(id) && ready.current) { waiting = true; clearTimeout(timer); timer = setTimeout(apply, 1000); } });
+    const unsub = S.onRemoteEdits((ids, info) => {
+      if (!ids.has(id)) return;
+      wanted++; if (info?.cached) cached = true;
+      if (!running) schedule(30);
+    });
     return () => { disposed = true; clearTimeout(timer); unsub(); };
   }, [id]);
 

@@ -41,6 +41,8 @@
       this.index = this.states.length - 1;
     }
     capture() { clearTimeout(this.timer); return this.enqueue(() => this.snapshot()); }
+    /** Пришла чужая правка: переносим её во все сохранённые состояния. */
+    rebase(fn) { return this.enqueue(() => { this.states = this.states.map(fn); }); }
     move(delta) {
       clearTimeout(this.timer);
       return this.enqueue(async () => {

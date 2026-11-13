@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mergeContent, mergePage } from '../src/merge.ts';
 
+test('заголовок при одновременной правке — последний вариант', () => {
+    assert.deepEqual(mergePage({title: ''}, {title: 'Second'}, {title: 'First'}), {title: 'Second'});
+    assert.deepEqual(mergePage({title: 'A'}, {title: 'A'}, {title: 'First'}), {title: 'First'});
+});
 test('метаданные перемещения не склеиваются как текст', () => {
     assert.throws(() => mergePage({spaceId:'abc'}, {spaceId:'xbc'}, {spaceId:'aby'}), {status:409});
     assert.deepEqual(mergePage({spaceId:'abc'}, {spaceId:'abc'}, {spaceId:'aby'}), {spaceId:'aby'});
@@ -44,7 +48,8 @@ test('массивы с id: разные элементы объединяютс
 });
 
 test('пересекающиеся изменения массива по-прежнему требуют восстановления', () => {
-    assert.throws(() => merged({items: ['a', 'b']}, {items: ['A', 'b']}, {items: ['B', 'b']}), {status: 409});
+    // Одну строку правили оба: сохраняются оба варианта, без остановки сохранения.
+    assert.deepEqual(merged({items: ['a', 'b']}, {items: ['A', 'b']}, {items: ['B', 'b']}).items, ['BA', 'b']);
 });
 
 test('комментарии к тексту: новые обсуждения, ответы и решение с двух сторон объединяются', () => {
@@ -61,4 +66,19 @@ test('комментарии к тексту: новые обсуждения, �
     const first = JSON.parse(mergeContent(page([]).replace(',"comments":[]', ''), page([c1]), JSON.stringify({ blocks: [{ id: 'b', type: 'paragraph', data: { text: 'y' } }] })));
     assert.equal(first.comments.length, 1);
     assert.equal(first.blocks[0].data.text, 'y');
+});
+
+test('живая правка одного абзаца: обе вставки сохраняются', () => {
+    const para = (text: string) => JSON.stringify({blocks: [{id: 'p', type: 'paragraph', data: {text}}]});
+    const text = (doc: string) => JSON.parse(doc).blocks[0].data.text;
+    // Оба дописали в конец абзаца — сначала текст, который сервер уже принял.
+    assert.equal(text(mergeContent(para('Привет'), para('Привет, мир'), para('Привет всем'))), 'Привет всем, мир');
+    // Разные места одного абзаца.
+    assert.equal(text(mergeContent(para('один два три'), para('один ДВА три'), para('один два три четыре'))), 'один ДВА три четыре');
+    // Один стёр слово, другой исправил его: остаётся исправленное слово, набранное не теряется.
+    assert.equal(text(mergeContent(para('кот спит'), para('кот '), para('кот спал'))), 'кот спал');
+    // Стёр слово, а соавтор дописал после него — обе правки.
+    assert.equal(text(mergeContent(para('кот спит'), para('кот '), para('кот спит долго'))), 'кот  долго');
+    // Заменили одно и то же по-разному — оба варианта подряд, сохранение не останавливается.
+    assert.equal(text(mergeContent(para('один два'), para('ИНАЧЕ два'), para('ОДИН два'))), 'ОДИНИНАЧЕ два');
 });
