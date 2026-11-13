@@ -295,6 +295,7 @@ export const pageDraftSafe = id => !sync().state(id)?.storageError;
 export const hasLocalPageChanges = id => sync().busy(id);
 export const markPageDirty = id => sync().markDirty(id);
 export const pageDrafts = id => sync().drafts(id);
+export function discardPageDraft(draft) { sync().discard(draft.key); changed(); }
 export function restorePageDraft(id, draft) { const doc = sync().restore(id, draft); Object.assign(page(id) || {}, doc); return doc; }
 export async function recoverPage(id) { const result = await sync().recover(id, uid()); if (result) await reload(); return result; }
 export function retryPage(id) { return sync().flush(id, true); }

@@ -353,6 +353,26 @@ test('два клиента: одновременный ввод, offline, recon
     assert.equal(storage.length, 0);
 });
 
+test('черновики других вкладок: уже сохранённый удаляется сам, восстановленный — исчезает', async () => {
+    await call('/v1/w/pages/stale-draft', { spaceId: 's1', title: 'Base', content: '' });
+    const storage = memoryStorage();
+    // Вкладка закрылась, не успев убрать запись, хотя правка дошла до сервера.
+    const closed = new PageSync({ request: call, storage, scope: 'u', clientId: 'closed' });
+    await closed.load('stale-draft'); closed.edit('stale-draft', { title: 'Saved' });
+    const leftover = storage.getItem(closed.key('stale-draft'));
+    await closed.flush('stale-draft'); storage.setItem(closed.key('stale-draft'), leftover!);
+    const fresh = new PageSync({ request: call, storage, scope: 'u', clientId: 'fresh' });
+    await fresh.load('stale-draft');
+    assert.equal(fresh.drafts('stale-draft').length, 0); assert.equal(storage.length, 0);
+    // Настоящий несохранённый черновик виден, после восстановления исходная запись удаляется.
+    const offline = new PageSync({ request: () => Promise.reject(Object.assign(new Error('offline'), { status: 0 })), storage, scope: 'u', clientId: 'offline' });
+    offline.seed('stale-draft', await call('/v1/w/pages/stale-draft')); offline.edit('stale-draft', { title: 'Unsaved' });
+    const drafts = fresh.drafts('stale-draft'); assert.equal(drafts.length, 1);
+    fresh.restore('stale-draft', drafts[0]); await fresh.flush('stale-draft');
+    assert.equal((await call('/v1/w/pages/stale-draft')).title, 'Unsaved');
+    assert.equal(fresh.drafts('stale-draft').length, 0); assert.equal(storage.length, 0);
+});
+
 test('конфликт восстанавливается идемпотентной копией, исходная страница не меняется', async () => {
     await call('/v1/w/pages/recovery-source', { spaceId: 's1', title: 'Base', content: '' });
     const storage = memoryStorage(), a = new PageSync({ request: call, storage, scope: 'u', clientId: 'a' });

@@ -92,16 +92,24 @@ export class PageSync {
       const key = this.storage.key(i); if (!key?.startsWith(prefix) || key === this.key(id)) continue;
       try { const value = JSON.parse(this.storage.getItem(key)); if (value?.base && value?.patch) out.push({ ...value, key }); } catch { /* чужая или повреждённая запись */ }
     }
+    const current = this.state(id) && { ...this.state(id).base, ...(this.state(id).remote || {}) };
     // Черновики предыдущей версии: доступны для явного восстановления, никогда не отправляются из двух вкладок автоматически.
     const legacy = `saturn.pageDraft.${this.scope}.${id}`;
     try { const value = JSON.parse(this.storage.getItem(legacy)); if (value?.base && value?.patch) out.push({ ...value, key: legacy, updated: value.updated || 0 }); } catch { /* нет старого черновика */ }
-    return out.sort((a, b) => b.updated - a.updated);
+    // Черновик, все правки которого уже есть на сервере, ничего не несёт — удаляем его, иначе плашка висит вечно.
+    return out.filter(d => {
+      if (!current || !Object.keys(d.patch).every(k => equal(d.patch[k], current[k]))) return true;
+      this.discard(d.key); return false;
+    }).sort((a, b) => b.updated - a.updated);
   }
+  discard(key) { try { this.storage.removeItem(key); } catch { /* хранилище недоступно */ } }
   restore(id, draft) {
     if (this.busy(id)) throw new Error('Сначала сохраните или восстановите текущую правку');
     const s = this.seed(id, draft.base); s.base = structuredClone(draft.base); s.patch = structuredClone(draft.patch);
     s.version++; s.status = 'pending'; s.recoveryId = null; this.persist(id);
-    // Исходный черновик другой вкладки не удаляем.
+    // Правки перенесены в черновик этой вкладки — исходная запись больше не нужна.
+    // Если вкладка-владелец жива, она перезапишет свою запись при следующей правке.
+    if (draft.key && draft.key !== this.key(id)) this.discard(draft.key);
     return this.visible(id);
   }
   async recover(id, recoveryId) {
