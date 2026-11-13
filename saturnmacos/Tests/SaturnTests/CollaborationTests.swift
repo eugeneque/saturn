@@ -282,21 +282,23 @@ extension CollaborationTests {
             try await sa.push(tokens[0])
             return la.db.scalar("SELECT COUNT(*) FROM sync_outbox WHERE id = ?", [id]) == 0
         }
+        // Одновременная правка одного абзаца больше не останавливает сохранение: сервер сохраняет оба текста.
         try await waitUntil {
             try await sb.push(tokens[1])
-            return sb.pageErrors[id] != nil
+            return lb.db.scalar("SELECT COUNT(*) FROM sync_outbox WHERE id = ?", [id]) == 0
         }
-        XCTAssertNotNil(sb.pageErrors[id])
-        try await sb.recoverPage(id)
-        try await waitUntil {
-            try await sb.apply([:], token: tokens[1])
-            return (try? await b.webView.evaluateJavaScript("document.querySelector('.ce-paragraph').textContent")) as? String == "Conflict A"
+        XCTAssertNil(sb.pageErrors[id])
+        try await sa.apply(request(0, "GET", "v1/w/changes?since=0"), token: tokens[0])
+        try await sb.apply(request(1, "GET", "v1/w/changes?since=0"), token: tokens[1])
+        for editor in [a, b] {
+            try await waitUntil {
+                let text = (try? await editor.webView.evaluateJavaScript("document.querySelector('.ce-paragraph').textContent")) as? String ?? ""
+                return text.contains("Conflict A") && text.contains("Conflict B")
+            }
         }
+        XCTAssertEqual(la.content(of: id), lb.content(of: id))
         let snapshot = try await request(1, "GET", "v1/w/changes?since=0")
         let pages = snapshot["pages"] as! [[String: Any]]
-        let copies = pages.filter { ($0["title"] as? String)?.contains("восстановленная копия") == true }
-        XCTAssertEqual(copies.count, 1)
-        XCTAssertTrue((copies.first?["content"] as? String)?.contains("Conflict B") == true)
-        XCTAssertNil(sb.pageErrors[id])
+        XCTAssertTrue(pages.filter { ($0["title"] as? String)?.contains("восстановленная копия") == true }.isEmpty)
     }
 }
