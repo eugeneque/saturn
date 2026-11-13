@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
 import { upload } from './api.js';
 import { fromMarkdown, toJson } from './blocks.js';
-import { newProjectDialog, spaceSettings } from './spacesettings.js';
+import { newProjectDialog, projectSettings, spaceSettings } from './spacesettings.js';
 import * as S from './store.js';
 import { confirmBox, html, Icon, menu, modal, popover, SectionHead, toast, useInterval } from './ui.js';
 import { tileColor, ProjectTile } from './project-tile.js';
@@ -113,17 +113,17 @@ export function TaskSearch() {
   const shown = results.slice(0, 12);
   const pick = t => { setExpanded(false); openTask(t); };
   return html`<div class="task-search" onBlur=${e => { if (!e.currentTarget.contains(e.relatedTarget)) setExpanded(false); }}>
-    <${Icon} name="search" size=${16} />
+    <${Icon} name="search" size=${15} />
     <input role="combobox" aria-label="Поиск задач" aria-expanded=${expanded && !!query.trim()} aria-controls="task-search-results"
       aria-autocomplete="list" aria-activedescendant=${expanded && shown[index] ? 'task-result-' + shown[index].id : undefined}
-      placeholder="Поиск задач по названию, описанию или #тегу" value=${query}
+      placeholder="Поиск задач" title="Поиск по названию, описанию или #тегу" value=${query}
       onFocus=${() => setExpanded(true)} onInput=${e => { setQuery(e.target.value); setIndex(0); setExpanded(true); }}
       onKeyDown=${e => {
         if (e.key === 'Escape') setExpanded(false);
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setExpanded(true); setIndex(i => Math.max(0, Math.min(shown.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))); }
         if (e.key === 'Enter' && expanded && shown[index]) { e.preventDefault(); pick(shown[index]); }
       }} />
-    ${query ? html`<button class="icon-btn" title="Очистить поиск" onClick=${() => setQuery('')}><${Icon} name="x" /></button>` : null}
+    ${query ? html`<button class="icon-btn" title="Очистить поиск" onClick=${() => setQuery('')}><${Icon} name="x" size=${13} /></button>` : null}
     ${expanded && query.trim() ? html`<div class="task-search-results" id="task-search-results" role="listbox">
       <div class="muted small">Найдено: ${results.length}${results.length > 12 ? ' · первые 12' : ''}</div>
       ${shown.map((t, i) => html`<button id=${'task-result-' + t.id} role="option" aria-selected=${i === index} class=${i === index ? 'on' : ''}
@@ -246,6 +246,41 @@ function BoardCard({ t, index, fresh, members, filter, onOpen, readOnly }) {
       <button class="icon-btn board-open" title="Подробнее" onClick=${(e) => { e.stopPropagation(); onOpen(t); }}><${Icon} name="ellipsis" size=${14} /></button>
     </div>
   </div>`;
+}
+
+// MARK: - Строка в списке задач
+
+/** Плотная строка списка: статус, название и исполнитель; ниже — ключ, срок, приоритет, подзадачи, комментарии, теги. */
+function TaskRow({ t, members, selected, onOpen }) {
+  const st = STATUS[statusOf(t)];
+  const pri = PRIORITY[t.priority];
+  const due = dueInfo(t);
+  const assignee = t.assignee ? members.find((m) => m.id === t.assignee) : null;
+  const subs = t.subtasks || [];
+  const comments = (t.comments || []).length;
+  const tags = (t.tags || []).map((x) => x.replace(/^#/, ''));
+  const statusTitle = W.statusTitle(statusOf(t), W.typeOf(t));
+  return html`<button class=${'task-list-item' + (selected ? ' selected' : '') + (t.done ? ' is-done' : '')} onClick=${onOpen}
+      title=${t.notes ? t.title + '\n\n' + t.notes.slice(0, 300) : t.title}>
+    <span class="tli-main">
+      <span class="tli-status" style=${{ '--tc': st.color }} title=${statusTitle}></span>
+      <span class="tli-title">${t.title}</span>
+      ${assignee ? html`<${MemberAvatar} user=${assignee} size=${20} />` : null}
+    </span>
+    <span class="tli-meta">
+      <${W.TypeBadge} t=${t} size=${11} />
+      ${S.taskKey(t) ? html`<span class="task-key">${S.taskKey(t)}</span>` : null}
+      <span class="tli-st">${statusTitle}</span>
+      ${pri ? html`<span class="tli-chip" style=${{ color: pri.color }} title=${'Приоритет: ' + pri.title}><${Icon} name="flag" size=${11} /></span>` : null}
+      ${t.due ? html`<span class=${'tli-chip' + (due.overdue ? ' overdue' : '')} style=${{ color: due.color }} title=${due.overdue ? 'Просрочено' : 'Срок'}><${Icon} name="calendar" size=${11} />${due.label}</span>` : null}
+      ${subs.length ? html`<span class="tli-chip" title="Подзадачи"><${Icon} name="list-checks" size=${11} />${subs.filter((x) => x.done).length}/${subs.length}</span>` : null}
+      ${comments ? html`<span class="tli-chip" title="Комментарии"><${Icon} name="message-square" size=${11} />${comments}</span>` : null}
+      ${t.notes ? html`<span class="tli-chip" title="Есть описание"><${Icon} name="text" size=${11} /></span>` : null}
+      <span class="grow"></span>
+      ${tags.slice(0, 2).map((tag) => html`<span key=${tag} class="tli-tag" style=${{ '--tc': tagColor(tag) }}>#${tag}</span>`)}
+      ${tags.length > 2 ? html`<span class="tli-tag more" title=${tags.slice(2).map((x) => '#' + x).join(' ')}>+${tags.length - 2}</span>` : null}
+    </span>
+  </button>`;
 }
 
 // MARK: - Статус и подробности задачи
@@ -807,45 +842,58 @@ function Board({ space, project }) {
   });
 
   const openNow = allTasks.filter((t) => !t.done && !['failed', 'rejected'].includes(t.status)).length;
+  const doneCount = allTasks.filter((t) => t.done).length;
+  const [coverFile, pickCover, coverItems] = useCoverMenu(project);
+  const shareMenu = (e) => menu(e.currentTarget, [
+    readOnly ? null : { label: 'Пригласить участников', icon: 'user-plus', action: () => spaceSettings(space.id, 'members') },
+    { label: 'Скопировать ссылку', icon: 'link', action: async () => { await navigator.clipboard.writeText(location.href); toast('Ссылка скопирована'); } },
+  ].filter(Boolean), { align: 'end', width: 220 });
+  const moreMenu = (e) => menu(e.currentTarget, [
+    { label: 'Обзор проекта', icon: 'layout-grid', action: () => open({ type: 'folder', id: project.id }) },
+    mineOnly
+      ? { label: 'Показать все задачи', icon: 'users', action: () => open({ type: 'tasks', id: project.id }) }
+      : { label: myCount ? `Только мои задачи · ${myCount}` : 'Только мои задачи', icon: 'user', action: () => open({ type: 'tasks', id: project.id, mine: true }) },
+    readOnly ? null : { label: 'Обложка', icon: 'image', items: coverItems },
+    '-',
+    { label: 'Настройки проекта', icon: 'settings', action: () => projectSettings(project.id) },
+  ].filter(Boolean), { align: 'end', width: 230 });
 
   return html`<div class="scroll"><div class="tasks-view board-view">
-    <${ProjectCover} project=${project} readOnly=${readOnly} />
     <div class="tasks-head">
-      <${ProjectTile} p=${project} size=${32} />
-      <div class="col" style="gap:1px;min-width:0">
-        <strong class="ellipsis" style="font-size:15px">${project.name}</strong>
-        <span class="muted small">${project.code ? project.code + ' · ' : ''}Открыто: ${openNow} · Всего: ${allTasks.length}</span>
+      <button class="icon-btn tasks-back" title="К обзору проекта" aria-label="К обзору проекта" onClick=${() => open({ type: 'folder', id: project.id })}><${Icon} name="arrow-left" size=${18} /></button>
+      <h1 class="tasks-title ellipsis" title=${project.name}>${project.name}</h1>
+      ${mineOnly ? html`<button class="task-chip as-btn" title="Показать все задачи проекта" onClick=${() => open({ type: 'tasks', id: project.id })}><${Icon} name="user" size=${12} /> Только мои <${Icon} name="x" size=${11} /></button>` : null}
+      <span class="grow"></span>
+      <${ProgressRing} done=${doneCount} total=${allTasks.length} open=${openNow} />
+      <div class="tasks-people">
+        ${members.length ? html`<button class="tasks-members" title="Участники пространства" onClick=${() => spaceSettings(space.id, 'members')}>
+          ${members.slice(0, 3).map((m) => html`<${MemberAvatar} key=${m.id} user=${m} size=${32} />`)}
+          ${members.length > 3 ? html`<span class="avatar more">+${members.length - 3}</span>` : null}
+        </button>` : null}
+        ${readOnly ? null : html`<button class="tasks-invite" title="Пригласить участников" aria-label="Пригласить участников" onClick=${() => spaceSettings(space.id, 'members')}><${Icon} name="plus" size=${16} /></button>`}
       </div>
-      <span class="grow"></span>
-      ${members.length ? html`<button class="tasks-members" title="Участники пространства" onClick=${() => spaceSettings(space.id, 'members')}>
-        ${members.slice(0, 5).map((m) => html`<${MemberAvatar} key=${m.id} user=${m} size=${26} />`)}
-        ${members.length > 5 ? html`<span class="avatar more" style=${{ width: '26px', height: '26px', fontSize: '10px' }}>+${members.length - 5}</span>` : null}
-      </button>` : null}
-      ${space.shared ? html`<button class="btn" onClick=${() => spaceSettings(space.id, 'members')}><${Icon} name="user-plus" size=${14} /> Пригласить</button>` : null}
-      ${readOnly ? null : html`<${CoverControls} project=${project} />`}
-      ${mineOnly
-        ? html`<button class="task-chip as-btn" title="Показать все задачи проекта" onClick=${() => open({ type: 'tasks', id: project.id })}><${Icon} name="user" size=${11} /> Только мои <${Icon} name="x" size=${10} /></button>`
-        : myCount ? html`<button class="task-chip as-btn" title="Показать только мои задачи" onClick=${() => open({ type: 'tasks', id: project.id, mine: true })}><${Icon} name="user" size=${11} /> На мне: ${myCount}</button>` : null}
+      <button class="btn" onClick=${shareMenu}><${Icon} name="forward" size=${16} /> Поделиться</button>
+      <button class="btn tasks-more" title="Ещё" aria-label="Ещё" onClick=${moreMenu}><${Icon} name="ellipsis-vertical" size=${16} /></button>
       ${readOnly ? null : html`<button class="btn primary task-create-button" onClick=${addTask}><${Icon} name="plus" size=${15} /> Новая задача</button>`}
+      <input type="file" hidden accept="image/*" ref=${coverFile} aria-label="Изображение обложки" onChange=${(e) => { pickCover(e.target.files[0]); e.target.value = ''; }} />
     </div>
-    <div class="task-toolbar">
-      <div class="task-toolbar-search"><${TaskSearch} /></div>
-      <div class="seg" aria-label="Вид задач">${[['standard', 'Стандартный', 'list-checks'], ['table', 'Таблица', 'table'], ['board', 'Доска', 'kanban'], ['calendar', 'Календарь', 'calendar'], ['gantt', 'Гант', 'chart-column']].map(([id, title, icon]) => html`<button class=${'seg-btn' + (view === id ? ' on' : '')} aria-pressed=${view === id} onClick=${() => { setView(id); setOpenId(null); }}><${Icon} name=${icon} size=${14} /> ${title}</button>`)}</div>
+    <${ProjectCover} project=${project} readOnly=${readOnly} />
+    <div class="task-toolbar-wrap"><div class="task-toolbar">
+      <div class="seg" aria-label="Вид задач">${[['standard', 'Список', 'list-checks'], ['table', 'Таблица', 'table'], ['board', 'Доска', 'kanban'], ['calendar', 'Календарь', 'calendar'], ['gantt', 'Гант', 'chart-column']].map(([id, title, icon]) => html`<button class=${'seg-btn' + (view === id ? ' on' : '')} aria-pressed=${view === id} onClick=${() => { setView(id); setOpenId(null); }}><${Icon} name=${icon} size=${15} /> ${title}</button>`)}</div>
       <span class="grow"></span>
+      <div class="task-toolbar-search"><${TaskSearch} /></div>
+      <span class="task-toolbar-sep"></span>
       <button class=${'btn task-filter-btn' + (from || until ? ' on' : '')} title="Фильтр по дате создания"
         onClick=${(e) => popover(e.currentTarget, () => html`<${DateRangePicker} />`, { width: 300 })}>
         <${Icon} name="calendar" size=${14} /> ${dateLabel || 'Даты'}<${Icon} name="chevron-down" size=${13} /></button>
       <button class=${'btn task-filter-btn' + (assignee !== null ? ' on' : '')} title="Фильтр по исполнителю" onClick=${(e) => pickAssigneeFilter(e.currentTarget)}>
         <${Icon} name="user" size=${14} /> ${assigneeLabel || 'Исполнитель'}<${Icon} name="chevron-down" size=${13} /></button>
-    </div>
+      <button class="btn task-filter-btn" title="Порядок по дате создания" onClick=${() => setOldest(!oldest)}>
+        ${oldest ? 'Старые' : 'Новые'}<${Icon} name="chevrons-up-down" size=${14} /></button>
+    </div></div>
     ${view === 'standard' ? html`<div class="task-split"><div class="task-list">
-      <div class="task-list-heading"><b>Все задачи · ${tasks.length}</b><button class="btn small" onClick=${() => setOldest(!oldest)}>${oldest ? 'Сначала старые ↑' : 'Сначала новые ↓'}</button></div>
-      ${tasks.flatMap((t, i) => [i === 0 || createdLabel(tasks[i - 1]) !== createdLabel(t) ? html`<div key=${'g' + i + createdLabel(t)} class="task-list-group">${createdLabel(t)}</div>` : null, html`<button key=${t.id} class=${'task-list-item' + (openTask?.id === t.id ? ' selected' : '')} onClick=${() => setOpenId(t.id)}>
-        <span class="row"><${W.TypeBadge} t=${t} /><span class="task-key grow">${S.taskKey(t)}</span><time>${t.created ? new Date(t.created).toLocaleDateString('ru') : 'Без даты'}</time></span>
-        <strong>${t.title}</strong><span class="task-list-excerpt">${t.notes || 'Без описания'}</span>
-        <span class="row"><span class="board-dot" style=${{ background: STATUS[statusOf(t)].color }}></span><span>${W.statusTitle(statusOf(t), W.typeOf(t))}</span><span class="grow"></span>${t.due ? html`<span>${dueInfo(t).label}</span>` : null}</span>
-        ${t.tags?.length ? html`<span class="board-tags">${t.tags.map(tag => html`<span class="tag-chip" style=${{ '--tc': tagColor(tag) }}>#${tag.replace(/^#/, '')}</span>`)}</span>` : null}
-      </button>`])}
+      <div class="task-list-heading"><b>Все задачи</b><span class="task-list-count">${tasks.length}</span></div>
+      ${tasks.flatMap((t, i) => [i === 0 || createdLabel(tasks[i - 1]) !== createdLabel(t) ? html`<div key=${'g' + i + createdLabel(t)} class="task-list-group">${createdLabel(t)}</div>` : null, html`<${TaskRow} key=${t.id} t=${t} members=${members} selected=${openTask?.id === t.id} onOpen=${() => setOpenId(t.id)} />`])}
       ${!tasks.length ? html`<div class="empty-state">${allTasks.length ? (mineOnly ? 'Нет задач, назначенных на вас' : 'Нет задач по выбранным условиям') : 'Пока нет задач. Создайте первую выше.'}</div>` : null}
     </div>${openTask ? html`<${Drawer} key=${openTask.id} t=${openTask} space=${space} readOnly=${readOnly} inline close=${() => setOpenId(false)} onConvert=${convert} onOpen=${goTo} />` : html`<div class="task-detail-empty"><${Icon} name="list-checks" size=${32} /><p>Выберите задачу, чтобы увидеть описание</p></div>`}</div>` : null}
     ${view === 'calendar' ? html`<${TaskCalendar} tasks=${tasks} onOpen=${setOpenId} />` : null}
@@ -891,7 +939,8 @@ function Board({ space, project }) {
 const coverOf = (p) => (p.cover && typeof p.cover === 'object' ? p.cover : { kind: 'color' });
 
 /** Кнопка и меню обложки — в строке проекта и на самой обложке. */
-function CoverControls({ project }) {
+/** Меню обложки: [ref скрытого поля файла, загрузка файла, пункты меню]. */
+function useCoverMenu(project) {
   const fileRef = useRef();
   const cover = coverOf(project);
   const setCover = (c) => S.updateFolder(project.id, { cover: c });
@@ -902,18 +951,35 @@ function CoverControls({ project }) {
       setCover({ kind: 'image', file: f.id, pos: cover.pos || 'center' });
     } catch (e) { toast(e.message || 'Не удалось загрузить изображение', true); }
   };
-  const openMenu = (e) => menu(e.currentTarget, [
+  const items = [
     { label: 'Загрузить изображение…', icon: 'image', action: () => fileRef.current.click() },
     { label: 'Виджеты (полигон)', icon: 'layout-grid', action: () => setCover({ kind: 'widgets' }) },
     cover.kind === 'image' ? { label: 'Положение', icon: 'chevrons-up-down', items: [['top', 'Верх'], ['center', 'Центр'], ['bottom', 'Низ']].map(([p, t]) => ({ label: ((cover.pos || 'center') === p ? '✓ ' : '') + t, action: () => setCover({ ...cover, pos: p }) })) } : null,
     cover.kind !== 'color' ? '-' : null,
     cover.kind !== 'color' ? { label: 'Убрать обложку', icon: 'x', action: () => setCover({ kind: 'color' }) } : null,
-  ].filter(Boolean));
+  ].filter(Boolean);
+  return [fileRef, pickImage, items];
+}
+
+/** Кнопка обложки поверх самой обложки. */
+function CoverControls({ project }) {
+  const [fileRef, pickImage, items] = useCoverMenu(project);
   return html`<span class="cover-controls">
     <input type="file" hidden accept="image/*" ref=${fileRef} aria-label="Изображение обложки"
       onChange=${(e) => { pickImage(e.target.files[0]); e.target.value = ''; }} />
-    <button class="btn" title="Обложка проекта" onClick=${openMenu}><${Icon} name="image" size=${14} /> Обложка</button>
+    <button class="btn" title="Обложка проекта" onClick=${(e) => menu(e.currentTarget, items)}><${Icon} name="image" size=${14} /> Обложка</button>
   </span>`;
+}
+
+/** Кольцо прогресса проекта: доля выполненных задач. */
+function ProgressRing({ done, total, open: openCount }) {
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  const r = 15, c = 2 * Math.PI * r;
+  return html`<span class="tasks-progress" title=${`Выполнено ${done} из ${total} · открыто ${openCount}`} role="img" aria-label=${`Выполнено ${pct}%`}>
+    <svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true">
+      <circle cx="18" cy="18" r=${r} class="track" />
+      <circle cx="18" cy="18" r=${r} class="bar" stroke-dasharray=${c} stroke-dashoffset=${c * (1 - pct / 100)} />
+    </svg><b>${pct}%</b></span>`;
 }
 
 /** Обложка сверху: картинка ограниченной высоты или полигон под виджеты задач. */
