@@ -4,7 +4,7 @@
 import { useState } from '../vendor/preact-htm.js';
 import { api } from './api.js';
 import * as S from './store.js';
-import { confirmBox, html, Icon, menu, popover, promptBox, toast } from './ui.js';
+import { confirmBox, html, Icon, menu, popover, promptBox, toast, Toggle } from './ui.js';
 import * as WF from './workflows.js';
 import * as D from './settingsdraft.js';
 
@@ -618,6 +618,28 @@ export function Attributes({ p, can }) {
   <//>`;
 }
 
+/** Обязательные поля типа и ограничение создания — раскрывающийся блок, чтобы карточка типа оставалась компактной. */
+function TypeReqPanel({ id, can, cur, restricted, restrictedTypes, onToggleReq, onToggleRestricted }) {
+  const [open, setOpen] = useState(false);
+  const names = cur.map((k) => BUILTIN[k]).filter(Boolean);
+  return html`<div class="wi-req">
+    <button type="button" class="wi-req-toggle" aria-expanded=${open} onClick=${() => setOpen(!open)}>
+      <${Icon} name="chevron-down" size=${13} class="wf-chev" />
+      <span>Обязательные поля</span>${cur.length ? html`<span class="wi-req-count">${cur.length}</span>` : null}
+      <span class="muted small grow wi-req-summary">${names.join(', ') || 'Не заданы'}</span>
+    </button>
+    ${open ? html`<div class="wi-req-panel">
+      <div class="wi-req-list">
+        ${Object.entries(BUILTIN).map(([k, label]) => html`<label key=${k} class=${'wi-req-chip' + (cur.includes(k) ? ' on' : '')}>
+          <input type="checkbox" disabled=${!can} checked=${cur.includes(k)} aria-label=${'Обязательное поле: ' + label} onChange=${() => onToggleReq(id, k)} /> ${label}</label>`)}
+      </div>
+      <label class="wi-check small"><input type="checkbox" disabled=${!can} checked=${restricted}
+        onChange=${(e) => onToggleRestricted(e.target.checked ? [...restrictedTypes, id] : restrictedTypes.filter((x) => x !== id))} />
+        Создают только Архитектор и Модераторы</label>
+    </div>` : null}
+  </div>`;
+}
+
 export function TypesAndRules({ p, can }) {
   const known = allTypes(p);
   const types = enabledTypes(p);
@@ -633,27 +655,31 @@ export function TypesAndRules({ p, can }) {
     D.updateFolder(p.id, { typeConfig: { ...cfg, [type]: { ...cfg[type], required: cur.includes(key) ? cur.filter((x) => x !== key) : [...cur, key] } } });
   };
   const rule = (key, value) => D.updateFolder(p.id, { rules: { statusOwnerOnly: false, approveModerators: false, restrictedTypes: [], ...rules, [key]: value } });
+
   const details = (id) => html`
-    <div class="wi-flow">${statusesOfType(id, p).map((st, i) => html`${i ? html`<span class="faint">→</span>` : null}<span class="wi-status"><span class="board-dot" style=${{ background: statusColor(st, p) }}></span>${statusTitle(st, id, p)}</span>`)}</div>
-    <${WF.WorkflowPick} p=${p} type=${id} can=${can} />
-    ${types.includes(id) ? html`<div class="wi-req-list"><span class="muted small">Обязательно:</span>
-      ${Object.entries(BUILTIN).map(([k, label]) => html`<label key=${k} class="wi-check small"><input type="checkbox" disabled=${!can} checked=${list(cfg[id]?.required).includes(k)} onChange=${() => toggleReq(id, k)} /> ${label}</label>`)}
-      <label class="wi-check small"><input type="checkbox" disabled=${!can} checked=${list(rules.restrictedTypes).includes(id)}
-        onChange=${(e) => rule('restrictedTypes', e.target.checked ? [...list(rules.restrictedTypes), id] : list(rules.restrictedTypes).filter((x) => x !== id))} /> Создают только Архитектор и Модераторы</label>
-    </div>` : null}`;
-  return html`<${Section} title="Типы элементов и жизненный цикл" hint="У каждого типа — свой путь статусов: встроенный или собранный на схеме. Свои типы получают название, значок и цвет. Обязательные поля проверяются при создании элемента и при попытке их очистить.">
+    <div class="wi-type-flow">
+      <div class="wi-flow">${statusesOfType(id, p).map((st, i) => html`${i ? html`<span class="faint">→</span>` : null}<span class="wi-status"><span class="board-dot" style=${{ background: statusColor(st, p) }}></span>${statusTitle(st, id, p)}</span>`)}</div>
+      <${WF.WorkflowPick} p=${p} type=${id} can=${can} />
+    </div>
+    ${types.includes(id) ? html`<${TypeReqPanel} id=${id} can=${can} cur=${list(cfg[id]?.required)} restricted=${list(rules.restrictedTypes).includes(id)}
+      restrictedTypes=${list(rules.restrictedTypes)} onToggleReq=${toggleReq} onToggleRestricted=${(v) => rule('restrictedTypes', v)} />` : null}`;
+
+  return html`<${Section} title="Типы элементов и жизненный цикл" hint="У каждого типа — свой таскфлоу: встроенный цикл или схема из блоков. Свои типы получают название, значок и цвет. Обязательные поля проверяются при создании элемента и при попытке их очистить.">
     <div class="wi-types">${TYPE_IDS.map((id) => html`<div key=${id} class=${'wi-type-card' + (types.includes(id) ? ' on' : '')}>
-      <label class="row" style="gap:8px"><input type="checkbox" disabled=${!can} checked=${types.includes(id)} onChange=${() => toggleType(id)} aria-label=${'Тип ' + TYPES[id].title} />
-        <${TypeBadge} type=${id} label /></label>
-      ${details(id)}
+      <div class="wi-type-id">
+        <label class="wi-check wi-type-title"><input type="checkbox" disabled=${!can} checked=${types.includes(id)} onChange=${() => toggleType(id)} aria-label=${'Тип ' + TYPES[id].title} />
+          <${TypeBadge} type=${id} label /></label>
+      </div>
+      <div class="wi-type-body">${details(id)}</div>
     </div>`)}
     ${list(p.customTypes).map((t) => html`<${WF.CustomTypeCard} key=${t.id} p=${p} t=${t} can=${can} enabled=${types.includes(t.id)} onToggle=${() => toggleType(t.id)}>${details(t.id)}<//>`)}</div>
     ${can ? html`<div><button class="btn" onClick=${() => WF.addCustomType(p)}><${Icon} name="plus" size=${14} /> Свой тип</button></div>` : null}
-    <div class="col" style="gap:6px;margin-top:10px">
-      <label class="wi-check"><input type="checkbox" disabled=${!can} checked=${!!rules.statusOwnerOnly} onChange=${(e) => rule('statusOwnerOnly', e.target.checked)} />
-        Статус меняет только владелец элемента (исполнитель, а без него — автор), Архитектор или Модератор</label>
-      <label class="wi-check"><input type="checkbox" disabled=${!can} checked=${!!rules.approveModerators} onChange=${(e) => rule('approveModerators', e.target.checked)} />
-        Подтверждают и закрывают элементы (кроме обычных задач) только Архитектор и Модераторы</label>
+    <div class="drawer-label">Правила проекта</div>
+    <div class="set-group">
+      <div class="set-row"><div class="grow"><div>Статус меняет только владелец элемента</div><div>Исполнитель (а без него — автор), Архитектор или Модератор</div></div>
+        <${Toggle} on=${!!rules.statusOwnerOnly} label="Статус меняет только владелец элемента" disabled=${!can} onChange=${(v) => rule('statusOwnerOnly', v)} /></div>
+      <div class="set-row"><div class="grow"><div>Подтверждают и закрывают элементы только Архитектор и Модераторы</div><div>Не распространяется на обычные задачи</div></div>
+        <${Toggle} on=${!!rules.approveModerators} label="Подтверждают и закрывают только Архитектор и Модераторы" disabled=${!can} onChange=${(v) => rule('approveModerators', v)} /></div>
     </div>
   <//>`;
 }

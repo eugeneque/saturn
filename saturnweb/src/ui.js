@@ -272,8 +272,8 @@ export function Avatar({ name, color = 'sky', photo, size = 28, pro }) {
 
 // MARK: - Мелочи
 
-export const Toggle = ({ on, onChange, disabled }) =>
-  html`<button type="button" class=${'toggle' + (on ? ' on' : '')} disabled=${disabled} onClick=${() => onChange(!on)} aria-pressed=${on}></button>`;
+export const Toggle = ({ on, onChange, disabled, label, title }) =>
+  html`<button type="button" class=${'toggle' + (on ? ' on' : '')} disabled=${disabled} onClick=${() => onChange(!on)} aria-pressed=${on} aria-label=${label} title=${title}></button>`;
 
 export const Spinner = ({ style }) => html`<span class="spinner" style=${style}></span>`;
 

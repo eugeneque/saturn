@@ -237,8 +237,9 @@ function ProjectFields({ p, owner }) {
       <input class="input" value=${p.name} disabled=${!owner} maxlength="200" onInput=${(e) => D.updateFolder(p.id, { name: e.target.value })} aria-label="Название проекта" /></label>
     <label class="col"><span class="drawer-label">Код задач</span>
       <input class="input mono" value=${code} maxLength="5" disabled=${!owner} aria-label="Код задач" onInput=${(e) => D.updateFolder(p.id, { code: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5) })} />
-      ${bad ? html`<span class="field-error">2–5 латинских букв и цифр, не занятые другим проектом</span>` : null}</label>
-    <span class="muted small project-stats">${pages} ${plural(pages, 'страница', 'страницы', 'страниц')} · ${tasks} ${plural(tasks, 'задача', 'задачи', 'задач')}</span>
+      ${bad ? html`<span class="field-error">2–5 латинских букв и цифр, не занятые другим проектом</span>`
+        : html`<span class="muted small">Ключи элементов: ${code || 'KOD'}-1, ${code || 'KOD'}-2…</span>`}</label>
+    <span class="muted small project-stats">В проекте: ${pages} ${plural(pages, 'страница', 'страницы', 'страниц')} · ${tasks} ${plural(tasks, 'задача', 'задачи', 'задач')}</span>
   </div>`;
 }
 
@@ -370,16 +371,22 @@ function ProjectGeneral({ p, owner, can }) {
       D.updateFolder(p.id, { icon: '', iconImage: 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(text))) });
     } catch (e) { toast('Не удалось загрузить SVG: ' + e.message, true); }
   };
-  return html`<div class="col" style="gap:18px">
-    <${ProjectFields} p=${p} owner=${owner} />
-    ${owner ? html`<div class="col" style="gap:8px"><div class="drawer-label">Аватарка проекта</div>
-      <div class="row" style="gap:12px"><${ProjectTile} p=${p} size=${44} />
+  return html`<div class="col" style="gap:16px">
+    <div class="set-group"><div class="set-row" style="align-items:flex-start;gap:16px">
+      <${ProjectTile} p=${p} size=${56} />
+      <div class="grow col" style="gap:12px;min-width:0"><${ProjectFields} p=${p} owner=${owner} /></div>
+    </div></div>
+    ${owner ? html`<div class="set-group"><div class="set-row" style="flex-wrap:wrap;gap:14px">
+      <div class="grow col" style="gap:6px;min-width:240px"><span class="drawer-label">Аватарка проекта</span>
         <div class="space-icon-pick">${AVATARS.map((i) => html`<button type="button" aria-label=${i} class=${'space-icon' + (p.icon === i && !p.iconImage ? ' on' : '')} onClick=${() => D.updateFolder(p.id, { icon: i, iconImage: '' })}>${i}</button>`)}</div></div>
-      <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" onClick=${uploadSvg}>Загрузить SVG</button>
-        <button class="btn" onClick=${() => D.updateFolder(p.id, { icon: '', iconImage: '' })}>Вернуть букву проекта</button></div>
-      <span class="muted small">SVG до 64 КБ</span></div>` : html`<span class="muted small">Основные настройки меняет Архитектор пространства</span>`}
-    ${can ? html`<label class="wi-check"><input type="checkbox" checked=${!!p.template} onChange=${(e) => D.updateFolder(p.id, { template: e.target.checked })} />
-      Использовать проект как шаблон — новое изделие можно будет создать с его типами, путями, шаблонами задач, полями и правилами</label>` : null}
+      <div class="col" style="gap:8px;align-items:flex-start;flex:1 1 260px">
+        <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" onClick=${uploadSvg}><${Icon} name="upload" /> Загрузить SVG</button>
+          <button class="btn" onClick=${() => D.updateFolder(p.id, { icon: '', iconImage: '' })}>Вернуть букву проекта</button></div>
+        <span class="muted small">Эмодзи или свой SVG (до 64 КБ). Без аватарки — первая буква названия.</span></div>
+    </div></div>` : html`<span class="muted small">Основные настройки меняет Архитектор пространства</span>`}
+    ${can ? html`<div class="set-group"><div class="set-row">
+      <div class="grow"><div>Шаблон проекта</div><div>Новое изделие можно будет создать с его типами, таскфлоу, шаблонами задач, полями и правилами</div></div>
+      <${Toggle} on=${!!p.template} label="Шаблон проекта" onChange=${(v) => D.updateFolder(p.id, { template: v })} /></div></div>` : null}
     ${owner ? html`<section class="project-danger"><div><strong>Удалить проект</strong><p class="muted small">Страницы и папки проекта будут удалены без возможности восстановления.</p></div>
       <button class="btn danger-ghost" onClick=${async () => { D.discard(); if (await removeFolder(p)) open({ type: 'space', id: p.spaceId }); }}>Удалить проект</button></section>` : null}
   </div>`;
@@ -389,7 +396,7 @@ const PROJECT_SECTIONS = [
   { id: 'general', title: 'Основное', icon: 'settings', keys: ['name', 'code', 'icon', 'iconImage', 'template'], hint: 'Название, код задач и аватарка проекта.' },
   { id: 'members', title: 'Участники и доступ', icon: 'users', hint: 'Роль действует во всём пространстве, права чтения и редактирования — только в этом проекте. Изменения доступа применяются сразу.' },
   { id: 'types', title: 'Типы и правила', icon: 'layers', keys: ['types', 'customTypes', 'typeConfig', 'rules'] },
-  { id: 'workflows', title: 'Пути статусов', icon: 'waypoints', keys: ['workflows', 'statuses'] },
+  { id: 'workflows', title: 'Таскфлоу', icon: 'waypoints', keys: ['workflows', 'statuses'] },
   { id: 'templates', title: 'Шаблоны задач', icon: 'file-plus', keys: ['templates'] },
   { id: 'fields', title: 'Поля', icon: 'sliders-horizontal', keys: ['fields'] },
   { id: 'versions', title: 'Версии и категории', icon: 'bookmark', keys: ['versions', 'categories'] },
@@ -474,7 +481,7 @@ function Mcp({ s, owner }) {
 const SPACE_SECTIONS = [
   { id: 'general', title: 'Общие', icon: 'settings', keys: ['name', 'icon', 'iconImage', 'type'], hint: 'Название, иконка и тип пространства.' },
   { id: 'members', title: 'Участники', icon: 'users', hint: 'Приглашения, роли и доступ к проектам применяются сразу.' },
-  { id: 'projects', title: 'Проекты', icon: 'kanban', hint: 'Откройте проект, чтобы настроить его типы, пути статусов и шаблоны.' },
+  { id: 'projects', title: 'Проекты', icon: 'kanban', hint: 'Откройте проект, чтобы настроить его типы, таскфлоу и шаблоны.' },
   { id: 'mcp', title: 'Saturn MCP', icon: 'waypoints', keys: ['mcp'], hint: 'Что видят ИИ-агенты участников.' },
 ];
 

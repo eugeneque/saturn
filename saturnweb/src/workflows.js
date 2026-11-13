@@ -1,5 +1,5 @@
-// Настройка процесса проекта: шаблоны статусов (пути) с графическим редактором, собственные типы элементов
-// со значком и путём, шаблоны задач с набором полей. Данные лежат в записи проекта (statuses, workflows,
+// Настройка процесса проекта: таскфлоу (схемы статусов) с графическим редактором, собственные типы элементов
+// со значком и таскфлоу, шаблоны задач с набором полей. Данные лежат в записи проекта (statuses, workflows,
 // customTypes, templates, fields); правила и проверку повторяет сервер (saturnadmin/src/workitems.ts).
 import { useRef, useState } from '../vendor/preact-htm.js';
 import * as S from './store.js';
@@ -11,7 +11,7 @@ const list = (v) => (Array.isArray(v) ? v : []);
 const uid = (prefix) => prefix + Math.random().toString(36).slice(2, 10);
 const Section = ({ title, hint, children }) => html`<section class="wi-set"><h3>${title}</h3>${hint ? html`<p class="muted small">${hint}</p>` : null}${children}</section>`;
 
-// MARK: - Пути статусов
+// MARK: - Таскфлоу
 
 const NODE_W = 168, NODE_H = 48, GAP_X = 250, GAP_Y = 92;
 
@@ -39,12 +39,12 @@ export function autoLayout(w) {
   return layout;
 }
 
-/** Путь из встроенного цикла типа — отправная точка для своего. */
+/** Путь из встроенного цикла типа — отправная точка для своего таскфлоу. */
 export function workflowFromType(type, p, name) {
   const base = W.workflowOf(type, p);
   const statuses = W.statusesOfType(type, p);
   const transitions = Object.fromEntries(statuses.map((s) => [s, list(base.transitions[s]).map((x) => x.to)]));
-  const w = { id: uid('w'), name: name || `Путь «${W.typeMeta(type, p).title}»`, initial: base.initial, statuses, transitions };
+  const w = { id: uid('w'), name: name || `Таскфлоу «${W.typeMeta(type, p).title}»`, initial: base.initial, statuses, transitions };
   return { ...w, layout: autoLayout(w) };
 }
 
@@ -74,10 +74,11 @@ function edgePath(a, b, bend) {
 }
 
 /**
- * Графический редактор пути: блоки статусов ставятся куда угодно, стрелки тянутся от точки справа на блоке
- * к другому блоку. Свои блоки (с любым названием, цветом и категорией) создаются здесь же.
+ * Графический редактор таскфлоу: блоки статусов ставятся куда угодно, стрелки тянутся от точки справа на блоке
+ * к другому блоку. Свои блоки (с любым названием, цветом и категорией) создаются здесь же. В модальном окне
+ * (embedded=false) и внутри раскрытой карточки на странице «Таскфлоу» (embedded=true).
  */
-function WorkflowEditor({ p, wf, onSave, close }) {
+function WorkflowEditor({ p, wf, onSave, close, embedded = false }) {
   const [draft, setDraft] = useState(() => ({ ...wf, transitions: { ...wf.transitions }, statuses: [...wf.statuses], layout: autoLayout(wf) }));
   const [own, setOwn] = useState(() => list(p.statuses).map((x) => ({ ...x })));
   const [sel, setSel] = useState(null); // { node } | { from, to }
@@ -164,7 +165,7 @@ function WorkflowEditor({ p, wf, onSave, close }) {
   const unused = own.filter((x) => !draft.statuses.includes(x.id) && !list(p.workflows).some((w) => w.id !== draft.id && w.statuses.includes(x.id)) && !used(x.id));
 
   const save = () => {
-    if (!draft.name.trim()) return toast('Назовите путь', true);
+    if (!draft.name.trim()) return toast('Назовите таскфлоу', true);
     const layout = Object.fromEntries(draft.statuses.map((s) => [s, draft.layout[s]]));
     const transitions = Object.fromEntries(draft.statuses.map((s) => [s, list(draft.transitions[s]).filter((x) => draft.statuses.includes(x))]).filter(([, v]) => v.length));
     onSave({ ...draft, name: draft.name.trim(), layout, transitions }, own);
@@ -173,11 +174,12 @@ function WorkflowEditor({ p, wf, onSave, close }) {
 
   const selMeta = sel?.node ? meta(sel.node) : null;
   const selOwn = sel?.node ? own.find((x) => x.id === sel.node) : null;
-  return html`<div class="wf-editor" tabindex="-1" onKeyDown=${onKey}>
-    <div class="modal-head row" style="gap:10px">
+  return html`<div class=${'wf-editor' + (embedded ? ' wf-embedded' : '')} tabindex="-1" onKeyDown=${onKey}>
+    <div class=${embedded ? 'wf-head-emb' : 'modal-head row'} style=${embedded ? '' : 'gap:10px'}>
       <${Icon} name="waypoints" size=${18} />
-      <input class="input wf-name" value=${draft.name} aria-label="Название пути" onInput=${(e) => set({ name: e.target.value })} />
+      <input class="input wf-name" value=${draft.name} aria-label="Название таскфлоу" onInput=${(e) => set({ name: e.target.value })} />
       <span class="muted small grow">Перетаскивайте блоки; тяните стрелку от точки справа на блоке к другому блоку. Delete — удалить выбранное.</span>
+      ${embedded ? html`<button class="icon-btn wf-collapse" title="Свернуть" aria-label="Свернуть редактор" onClick=${close}><${Icon} name="chevron-down" size=${16} /></button>` : null}
     </div>
     <div class="wf-body">
       <aside class="wf-palette">
@@ -253,17 +255,22 @@ function WorkflowEditor({ p, wf, onSave, close }) {
           <button class="btn small" onClick=${() => set({ layout: autoLayout({ ...draft, layout: {} }) })}><${Icon} name="layout-grid" size=${12} /> Расставить автоматически</button>`}
       </aside>
     </div>
-    <div class="modal-foot"><button class="btn" onClick=${close}>Отмена</button><button class="btn primary" onClick=${save}>Сохранить путь</button></div>
+    <div class=${embedded ? 'wf-foot-emb' : 'modal-foot'}><button class="btn" onClick=${close}>Отмена</button><button class="btn primary" onClick=${save}>Сохранить таскфлоу</button></div>
   </div>`;
 }
 
+/** Сохранение таскфлоу в черновик настроек проекта; свои блоки сохраняются вместе с ним, если переданы. */
+export function saveWorkflow(p, next, statuses) {
+  const p2 = D.folder(p.id);
+  const exists = list(p2.workflows).some((w) => w.id === next.id);
+  const patch = { workflows: exists ? list(p2.workflows).map((w) => (w.id === next.id ? next : w)) : [...list(p2.workflows), next] };
+  if (statuses) patch.statuses = statuses;
+  D.updateFolder(p.id, patch);
+  toast(D.dirty() ? 'Таскфлоу изменён — сохраните настройки проекта' : 'Таскфлоу сохранён');
+}
+
 export function editWorkflow(p, wf) {
-  modal((close) => html`<${WorkflowEditor} p=${p} wf=${wf} close=${close} onSave=${(next, statuses) => {
-    const p2 = D.folder(p.id);
-    const exists = list(p2.workflows).some((w) => w.id === next.id);
-    D.updateFolder(p.id, { statuses, workflows: exists ? list(p2.workflows).map((w) => (w.id === next.id ? next : w)) : [...list(p2.workflows), next] });
-    toast(D.dirty() ? 'Путь изменён — сохраните настройки проекта' : 'Путь статусов сохранён');
-  }} />`, { size: 'wf-modal', sticky: true });
+  modal((close) => html`<${WorkflowEditor} p=${p} wf=${wf} close=${close} onSave=${(next, statuses) => saveWorkflow(p, next, statuses)} />`, { size: 'wf-modal', sticky: true });
 }
 
 /** Мини-схема пути: блоки по порядку раскладки. */
@@ -273,36 +280,62 @@ const FlowPreview = ({ w, p }) => html`<div class="wi-flow">${[...w.statuses].so
 const usersOf = (p, wid) => [...Object.entries(p.typeConfig || {}).filter(([, c]) => c.workflow === wid).map(([t]) => W.typeMeta(t, p).title),
   ...list(p.customTypes).filter((t) => t.workflow === wid).map((t) => t.name)];
 
-/** Раздел «Шаблоны статусов»: пути, которые назначаются типам. */
+/** Раздел «Таскфлоу»: схемы статусов, которые назначаются типам. Каждый таскфлоу — раскрывающаяся
+ * карточка: внутри сразу открыт графический редактор схемы. */
 export function WorkflowsSection({ p, can }) {
   const flows = list(p.workflows);
+  const [openId, setOpenId] = useState(null);
+  const close = () => setOpenId(null);
+  const add = (w) => { saveWorkflow(p, w); setOpenId(w.id); };
   const create = (e) => menu(e.currentTarget, [
-    { label: 'Пустой путь', icon: 'plus', action: async () => {
-      const name = await promptBox('Новый путь статусов', '', { ok: 'Создать', placeholder: 'Например, «Испытания изделия»' });
+    { label: 'Пустой таскфлоу', icon: 'plus', action: async () => {
+      const name = await promptBox('Новый таскфлоу', '', { ok: 'Создать', placeholder: 'Например, «Испытания изделия»' });
       if (!name?.trim()) return;
-      editWorkflow(p, { id: uid('w'), name: name.trim(), initial: 'todo', statuses: ['todo'], transitions: {}, layout: {} });
+      add({ id: uid('w'), name: name.trim(), initial: 'todo', statuses: ['todo'], transitions: {}, layout: {} });
     } }, '-',
-    ...W.allTypes(p).map((t) => ({ label: `Копия пути «${W.typeMeta(t, p).title}»`, icon: W.typeMeta(t, p).icon, action: () => editWorkflow(p, workflowFromType(t, p)) })),
+    ...W.allTypes(p).map((t) => ({ label: `Копия цикла «${W.typeMeta(t, p).title}»`, icon: W.typeMeta(t, p).icon, action: () => add(workflowFromType(t, p)) })),
   ]);
+  const duplicate = (w) => {
+    const copy = { ...w, id: uid('w'), name: w.name + ' (копия)', layout: { ...w.layout } };
+    saveWorkflow(p, copy);
+    setOpenId(copy.id);
+  };
   const remove = async (w) => {
     const users = usersOf(p, w.id);
-    if (users.length) return toast(`Путь назначен типам: ${users.join(', ')}. Сначала выберите им другой путь`, true);
-    if (await confirmBox('Удалить путь?', `«${w.name}» будет удалён из проекта.`)) D.updateFolder(p.id, { workflows: flows.filter((x) => x.id !== w.id) });
+    if (users.length) return toast(`Таскфлоу назначен типам: ${users.join(', ')}. Сначала выберите им другой таскфлоу`, true);
+    if (await confirmBox('Удалить таскфлоу?', `«${w.name}» будет удалён из проекта.`)) {
+      D.updateFolder(p.id, { workflows: flows.filter((x) => x.id !== w.id) });
+      if (openId === w.id) setOpenId(null);
+    }
   };
-  return html`<${Section} title="Шаблоны статусов" hint="Путь задачи — схема из блоков статусов и стрелок разрешённых переходов. Один путь можно назначить нескольким типам.">
-    ${flows.length ? html`<div class="wi-types">${flows.map((w) => html`<div key=${w.id} class="wi-type-card on">
-      <div class="row" style="gap:8px"><${Icon} name="waypoints" size=${15} /><b class="grow ellipsis">${w.name}</b>
-        ${can ? html`<button class="btn small" onClick=${() => editWorkflow(p, w)}><${Icon} name="pencil" size=${12} /> Схема</button>
-          <button class="icon-btn" title="Ещё" onClick=${(e) => menu(e.currentTarget, [
-            { label: 'Дублировать', icon: 'copy', action: () => D.updateFolder(p.id, { workflows: [...flows, { ...w, id: uid('w'), name: w.name + ' (копия)' }] }) },
+  const countEdges = (w) => w.statuses.reduce((n, s) => n + list(w.transitions?.[s]).filter((x) => w.statuses.includes(x)).length, 0);
+  return html`<${Section} title="Таскфлоу" hint="Таскфлоу — схема из блоков статусов и стрелок разрешённых переходов. Один таскфлоу можно назначить нескольким типам. Раскройте карточку, чтобы менять схему прямо здесь.">
+    ${flows.length ? html`<div class="wf-cards">${flows.map((w) => {
+      const users = usersOf(p, w.id);
+      const open = openId === w.id;
+      return html`<div key=${w.id} class=${'wf-card' + (open ? ' open' : '')}>
+        <div class="wf-card-head">
+          <button class="wf-card-toggle" aria-expanded=${open} onClick=${() => setOpenId(open ? null : w.id)}>
+            <${Icon} name="chevron-down" size=${15} class="wf-chev" />
+            <span class="wf-card-title"><b>${w.name}</b>
+              <span class="muted small">${users.length ? 'Используют: ' + users.join(', ') : 'Не назначен ни одному типу'}</span></span>
+            <span class="wf-card-meta">${w.statuses.length} ${pluralStatus(w.statuses.length)} · ${countEdges(w)} ${pluralEdge(countEdges(w))}</span>
+          </button>
+          ${can ? html`<button class="icon-btn" title="Ещё" aria-label="Действия с таскфлоу" onClick=${(e) => menu(e.currentTarget, [
+            { label: 'Дублировать', icon: 'copy', action: () => duplicate(w) },
             { label: 'Удалить', icon: 'trash-2', action: () => remove(w) },
-          ])}><${Icon} name="ellipsis" size=${14} /></button>` : null}</div>
-      <${FlowPreview} w=${w} p=${p} />
-      <span class="muted small">${usersOf(p, w.id).length ? 'Используют: ' + usersOf(p, w.id).join(', ') : 'Не назначен ни одному типу'}</span>
-    </div>`)}</div>` : html`<p class="muted small">Своих путей пока нет — типы идут по встроенным циклам.</p>`}
-    ${can ? html`<div><button class="btn" onClick=${create}><${Icon} name="plus" size=${14} /> Новый путь</button></div>` : null}
+          ])}><${Icon} name="ellipsis" size=${14} /></button>` : null}
+        </div>
+        ${open ? html`<div class="wf-card-body"><${WorkflowEditor} embedded p=${p} wf=${w} close=${close} onSave=${(next, statuses) => saveWorkflow(p, next, statuses)} /></div>`
+        : html`<div class="wf-card-preview"><${FlowPreview} w=${w} p=${p} /></div>`}
+      </div>`;
+    })}</div>` : html`<p class="muted small">Своих таскфлоу пока нет — типы идут по встроенным циклам.</p>`}
+    ${can ? html`<div><button class="btn" onClick=${create}><${Icon} name="plus" size=${14} /> Новый таскфлоу</button></div>` : null}
   <//>`;
 }
+
+const pluralStatus = (n) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? 'статус' : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? 'статуса' : 'статусов'; };
+const pluralEdge = (n) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? 'переход' : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? 'перехода' : 'переходов'; };
 
 // MARK: - Собственные типы
 
@@ -311,13 +344,13 @@ export function pickIcon(anchor, current, onPick) {
     class=${'wf-icon' + (name === current ? ' on' : '')} title=${name} onClick=${() => { close(); onPick(name); }}><${Icon} name=${name} size=${16} /></button>`)}</div>`, { width: 236 });
 }
 
-/** Новый тип: название, затем путь — существующий или копия встроенного цикла задачи. */
+/** Новый тип: название, затем таскфлоу — существующий или копия встроенного цикла задачи. */
 export async function addCustomType(p) {
   const name = await promptBox('Новый тип элемента', '', { ok: 'Создать', placeholder: 'Например, «Испытание» или «Заявка заказчика»' });
   if (!name?.trim()) return;
   let workflows = list(p.workflows);
   let wid = workflows[0]?.id;
-  if (!wid) { const w = workflowFromType('task', p, `Путь «${name.trim()}»`); workflows = [...workflows, w]; wid = w.id; }
+  if (!wid) { const w = workflowFromType('task', p, `Таскфлоу «${name.trim()}»`); workflows = [...workflows, w]; wid = w.id; }
   const t = { id: uid('t'), name: name.trim().slice(0, 60), icon: W.TYPE_ICONS[(list(p.customTypes).length + 2) % W.TYPE_ICONS.length], color: W.COLORS[list(p.customTypes).length % W.COLORS.length], workflow: wid };
   const types = list(p.types).length ? [...p.types, t.id] : [];
   D.updateFolder(p.id, { workflows, customTypes: [...list(p.customTypes), t], types });
@@ -333,20 +366,22 @@ export function CustomTypeCard({ p, t, can, enabled, onToggle, children }) {
       templates: list(p.templates).filter((x) => x.type !== t.id) });
   };
   return html`<div class=${'wi-type-card' + (enabled ? ' on' : '')}>
-    <div class="row" style="gap:8px">
-      <input type="checkbox" disabled=${!can} checked=${enabled} onChange=${onToggle} aria-label=${'Тип ' + t.name} />
-      <button class="wf-type-icon" style=${{ '--tc': t.color }} disabled=${!can} title="Сменить значок" aria-label="Сменить значок типа" onClick=${(e) => pickIcon(e.currentTarget, t.icon, (icon) => patch({ icon }))}>
-        <${Icon} name=${t.icon} size=${15} /></button>
-      <input class="input grow" disabled=${!can} defaultValue=${t.name} key=${t.name} aria-label="Название типа" maxlength="60"
-        onBlur=${(e) => { const v = e.target.value.trim(); if (v && v !== t.name) patch({ name: v }); }} onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); }} />
-      ${can ? html`<button class="icon-btn" title="Удалить тип" onClick=${remove}><${Icon} name="trash-2" size=${14} /></button>` : null}
+    <div class="wi-type-id">
+      <div class="row" style="gap:8px">
+        <input type="checkbox" disabled=${!can} checked=${enabled} onChange=${onToggle} aria-label=${'Тип ' + t.name} />
+        <button class="wf-type-icon" style=${{ '--tc': t.color }} disabled=${!can} title="Сменить значок" aria-label="Сменить значок типа" onClick=${(e) => pickIcon(e.currentTarget, t.icon, (icon) => patch({ icon }))}>
+          <${Icon} name=${t.icon} size=${15} /></button>
+        <input class="input grow" disabled=${!can} defaultValue=${t.name} key=${t.name} aria-label="Название типа" maxlength="60"
+          onBlur=${(e) => { const v = e.target.value.trim(); if (v && v !== t.name) patch({ name: v }); }} onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); }} />
+        ${can ? html`<button class="icon-btn" title="Удалить тип" onClick=${remove}><${Icon} name="trash-2" size=${14} /></button>` : null}
+      </div>
+      <div class="wf-swatches">${W.COLORS.map((c) => html`<button key=${c} disabled=${!can} class=${'wf-swatch' + (t.color === c ? ' on' : '')} style=${{ background: c }} aria-label=${'Цвет ' + c} onClick=${() => patch({ color: c })}></button>`)}</div>
     </div>
-    <div class="wf-swatches">${W.COLORS.map((c) => html`<button key=${c} disabled=${!can} class=${'wf-swatch' + (t.color === c ? ' on' : '')} style=${{ background: c }} aria-label=${'Цвет ' + c} onClick=${() => patch({ color: c })}></button>`)}</div>
-    ${children}
+    <div class="wi-type-body">${children}</div>
   </div>`;
 }
 
-/** Выбор пути для типа: встроенный цикл (только у встроенных типов) или шаблон статусов. */
+/** Выбор таскфлоу для типа: встроенный цикл (только у встроенных типов) или своя схема. */
 export function WorkflowPick({ p, type, can }) {
   const custom = W.customType(p, type);
   const cur = custom ? custom.workflow : p.typeConfig?.[type]?.workflow || '';
@@ -357,17 +392,17 @@ export function WorkflowPick({ p, type, can }) {
   };
   const w = list(p.workflows).find((x) => x.id === cur);
   return html`<div class="row" style="gap:6px;flex-wrap:wrap">
-    <span class="muted small">Путь:</span>
-    <select class="input wi-select" disabled=${!can} value=${cur} aria-label=${'Путь статусов типа ' + W.typeMeta(type, p).title} onChange=${(e) => set(e.target.value)}>
-      ${custom ? null : html`<option value="">Встроенный</option>`}
+    <span class="muted small">Таскфлоу:</span>
+    <select class="input wi-select" disabled=${!can} value=${cur} aria-label=${'Таскфлоу типа ' + W.typeMeta(type, p).title} onChange=${(e) => set(e.target.value)}>
+      ${custom ? null : html`<option value="">Встроенный цикл</option>`}
       ${list(p.workflows).map((x) => html`<option value=${x.id}>${x.name}</option>`)}</select>
     ${can && w ? html`<button class="btn small" onClick=${() => editWorkflow(p, w)}><${Icon} name="waypoints" size=${12} /> Схема</button>` : null}
-    ${can && !w ? html`<button class="btn small" title="Создать свой путь на основе встроенного и назначить его типу" onClick=${() => {
+    ${can && !w ? html`<button class="btn small" title="Создать свой таскфлоу на основе встроенного цикла и назначить его типу" onClick=${() => {
       const nw = workflowFromType(type, p);
       const cfg = p.typeConfig || {};
       D.updateFolder(p.id, { workflows: [...list(p.workflows), nw], typeConfig: { ...cfg, [type]: { required: list(cfg[type]?.required), workflow: nw.id } } });
       editWorkflow(D.folder(p.id), nw);
-    }}><${Icon} name="waypoints" size=${12} /> Настроить путь</button>` : null}
+    }}><${Icon} name="waypoints" size=${12} /> Настроить таскфлоу</button>` : null}
   </div>`;
 }
 

@@ -92,8 +92,8 @@ test('свой тип со значком, схема пути статусов,
         await lab.click();
         await editor.getByLabel('Категория статуса').selectOption('active');
         if (SHOTS) await page.screenshot({ path: join(SHOTS, 'wf-1-editor.png') });
-        await editor.getByRole('button', { name: 'Сохранить путь' }).click();
-        await expect(settings.locator('.cfg-nav-item', { hasText: 'Пути статусов' }).locator('.cfg-dot')).toBeVisible();
+        await editor.getByRole('button', { name: 'Сохранить таскфлоу' }).click();
+        await expect(settings.locator('.cfg-nav-item', { hasText: 'Таскфлоу' }).locator('.cfg-dot')).toBeVisible();
         await saveSettings();
         await expect.poll(async () => (await project()).statuses?.[0]?.name).toBe('На испытаниях');
         const p1 = await project();
@@ -124,7 +124,7 @@ test('свой тип со значком, схема пути статусов,
         const field = p2.fields.find((f: any) => f.name === 'Температура');
         assert.deepEqual(field.templates, [p2.templates[0].id]);
         assert.deepEqual(p2.templates[0].values, { [field.id]: 23 });
-        await settings.getByRole('button', { name: 'Пути статусов' }).click();
+        await settings.getByRole('button', { name: 'Таскфлоу' }).click();
         if (SHOTS) await page.screenshot({ path: join(SHOTS, 'wf-3-settings.png') });
         await settings.getByRole('button', { name: 'Назад' }).click();
         await expect(page.locator('.task-split')).toBeVisible();

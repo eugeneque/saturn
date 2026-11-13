@@ -86,11 +86,15 @@ function Content() {
   return html`<${DashboardView} />`;
 }
 
+/** Настройки проекта и пространства занимают весь экран: без сайдбара и панели вкладок. */
+const isSettingsRoute = (r) => r.type === 'projectSettings' || r.type === 'spaceSettings';
+
 export function Shell({ onTheme }) {
   const w = W.useWorkspace();
   const [side, setSide] = useState(false);
   const [hidden, setHidden] = useState(() => localStorage.getItem('saturn.sidebar') === 'hidden');
   const hide = (v) => { setHidden(v); localStorage.setItem('saturn.sidebar', v ? 'hidden' : ''); };
+  const fullscreen = isSettingsRoute(W.activeRoute());
 
   useEffect(() => {
     mail.start();
@@ -115,12 +119,13 @@ export function Shell({ onTheme }) {
   }, []);
 
   return html`<div class="shell">
+    ${fullscreen ? html`<div class="content content-full"><${Content} /></div>` : html`
     <div class=${'nav' + (side ? ' open' : '')}>
       <${Sidebar} open=${side} collapsed=${hidden} onCollapse=${() => hide(true)} onNavigate=${() => setSide(false)} />
     </div>
     <div class="main" onClick=${() => side && setSide(false)}>
       <${TabBar} onMenu=${(e) => { e.stopPropagation(); setSide(!side); }} sideHidden=${hidden} onShowSide=${() => hide(false)} />
       <div class="content"><${Content} /></div>
-    </div>
+    </div>`}
   </div>`;
 }

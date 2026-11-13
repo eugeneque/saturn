@@ -120,6 +120,7 @@ a { color: var(--accent); }
 .sidebar.collapsed .side-inner { opacity: 0; transform: translateX(-16px); }
 .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .content { flex: 1; min-height: 0; background: var(--surface); position: relative; overflow: hidden; }
+.content-full { width: 100%; }
 .scroll { overflow-y: auto; height: 100%; }
 .tabbar { height: 48px; flex: none; display: flex; align-items: center; gap: 4px; padding: 4px 10px 0; background: var(--sidebar); border-bottom: 1px solid var(--line); }
 .tabbar .tabs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: none; height: 100%; }
@@ -1262,7 +1263,7 @@ button.head-text:hover { background: var(--hover); }
 .project-settings h3 { margin: 0; font-size: 14px; font-weight: 600; }
 .project-settings p { margin: 6px 0 12px; }
 .project-settings .modal-body { gap: 20px !important; }
-.project-fields { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: 10px 16px; }
+.project-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 200px); gap: 10px 16px; align-items: start; }
 .project-fields label { gap: 8px; min-width: 0; }
 .project-stats { grid-column: 1 / -1; }
 .project-members, .project-danger { border-top: 1px solid var(--line); padding-top: 20px; }
@@ -1560,12 +1561,29 @@ button.head-text:hover { background: var(--hover); }
 .wi-set > p { margin: 0; }
 .wi-attrs { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
 .wi-attr { gap: 6px; }
-.wi-types { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; }
-.wi-type-card { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 11px; opacity: .65; }
+.wi-types { display: flex; flex-direction: column; gap: 10px; }
+.wi-type-card { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: 10px 24px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; opacity: .65; align-items: start; }
 .wi-type-card.on { opacity: 1; }
+.wi-type-id { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.wi-type-title { font-size: 13.5px; font-weight: 500; align-self: flex-start; }
+.wi-type-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.wi-type-flow { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+@media (max-width: 860px) {
+  .wi-type-card { grid-template-columns: minmax(0, 1fr); }
+}
 .wi-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 12px; }
 .wi-flow .wi-status { font-size: 11.5px; }
-.wi-req-list { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.wi-req { border-top: 1px dashed var(--line); padding-top: 8px; }
+.wi-req-toggle { display: flex; align-items: center; gap: 7px; width: 100%; border: 0; background: none; padding: 2px 0; font: inherit; font-size: 12.5px; color: var(--ink); cursor: pointer; text-align: left; }
+.wi-req-toggle:hover { color: var(--accent); }
+.wi-req-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.wi-req-summary { text-align: right; }
+.wi-req-panel { display: flex; flex-direction: column; gap: 8px; padding: 8px 0 2px; }
+.wi-req-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 12.5px; cursor: pointer; background: var(--surface); }
+.wi-req-chip.on { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); background: color-mix(in srgb, var(--accent) 9%, var(--surface)); }
+.wi-req-chip input { accent-color: var(--accent); }
+.wi-req-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.wi-req-list.as-row { gap: 4px 12px; }
 .wi-fields { display: flex; flex-direction: column; gap: 6px; }
 .wi-field-row { display: grid; grid-template-columns: minmax(140px, 1.3fr) 150px minmax(120px, 1.2fr) auto auto auto; gap: 8px; align-items: center; }
 .wi-version-row { display: grid; grid-template-columns: minmax(140px, 1fr) 150px 150px auto auto; gap: 8px; align-items: center; }
@@ -1671,6 +1689,30 @@ button.head-text:hover { background: var(--hover); }
   .tasks-view .task-toolbar .seg-btn { padding: 0 10px; }
 }
 
+/* Таскфлоу: раскрывающиеся карточки со встроенным редактором схемы (src/workflows.js) */
+.wf-cards { display: flex; flex-direction: column; gap: 10px; }
+.wf-card { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
+.wf-card.open { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 8%, transparent); }
+.wf-card-head { display: flex; align-items: center; gap: 4px; padding: 4px 8px 4px 4px; }
+.wf-card-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; border: 0; background: none; padding: 9px 10px; font: inherit; color: inherit; text-align: left; cursor: pointer; border-radius: 9px; }
+.wf-card-toggle:hover { background: color-mix(in srgb, var(--muted) 7%, transparent); }
+.wf-card-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.wf-card-title b { font-size: 13.5px; font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
+.wf-card-meta { flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.wf-card-preview { padding: 0 14px 12px 40px; }
+.wf-card-body { border-top: 1px solid var(--line); }
+.wf-chev { flex: none; color: var(--muted); transition: transform .18s var(--ease); }
+.wf-card.open .wf-chev, .wi-req-toggle[aria-expanded="true"] .wf-chev { transform: rotate(180deg); }
+/* Встроенный в карточку редактор схемы. */
+.wf-embedded { height: min(600px, calc(100dvh - 320px)); min-height: 420px; }
+.wf-head-emb { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); flex: none; }
+.wf-foot-emb { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); flex: none; }
+.wf-collapse { transform: rotate(180deg); }
+@media (max-width: 760px) {
+  .wf-card-meta { display: none; }
+  .wf-card-preview { padding-left: 14px; }
+}
+
 /* Пути статусов: графический редактор, собственные типы, шаблоны задач (src/workflows.js) */
 .modal.wf-modal { width: min(1240px, calc(100vw - 32px)); height: min(780px, calc(100dvh - 48px)); }
 .wf-editor { display: flex; flex-direction: column; min-height: 0; height: 100%; outline: none; }
@@ -1737,10 +1779,10 @@ button.head-text:hover { background: var(--hover); }
 .cfg-nav-item.on svg { color: var(--accent); }
 .cfg-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
 .cfg-main { overflow: auto; padding: 24px 32px 40px; min-width: 0; }
-.cfg-section-head { max-width: 920px; margin-bottom: 16px; }
+.cfg-section-head { max-width: 1040px; margin-bottom: 16px; }
 .cfg-section-head h2 { margin: 0 0 4px; font-size: 17px; font-weight: 600; }
 .cfg-section-head p { margin: 0; }
-.cfg-content { display: flex; flex-direction: column; gap: 16px; max-width: 920px; }
+.cfg-content { display: flex; flex-direction: column; gap: 16px; max-width: 1040px; }
 /* Единственная карточка раздела не повторяет заголовок страницы. */
 .cfg-content > .wi-set:only-child > h3 { display: none; }
 .cfg-savebar { display: flex; align-items: center; gap: 10px; padding: 12px 28px; border-top: 1px solid var(--line); background: var(--surface); flex: none; }

@@ -72,11 +72,15 @@ test('project settings routes, avatars and layout', { timeout: 90_000 }, async (
         await dialog.getByRole('button', { name: 'Сохранить', exact: true }).click();
         await expect(dialog.getByText('Все изменения сохранены')).toBeVisible();
         await expect.poll(async () => (await api('/v1/w/bootstrap')).folder.find((p: any) => p.id === 'project').name).toBe('Обновлённый проект');
-        await expect(page.locator('.proj-row').filter({ hasText: 'Обновлённый проект' }).locator('.proj-tile')).toHaveText('🚀');
         // «Отменить» возвращает сохранённое.
         await dialog.getByLabel('Название проекта').fill('Черновик');
         await dialog.getByRole('button', { name: 'Отменить', exact: true }).click();
         await expect(dialog.getByLabel('Название проекта')).toHaveValue('Обновлённый проект');
+        // Настройки — на весь экран: «Назад» возвращает к задачам, сайдбар появляется вне настроек и показывает сохранённое.
+        await dialog.getByRole('button', { name: 'Назад' }).click();
+        await expect(page.locator('.task-split')).toBeVisible();
+        await page.goto(origin + '/app/#/dashboard');
+        await expect(page.locator('.proj-row').filter({ hasText: 'Обновлённый проект' }).locator('.proj-tile')).toHaveText('🚀');
         await page.locator('.proj-row').filter({ hasText: 'Обновлённый проект' }).click();
         await page.getByTitle('Проекты пространства').click();
         await page.getByText('Настройки проекта…', { exact: true }).click();
