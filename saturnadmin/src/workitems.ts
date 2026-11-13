@@ -19,7 +19,7 @@ export const STATUSES: Record<string, StatusCategory> = {
     released: 'done',
 };
 
-interface Workflow { initial: string; transitions: Record<string, string[]> }
+interface Workflow { initial: string; transitions: Record<string, string[]>; statuses?: string[] }
 
 /** Жизненный цикл каждого типа: из какого статуса в какие можно перейти. */
 export const WORKFLOWS: Record<string, Workflow> = {
@@ -46,23 +46,42 @@ export const WORKFLOWS: Record<string, Workflow> = {
     } },
 };
 export const TYPES = Object.keys(WORKFLOWS);
-export const statusesOf = (type: string) => {
-    const w = WORKFLOWS[type] || WORKFLOWS.task;
-    return [...new Set([w.initial, ...Object.keys(w.transitions), ...Object.values(w.transitions).flat()])];
-};
-export const categoryOf = (status: string): StatusCategory => STATUSES[status] || 'queue';
+const statusesIn = (w: Workflow) => [...new Set([w.initial, ...(w.statuses || []), ...Object.keys(w.transitions), ...Object.values(w.transitions).flat()])];
+export const statusesOf = (type: string, p: Project | null = null) => statusesIn(workflowOf(p, type));
+export const categoryOf = (status: string, p: Project | null = null): StatusCategory =>
+    STATUSES[status] || p?.statuses?.find((x) => x.id === status)?.cat || 'queue';
+export const knownStatus = (status: string, p: Project | null = null) => !!STATUSES[status] || !!p?.statuses?.some((x) => x.id === status);
+
+/** Типы проекта: встроенные и собственные (со своим значком и путём статусов). */
+export const allTypes = (p: Project | null) => [...TYPES, ...(p?.customTypes || []).map((t) => t.id)];
+/** Путь статусов типа: назначенный в проекте шаблон пути, иначе встроенный. */
+export function workflowOf(p: Project | null, type: string): Workflow {
+    const ref = p?.typeConfig?.[type]?.workflow || p?.customTypes?.find((t) => t.id === type)?.workflow;
+    const custom = ref ? p?.workflows?.find((w) => w.id === ref) : undefined;
+    return custom || WORKFLOWS[type] || WORKFLOWS.task;
+}
 
 export const RELATIONS = ['relates', 'blocks', 'follows', 'duplicates'];
 export const FIELD_KINDS = ['text', 'number', 'date', 'list', 'multi', 'user'];
 /** Встроенные поля, которые можно сделать обязательными для типа. */
 export const BUILTIN_REQUIRED = ['notes', 'assignee', 'due', 'start', 'priority', 'versionId', 'categoryId', 'parentId'];
 /** Ключи настроек проекта, которые меняют только Архитектор и Модераторы. */
-export const CONFIG_KEYS = ['types', 'fields', 'typeConfig', 'rules', 'webhooks', 'versions', 'categories', 'attributes', 'template'];
+export const CONFIG_KEYS = ['types', 'fields', 'typeConfig', 'rules', 'webhooks', 'versions', 'categories', 'attributes', 'template', 'statuses', 'workflows', 'customTypes', 'templates'];
+/** Значки собственных типов. */
+export const TYPE_ICONS = ['circle-check', 'flag', 'star', 'zap', 'bookmark', 'code', 'cpu', 'database', 'shield', 'puzzle', 'sparkles', 'triangle-alert', 'scroll', 'package-open', 'user', 'timer', 'layers', 'palette', 'list-checks', 'wand-sparkles'];
+const CATEGORIES = ['queue', 'active', 'done', 'closed'];
+const ID = /^[a-z][a-z0-9_-]{0,39}$/;
+const COLOR = /^#[0-9a-fA-F]{6}$/;
 
-export interface FieldDef { id: string; name: string; kind: string; options?: string[]; types?: string[]; required?: boolean }
+export interface FieldDef { id: string; name: string; kind: string; options?: string[]; types?: string[]; templates?: string[]; required?: boolean }
+export interface StatusDef { id: string; name: string; color: string; cat: StatusCategory }
+export interface WorkflowDef extends Workflow { id: string; name: string; statuses: string[]; layout?: Record<string, { x: number; y: number }> }
+export interface TypeDef { id: string; name: string; icon: string; color: string; workflow: string }
+export interface TemplateDef { id: string; name: string; type: string; title: string; notes: string; priority: string; tags: string[]; values: Record<string, unknown> }
 export interface Project {
     id: string; spaceId?: string; types?: string[]; fields?: FieldDef[];
-    typeConfig?: Record<string, { required?: string[] }>;
+    typeConfig?: Record<string, { required?: string[]; workflow?: string }>;
+    statuses?: StatusDef[]; workflows?: WorkflowDef[]; customTypes?: TypeDef[]; templates?: TemplateDef[];
     rules?: { statusOwnerOnly?: boolean; approveModerators?: boolean; restrictedTypes?: string[] };
     versions?: { id: string; name: string; date?: number | null; status?: string }[];
     categories?: { id: string; name: string }[];
@@ -85,13 +104,90 @@ const empty = (v: unknown) => v == null || v === '' || (Array.isArray(v) && !v.l
 const s = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
 export const enabledTypes = (p: Project | null) => {
-    const list = Array.isArray(p?.types) ? p!.types.filter((t) => WORKFLOWS[t]) : [];
-    return list.length ? list : TYPES;
+    const known = allTypes(p);
+    const list = Array.isArray(p?.types) ? p!.types.filter((t) => known.includes(t)) : [];
+    return list.length ? list : known;
 };
+export const fieldsFor = (p: Project | null, type: string, template?: string | null) =>
+    (p?.fields || []).filter((f) => (!f.types?.length || f.types.includes(type)) && (!f.templates?.length || (!!template && f.templates.includes(template))));
 
-/** Проверка и нормализация настроек проекта перед сохранением. */
-export function cleanProjectConfig(data: Record<string, any>) {
-    if (data.types !== undefined) data.types = Array.isArray(data.types) ? [...new Set(data.types.map(String).filter((t: string) => WORKFLOWS[t]))] : [];
+/** Проверка и нормализация настроек проекта перед сохранением. old — сохранённая запись проекта (для ссылок между настройками). */
+export function cleanProjectConfig(data: Record<string, any>, old?: Record<string, any>) {
+    const pick = (k: string) => (data[k] !== undefined ? data[k] : old?.[k]);
+    const uniq = (label: string) => { const ids = new Set<string>(); return (id: string) => {
+        if (!ID.test(id) || ids.has(id)) throw new HttpError(400, `${label}: нужен уникальный латинский идентификатор`);
+        ids.add(id);
+    }; };
+    // Собственные статусы — блоки путей со своим названием, цветом и категорией.
+    if (data.statuses !== undefined) {
+        if (!Array.isArray(data.statuses)) throw new HttpError(400, 'Статусы — список');
+        const check = uniq('Статус');
+        data.statuses = data.statuses.slice(0, 100).map((x: any) => {
+            const id = s(x?.id, 40), name = s(x?.name, 60);
+            if (!name) throw new HttpError(400, 'У статуса нужно название');
+            if (STATUSES[id]) throw new HttpError(400, `Статус «${name}» совпадает со встроенным`);
+            check(id);
+            return { id, name, color: COLOR.test(x.color) ? x.color : '#8E8E93', cat: CATEGORIES.includes(x.cat) ? x.cat : 'queue' };
+        });
+    }
+    const statusIds = new Set([...Object.keys(STATUSES), ...(pick('statuses') || []).map((x: StatusDef) => x.id)]);
+    // Шаблоны статусов: набор блоков, начальный статус и разрешённые переходы (стрелки на схеме).
+    if (data.workflows !== undefined) {
+        if (!Array.isArray(data.workflows)) throw new HttpError(400, 'Пути статусов — список');
+        const check = uniq('Путь статусов');
+        data.workflows = data.workflows.slice(0, 50).map((w: any) => {
+            const id = s(w?.id, 40), name = s(w?.name, 80);
+            if (!name) throw new HttpError(400, 'У пути статусов нужно название');
+            check(id);
+            const statuses: string[] = [...new Set<string>((Array.isArray(w.statuses) ? w.statuses : []).map(String))].filter((x) => statusIds.has(x)).slice(0, 40);
+            if (!statuses.length) throw new HttpError(400, `В пути «${name}» нет ни одного статуса`);
+            const initial = statuses.includes(String(w.initial)) ? String(w.initial) : statuses[0];
+            const transitions: Record<string, string[]> = {};
+            for (const from of statuses) {
+                const to = [...new Set<string>((Array.isArray(w.transitions?.[from]) ? w.transitions[from] : []).map(String))].filter((x) => x !== from && statuses.includes(x));
+                if (to.length) transitions[from] = to;
+            }
+            const layout: Record<string, { x: number; y: number }> = {};
+            for (const st of statuses) {
+                const pos = w.layout?.[st];
+                if (pos && Number.isFinite(Number(pos.x)) && Number.isFinite(Number(pos.y)))
+                    layout[st] = { x: Math.max(0, Math.min(4000, Math.round(Number(pos.x)))), y: Math.max(0, Math.min(4000, Math.round(Number(pos.y)))) };
+            }
+            return { id, name, initial, statuses, transitions, layout };
+        });
+    }
+    const workflowIds = new Set((pick('workflows') || []).map((w: WorkflowDef) => w.id));
+    // Собственные типы: название, значок из набора, цвет и путь статусов.
+    if (data.customTypes !== undefined) {
+        if (!Array.isArray(data.customTypes)) throw new HttpError(400, 'Типы — список');
+        const check = uniq('Тип');
+        data.customTypes = data.customTypes.slice(0, 30).map((t: any) => {
+            const id = s(t?.id, 40), name = s(t?.name, 60);
+            if (!name) throw new HttpError(400, 'У типа нужно название');
+            if (WORKFLOWS[id]) throw new HttpError(400, `Тип «${name}» совпадает со встроенным`);
+            check(id);
+            if (!workflowIds.has(String(t.workflow))) throw new HttpError(400, `Выберите путь статусов для типа «${name}»`);
+            return { id, name, icon: TYPE_ICONS.includes(t.icon) ? t.icon : TYPE_ICONS[0], color: COLOR.test(t.color) ? t.color : '#1F8A8A', workflow: String(t.workflow) };
+        });
+    }
+    const typeIds = [...TYPES, ...(pick('customTypes') || []).map((t: TypeDef) => t.id)];
+    const isType = (t: string) => typeIds.includes(t);
+    if (data.types !== undefined) data.types = Array.isArray(data.types) ? [...new Set(data.types.map(String).filter(isType))] : [];
+    if (data.templates !== undefined) {
+        if (!Array.isArray(data.templates)) throw new HttpError(400, 'Шаблоны — список');
+        const check = uniq('Шаблон');
+        data.templates = data.templates.slice(0, 60).map((t: any) => {
+            const id = s(t?.id, 40), name = s(t?.name, 80);
+            if (!name) throw new HttpError(400, 'У шаблона нужно название');
+            check(id);
+            const type = isType(String(t.type)) ? String(t.type) : 'task';
+            const values: Record<string, unknown> = {};
+            for (const [k, v] of Object.entries(t.values && typeof t.values === 'object' ? t.values : {}).slice(0, 60)) if (!empty(v)) values[s(k, 40)] = v;
+            return { id, name, type, title: s(t.title, 500), notes: s(t.notes, 20000), priority: ['high', 'medium', 'low'].includes(t.priority) ? t.priority : 'none',
+                tags: [...new Set((Array.isArray(t.tags) ? t.tags : []).map((x: unknown) => s(x, 60)).filter(Boolean))].slice(0, 20), values };
+        });
+    }
+    const templateIds = new Set((pick('templates') || []).map((t: TemplateDef) => t.id));
     if (data.fields !== undefined) {
         if (!Array.isArray(data.fields)) throw new HttpError(400, 'Поля проекта — список');
         const ids = new Set<string>();
@@ -102,22 +198,25 @@ export function cleanProjectConfig(data: Record<string, any>) {
             ids.add(id);
             const options = kind === 'list' || kind === 'multi' ? [...new Set((Array.isArray(f.options) ? f.options : []).map((o: unknown) => s(o, 120)).filter(Boolean))].slice(0, 100) : undefined;
             if (options && !options.length) throw new HttpError(400, `Добавьте значения списка для поля «${name}»`);
-            const types = Array.isArray(f.types) ? f.types.map(String).filter((t: string) => WORKFLOWS[t]) : [];
-            return { id, name, kind, ...(options ? { options } : {}), types, required: !!f.required };
+            const types = Array.isArray(f.types) ? f.types.map(String).filter(isType) : [];
+            const templates = Array.isArray(f.templates) ? f.templates.map(String).filter((x: string) => templateIds.has(x)) : [];
+            return { id, name, kind, ...(options ? { options } : {}), types, ...(templates.length ? { templates } : {}), required: !!f.required };
         });
     }
     if (data.typeConfig !== undefined) {
-        const out: Record<string, { required: string[] }> = {};
+        const out: Record<string, { required: string[]; workflow?: string }> = {};
         for (const [type, cfg] of Object.entries(data.typeConfig && typeof data.typeConfig === 'object' ? data.typeConfig : {})) {
-            if (!WORKFLOWS[type]) continue;
-            out[type] = { required: (Array.isArray((cfg as any)?.required) ? (cfg as any).required : []).map(String).filter((f: string) => BUILTIN_REQUIRED.includes(f)) };
+            if (!isType(type)) continue;
+            const wf = String((cfg as any)?.workflow || '');
+            out[type] = { required: (Array.isArray((cfg as any)?.required) ? (cfg as any).required : []).map(String).filter((f: string) => BUILTIN_REQUIRED.includes(f)),
+                ...(wf && workflowIds.has(wf) && WORKFLOWS[type] ? { workflow: wf } : {}) };
         }
         data.typeConfig = out;
     }
     if (data.rules !== undefined) {
         const r = data.rules || {};
         data.rules = { statusOwnerOnly: !!r.statusOwnerOnly, approveModerators: !!r.approveModerators,
-            restrictedTypes: (Array.isArray(r.restrictedTypes) ? r.restrictedTypes : []).map(String).filter((t: string) => WORKFLOWS[t]) };
+            restrictedTypes: (Array.isArray(r.restrictedTypes) ? r.restrictedTypes : []).map(String).filter(isType) };
     }
     for (const key of ['versions', 'categories'] as const) {
         if (data[key] === undefined) continue;
@@ -165,42 +264,51 @@ export function checkWorkItem(old: Record<string, any> | undefined, next: Record
     const p = ctx.project;
     const types = enabledTypes(p);
     const type = next.type === undefined ? old?.type || 'task' : String(next.type);
-    if (!WORKFLOWS[type]) throw new HttpError(400, 'Неизвестный тип элемента');
+    if (!allTypes(p).includes(type) && !(old && type === old.type)) throw new HttpError(400, 'Неизвестный тип элемента');
     if (!types.includes(type) && type !== old?.type) throw new HttpError(400, 'Этот тип не используется в проекте');
     next.type = type;
     if (!old && p?.rules?.restrictedTypes?.includes(type) && !ctx.manager) throw new HttpError(403, 'Элементы этого типа создают Архитектор и Модераторы');
 
-    // Статус: в рамках жизненного цикла типа.
-    const wf = WORKFLOWS[type];
-    const allowed = statusesOf(type);
-    const was = old ? (STATUSES[old.status] ? old.status : old.done ? 'done' : 'todo') : null;
+    // Шаблон задачи: подставляет набор полей; удалённый шаблон у старых элементов не мешает.
+    const templateId = next.templateId === undefined ? old?.templateId ?? null : next.templateId || null;
+    if (templateId && templateId !== old?.templateId && !p?.templates?.some((t) => t.id === templateId)) throw new HttpError(400, 'Шаблон не найден в проекте');
+    next.templateId = templateId;
+
+    // Статус: в рамках пути статусов типа (встроенного или собранного в проекте).
+    const wf = workflowOf(p, type);
+    const allowed = statusesIn(wf);
+    const cat = (x: string) => categoryOf(x, p);
+    const was = old ? (knownStatus(old.status, p) ? old.status : old.done ? 'done' : 'todo') : null;
     // Клиенты, знающие только флаг done (приложения, чек-листы), меняют его без статуса.
-    if (old && (next.status === undefined || next.status === old.status) && typeof next.done === 'boolean' && next.done !== (categoryOf(was!) === 'done')) {
-        next.status = next.done ? (allowed.find((x) => categoryOf(x) === 'done') || 'done') : wf.initial;
+    if (old && (next.status === undefined || next.status === old.status) && typeof next.done === 'boolean' && next.done !== (cat(was!) === 'done')) {
+        next.status = next.done ? (allowed.find((x) => cat(x) === 'done') || was) : wf.initial;
     }
     let status = next.status === undefined || next.status === null || next.status === '' ? (old ? was! : wf.initial) : String(next.status);
-    if (!STATUSES[status]) throw new HttpError(400, 'Неизвестный статус задачи');
-    if (!allowed.includes(status)) {
+    if (!knownStatus(status, p)) throw new HttpError(400, 'Неизвестный статус задачи');
+    // Статус вне пути (путь типа изменили) остаётся, пока элемент не переведут дальше.
+    const stale = old && status === was && old.type === type && !allowed.includes(status);
+    if (!allowed.includes(status) && !stale) {
         // Смена типа: статус переводится в начальный нового цикла.
         if (old && old.type !== type) status = wf.initial;
         else if (!old) status = wf.initial;
         else throw new HttpError(400, 'Такого статуса нет у этого типа');
     }
     if (old && status !== was && old.type === type) {
-        // У обычных задач путь мягкий (чек-листы в приложениях ставят «готово» сразу); у остальных — строго по циклу.
-        if (type !== 'task' && !wf.transitions[was!]?.includes(status) && !ctx.manager) throw new HttpError(403, 'Такой переход статуса не разрешён');
+        // У обычных задач путь мягкий (чек-листы в приложениях ставят «готово» сразу); у остальных — строго по стрелкам схемы.
+        const fromStale = !allowed.includes(was!);
+        if (type !== 'task' && !fromStale && !wf.transitions[was!]?.includes(status) && !ctx.manager) throw new HttpError(403, 'Такой переход статуса не разрешён');
         if (p?.rules?.statusOwnerOnly && !ctx.manager) {
             const holder = old.assignee || old.creator || null;
             if (holder && holder !== ctx.actor) throw new HttpError(403, 'Статус меняет только исполнитель элемента, Архитектор или Модератор');
         }
-        if (p?.rules?.approveModerators && !ctx.manager && ['done', 'closed'].includes(categoryOf(status)) && type !== 'task')
+        if (p?.rules?.approveModerators && !ctx.manager && ['done', 'closed'].includes(cat(status)) && type !== 'task')
             throw new HttpError(403, 'Подтверждают и закрывают элементы Архитектор и Модераторы');
     }
     next.status = status;
-    next.done = categoryOf(status) === 'done';
+    next.done = cat(status) === 'done';
 
-    // Собственные поля проекта.
-    const defs = (p?.fields || []).filter((f) => !f.types?.length || f.types.includes(type));
+    // Собственные поля проекта (общие, по типу и поля шаблона).
+    const defs = fieldsFor(p, type, templateId);
     const raw = next.fields && typeof next.fields === 'object' ? next.fields : old?.fields || {};
     const fields: Record<string, unknown> = {};
     for (const f of defs) {
@@ -280,11 +388,11 @@ export function checkWorkItem(old: Record<string, any> | undefined, next: Record
 
 export const BUILTIN_LABELS: Record<string, string> = {
     notes: 'Описание', assignee: 'Исполнитель', due: 'Срок', start: 'Начало', priority: 'Приоритет',
-    versionId: 'Версия', categoryId: 'Категория', parentId: 'Родитель', title: 'Название', type: 'Тип', tags: 'Теги', relations: 'Связи',
+    versionId: 'Версия', categoryId: 'Категория', parentId: 'Родитель', templateId: 'Шаблон', title: 'Название', type: 'Тип', tags: 'Теги', relations: 'Связи',
 };
 
 /** Поля, изменения которых пишутся в историю как «поле: было → стало». */
-export const TRACKED = ['title', 'notes', 'type', 'priority', 'tags', 'start', 'parentId', 'versionId', 'categoryId', 'relations'];
+export const TRACKED = ['title', 'notes', 'type', 'templateId', 'priority', 'tags', 'start', 'parentId', 'versionId', 'categoryId', 'relations'];
 
 /** События истории по каждому полю (кроме тех, что история уже пишет отдельно: статус, исполнитель, проект, срок). */
 export function fieldChanges(old: Record<string, any>, next: Record<string, any>) {

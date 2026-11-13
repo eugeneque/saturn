@@ -10,6 +10,7 @@ import { confirmBox, html, Icon, menu, modal, popover, SectionHead, toast, useIn
 import { tileColor, ProjectTile } from './project-tile.js';
 import { activeRoute, open, replace, useWorkspace } from './workspace.js';
 import * as W from './workitems.js';
+import * as WF from './workflows.js';
 
 // MARK: - Модель
 
@@ -40,14 +41,16 @@ function dueInfo(t) {
 const STATUS = W.STATUS;
 const statusOf = W.statusOf;
 /** Колонки доски — по категориям статусов любых типов; «Закрыты» собирает невыполненные и отклонённые. */
-const byCat = (cat, except = []) => Object.keys(STATUS).filter((s) => STATUS[s].cat === cat && !except.includes(s));
+/** Колонка доски по статусу: «Ошибки» отдельно, остальные (в том числе собственные статусы проектов) — по категории. */
+const colOf = (s, p) => (s === 'error' ? 'error' : { queue: 'todo', active: 'progress', done: 'done', closed: 'closed' }[W.statusMeta(s, p).cat] || 'todo');
 const COLUMNS = [
-  { id: 'todo', title: 'К выполнению', color: STATUS.todo.color, statuses: byCat('queue') },
-  { id: 'progress', title: 'В работе', color: STATUS.progress.color, statuses: byCat('active', ['error']) },
-  { id: 'error', title: 'Ошибки', color: STATUS.error.color, statuses: ['error'] },
-  { id: 'done', title: 'Выполнено', color: STATUS.done.color, statuses: byCat('done'), fold: true },
-  { id: 'closed', title: 'Закрыты', color: STATUS.failed.color, statuses: byCat('closed'), fold: true },
+  { id: 'todo', title: 'К выполнению', color: STATUS.todo.color },
+  { id: 'progress', title: 'В работе', color: STATUS.progress.color },
+  { id: 'error', title: 'Ошибки', color: STATUS.error.color },
+  { id: 'done', title: 'Выполнено', color: STATUS.done.color, fold: true },
+  { id: 'closed', title: 'Закрыты', color: STATUS.failed.color, fold: true },
 ];
+const inCol = (c, t) => colOf(statusOf(t), S.folder(t.projectId)) === c.id;
 
 /** Открыть задачу из упоминания на странице: доска нужного проекта и карточка справа. */
 let pendingOpen = null;
@@ -138,7 +141,7 @@ function TaskCalendar({ tasks, onOpen }) {
   const shift = n => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1));
   const start = new Date(month.getFullYear(), month.getMonth(), 1 - (month.getDay() + 6) % 7);
   const days = Array.from({ length: 42 }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i));
-  const item = t => html`<button key=${t.id} class=${'calendar-task' + (t.done ? ' is-done' : '')} onClick=${() => onOpen(t.id)}><span class="board-dot" style=${{ background: STATUS[statusOf(t)].color }}></span>${t.title}</button>`;
+  const item = t => html`<button key=${t.id} class=${'calendar-task' + (t.done ? ' is-done' : '')} onClick=${() => onOpen(t.id)}><span class="board-dot" style=${{ background: W.statusColor(statusOf(t), S.folder(t.projectId)) }}></span>${t.title}</button>`;
   return html`<div class="task-calendar"><div class="row">
     <button class="btn" aria-label="Предыдущий месяц" onClick=${() => shift(-1)}>←</button>
     <strong class="grow">${month.toLocaleDateString('ru', { month: 'long', year: 'numeric' })}</strong>
@@ -232,7 +235,7 @@ function BoardCard({ t, index, fresh, members, filter, onOpen, readOnly }) {
     ${project ? html`<span class="task-chip task-proj" style=${{ '--tc': tileColor(project.id) }} title=${'Проект · ' + project.name}>
         <span class="proj-dot"></span> ${project.code ? project.code + ' · ' : ''}${project.name}</span>` : null}
     <div class="row" style="gap:6px"><${W.TypeBadge} t=${t} />${S.taskKey(t) ? html`<span class="task-key">${S.taskKey(t)}</span>` : null}
-      ${t.status && W.typeOf(t) !== 'task' ? html`<span class="muted small">${W.statusTitle(statusOf(t), W.typeOf(t))}</span>` : null}</div>
+      ${t.status && W.typeOf(t) !== 'task' ? html`<span class="muted small">${W.statusTitle(statusOf(t), W.typeOf(t), S.folder(t.projectId))}</span>` : null}</div>
     <div class="board-title">${t.title}</div>
     ${t.notes ? html`<div class="board-notes">${t.notes}</div>` : null}
     <div class="row board-foot">
@@ -252,14 +255,14 @@ function BoardCard({ t, index, fresh, members, filter, onOpen, readOnly }) {
 
 /** Плотная строка списка: статус, название и исполнитель; ниже — ключ, срок, приоритет, подзадачи, комментарии, теги. */
 function TaskRow({ t, members, selected, onOpen }) {
-  const st = STATUS[statusOf(t)];
+  const st = W.statusMeta(statusOf(t), S.folder(t.projectId));
   const pri = PRIORITY[t.priority];
   const due = dueInfo(t);
   const assignee = t.assignee ? members.find((m) => m.id === t.assignee) : null;
   const subs = t.subtasks || [];
   const comments = (t.comments || []).length;
   const tags = (t.tags || []).map((x) => x.replace(/^#/, ''));
-  const statusTitle = W.statusTitle(statusOf(t), W.typeOf(t));
+  const statusTitle = W.statusTitle(statusOf(t), W.typeOf(t), S.folder(t.projectId));
   return html`<button class=${'task-list-item' + (selected ? ' selected' : '') + (t.done ? ' is-done' : '')} onClick=${onOpen}
       title=${t.notes ? t.title + '\n\n' + t.notes.slice(0, 300) : t.title}>
     <span class="tli-main">
@@ -285,16 +288,16 @@ function TaskRow({ t, members, selected, onOpen }) {
 
 // MARK: - Статус и подробности задачи
 
-const StatusBadge = ({ t }) => html`<span class="task-status-badge" style=${{ '--tc': STATUS[statusOf(t)].color }}>
-  <span class="board-dot" style=${{ background: STATUS[statusOf(t)].color }}></span>${W.statusTitle(statusOf(t), W.typeOf(t))}</span>`;
+const StatusBadge = ({ t }) => { const p = S.folder(t.projectId), c = W.statusColor(statusOf(t), p); return html`<span class="task-status-badge" style=${{ '--tc': c }}>
+  <span class="board-dot" style=${{ background: c }}></span>${W.statusTitle(statusOf(t), W.typeOf(t), p)}</span>`; };
 
 /** Статус — одной кнопкой: по нажатию выпадает меню с разрешёнными переходами. */
 function StatusMenu({ t }) {
-  const s = statusOf(t);
+  const s = statusOf(t), p = S.folder(t.projectId), color = W.statusColor(s, p);
   return html`<div class="task-status">
-    <button class="btn task-status-btn" style=${{ '--tc': STATUS[s].color }} aria-haspopup="menu" title="Сменить статус"
+    <button class="btn task-status-btn" style=${{ '--tc': color }} aria-haspopup="menu" title="Сменить статус"
       onClick=${(e) => menu(e.currentTarget, W.transitionsOf(t).map((m) => ({ label: m.label, icon: m.icon, action: () => S.updateTask(t.id, { status: m.to }) })))}>
-      <span class="board-dot" style=${{ background: STATUS[s].color }}></span>${W.statusTitle(s, W.typeOf(t))}<${Icon} name="chevron-down" size=${13} /></button>
+      <span class="board-dot" style=${{ background: color }}></span>${W.statusTitle(s, W.typeOf(t), p)}<${Icon} name="chevron-down" size=${13} /></button>
   </div>`;
 }
 
@@ -427,7 +430,7 @@ function TaskHistory({ t, members, space }) {
     const who = members.find((m) => m.id === e.by?.id) || e.by;
     let action = '', quote = null;
     if (e.type === 'created') action = 'создал(а) задачу';
-    else if (e.type === 'status') action = html`изменил(а) статус: <span class="board-dot" style=${{ background: STATUS[e.from]?.color }}></span>${W.statusTitle(e.from, W.typeOf(t))} → <span class="board-dot" style=${{ background: STATUS[e.to]?.color }}></span>${W.statusTitle(e.to, W.typeOf(t))}`;
+    else if (e.type === 'status') action = html`изменил(а) статус: <span class="board-dot" style=${{ background: W.statusColor(e.from, S.folder(t.projectId)) }}></span>${W.statusTitle(e.from, W.typeOf(t), S.folder(t.projectId))} → <span class="board-dot" style=${{ background: W.statusColor(e.to, S.folder(t.projectId)) }}></span>${W.statusTitle(e.to, W.typeOf(t), S.folder(t.projectId))}`;
     else if (e.type === 'assignee') { const m = members.find((x) => x.id === e.to); action = e.to ? html`назначил(а) исполнителя: <b>${m ? (m.name || m.email) : 'участник'}</b>` : 'убрал(а) исполнителя'; }
     else if (e.type === 'project') { const p = e.to && S.folder(e.to); action = e.to ? html`перенёс(ла) в проект «${p?.name || '?'}»` : 'убрал(а) из проекта'; }
     else if (e.type === 'due') action = e.to ? html`изменил(а) срок: <b>${new Date(e.to).toLocaleDateString('ru', { day: 'numeric', month: 'long' })}</b>` : 'снял(а) срок';
@@ -545,10 +548,18 @@ function Drawer({ t, space, close, onConvert, readOnly, inline = false, onOpen }
       <section class="drawer-sec task-description">
         <div class="row"><span class="tp-ico"><${Icon} name="file-text" size=${15} /></span><span class="drawer-label grow">Описание</span>
           ${readOnly ? null : html`<button class="btn small" title="Заполнить описание по шаблону" onClick=${(e) => pickTemplate(e.currentTarget, null, async (tpl) => {
+            if (tpl.project) {
+              // Шаблон проекта: описание, теги, шаблон и значения его полей (заполненные поля не трогаем).
+              const x = WF.fromTemplate(tpl.project);
+              if (t.notes?.trim() && x.notes && !(await confirmBox('Применить шаблон?', 'Текущее описание будет заменено описанием из шаблона.'))) return;
+              const fields = { ...x.fields, ...Object.fromEntries(Object.entries(t.fields || {}).filter(([, v]) => v != null && v !== '')) };
+              return patch({ templateId: x.templateId, ...(x.notes ? { notes: x.notes } : {}), tags: [...new Set([...tags, ...x.tags])], fields,
+                ...(x.type !== W.typeOf(t) ? { type: x.type, status: W.initialOf(x.type, S.folder(t.projectId)) } : {}) });
+            }
             if (t.notes?.trim() && !(await confirmBox('Применить шаблон?', 'Текущее описание будет заменено описанием из шаблона.'))) return;
             const f = templateFields(tpl);
             patch({ notes: f.notes, tags: [...new Set([...tags, ...f.tags])], subtasks: [...subs, ...f.subtasks.filter((s) => !subs.some((x) => x.title === s.title))] });
-          })}><${Icon} name="file-plus" size=${12} /> Шаблон</button>`}
+          }, S.folder(t.projectId))}><${Icon} name="file-plus" size=${12} /> Шаблон</button>`}
         </div>
         ${readOnly
           ? (t.notes ? html`<p class="tp-notes">${t.notes}</p>` : null)
@@ -617,7 +628,9 @@ export const TASK_TEMPLATES = [
     subtasks: ['Разослать повестку', 'Провести встречу', 'Отправить итоги'] },
 ];
 const templateFields = (tpl) => tpl ? { notes: tpl.notes, tags: [...tpl.tags], subtasks: tpl.subtasks.map((title) => ({ title, done: false })) } : {};
-const pickTemplate = (anchor, current, onPick) => menu(anchor, [
+const pickTemplate = (anchor, current, onPick, project) => menu(anchor, [
+  ...(project?.templates || []).map((tpl) => ({ label: tpl.name, icon: W.typeMeta(tpl.type, project).icon, action: () => onPick({ project: tpl }) })),
+  project?.templates?.length ? '-' : null,
   ...TASK_TEMPLATES.map((tpl) => ({ label: tpl.title, icon: tpl.icon, action: () => onPick(tpl) })),
   current ? '-' : null,
   current ? { label: 'Без шаблона', icon: 'x', action: () => onPick(null) } : null,
@@ -634,16 +647,32 @@ function CreateTaskForm({ spaceId, projectId, onAdd, close }) {
   const types = W.enabledTypes(project);
   const [type, setType] = useState(types[0]);
   const [fields, setFields] = useState({});
-  const required = new Set(W.requiredFor(project, type));
+  const [tags, setTags] = useState([]);
+  // Шаблоны проекта — «p:id» (тип, поля, значения), встроенные шаблоны описания — «b:id».
+  const projectTpl = template.startsWith('p:') ? W.templateOf(project, template.slice(2)) : null;
+  const builtinTpl = template.startsWith('b:') ? TASK_TEMPLATES.find((x) => x.id === template.slice(2)) : null;
+  const templateId = projectTpl?.id || null;
+  const required = new Set(W.requiredFor(project, type, templateId));
   const versions = (project?.versions || []).filter((v) => v.status === 'open');
   const applyTemplate = (id) => {
-    const tpl = TASK_TEMPLATES.find((x) => x.id === id);
     setTemplate(id);
-    if (tpl) {
-      setNotes(tpl.notes);
-      if (priority === 'none') setPriority(tpl.priority);
-    }
+    const p = id.startsWith('p:') ? W.templateOf(project, id.slice(2)) : null;
+    const b = id.startsWith('b:') ? TASK_TEMPLATES.find((x) => x.id === id.slice(2)) : null;
+    if (p) {
+      const x = WF.fromTemplate(p);
+      if (types.includes(x.type)) setType(x.type);
+      if (!title.trim() && x.title) setTitle(x.title);
+      if (x.notes) setNotes(x.notes);
+      setPriority(x.priority || 'none');
+      setFields(x.fields);
+      setTags(x.tags);
+    } else if (b) {
+      setNotes(b.notes);
+      if (priority === 'none') setPriority(b.priority);
+      setTags([...b.tags]);
+    } else setTags([]);
   };
+  const shownFields = W.fieldsFor(project, type, templateId).filter((f) => projectTpl || f.required);
   const submit = (e) => {
     e.preventDefault();
     const value = title.trim();
@@ -651,19 +680,25 @@ function CreateTaskForm({ spaceId, projectId, onAdd, close }) {
     const form = new FormData(e.currentTarget);
     const rawDue = String(form.get('due') || '');
     const due = rawDue ? new Date(rawDue + 'T12:00:00').getTime() : null;
-    const tpl = TASK_TEMPLATES.find((x) => x.id === template);
     const rawStart = String(form.get('start') || '');
-    onAdd({ title: value, notes: notes.trim(), priority, due, type, status: W.WORKFLOWS[type].initial, spaceId, projectId: projectId || null,
+    const ids = new Set(W.fieldsFor(project, type, templateId).map((f) => f.id));
+    onAdd({ title: value, notes: notes.trim(), priority, due, type, status: W.initialOf(type, project), spaceId, projectId: projectId || null, templateId,
       start: rawStart ? new Date(rawStart + 'T12:00:00').getTime() : null, versionId: String(form.get('versionId') || '') || null,
-      categoryId: String(form.get('categoryId') || '') || null, assignee: String(form.get('assignee') || '') || null, fields,
-      tags: tpl ? [...tpl.tags] : [], subtasks: tpl ? tpl.subtasks.map((title) => ({ title, done: false })) : [] });
+      categoryId: String(form.get('categoryId') || '') || null, assignee: String(form.get('assignee') || '') || null,
+      fields: Object.fromEntries(Object.entries(fields).filter(([k]) => ids.has(k))),
+      tags, subtasks: builtinTpl ? builtinTpl.subtasks.map((title) => ({ title, done: false })) : [] });
     close();
   };
   return html`<form class="task-create-form" role="dialog" aria-modal="true" aria-labelledby="create-task-title" onSubmit=${submit}>
-    <div class="modal-head"><div class="task-modal-title" id="create-task-title">${type === 'task' ? 'Создать задачу' : `Создать: ${W.TYPES[type].title.toLowerCase()}`}</div><p class="muted small">Заполните основные поля — остальное можно добавить на странице задачи.</p></div>
+    <div class="modal-head"><div class="task-modal-title" id="create-task-title">${type === 'task' ? 'Создать задачу' : `Создать: ${W.typeMeta(type, project).title.toLowerCase()}`}</div><p class="muted small">Заполните основные поля — остальное можно добавить на странице задачи.</p></div>
     <div class="modal-body col">
+      <label class="task-form-field"><span>Шаблон</span><select class="input" value=${template} aria-label="Шаблон" onChange=${(e) => applyTemplate(e.target.value)}>
+        <option value="">Без шаблона</option>
+        ${project?.templates?.length ? html`<optgroup label="Шаблоны проекта">${project.templates.filter((x) => types.includes(x.type)).map((tpl) => html`<option value=${'p:' + tpl.id}>${tpl.name}</option>`)}</optgroup>` : null}
+        <optgroup label="Описание">${TASK_TEMPLATES.map((tpl) => html`<option value=${'b:' + tpl.id}>${tpl.title}</option>`)}</optgroup>
+      </select></label>
       ${types.length > 1 ? html`<div class="task-form-field"><span>Тип</span><div class="wi-type-pick" role="radiogroup" aria-label="Тип элемента">
-        ${types.map((id) => html`<button type="button" role="radio" aria-checked=${type === id} class=${'wi-type-opt' + (type === id ? ' on' : '')} onClick=${() => setType(id)}><${W.TypeBadge} type=${id} label /></button>`)}</div></div>` : null}
+        ${types.map((id) => html`<button type="button" role="radio" aria-checked=${type === id} class=${'wi-type-opt' + (type === id ? ' on' : '')} onClick=${() => setType(id)}><${W.TypeBadge} type=${id} p=${project} label /></button>`)}</div></div>` : null}
       <label class="task-form-field"><span>Название <b>*</b></span><input class="input" name="title" value=${title} required maxlength="500"
         placeholder="Что нужно сделать?" autofocus onInput=${(e) => setTitle(e.target.value)} /></label>
       <label class="task-form-field"><span>Описание${required.has('notes') ? html` <b>*</b>` : ''}</span><textarea class="textarea" name="notes" rows="5" value=${notes} required=${required.has('notes')}
@@ -680,13 +715,10 @@ function CreateTaskForm({ spaceId, projectId, onAdd, close }) {
           <option value="">Без версии</option>${versions.map((v) => html`<option value=${v.id}>${v.name}</option>`)}</select></label>` : null}
         ${project?.categories?.length ? html`<label class="task-form-field"><span>Категория${required.has('categoryId') ? html` <b>*</b>` : ''}</span><select class="input" name="categoryId" required=${required.has('categoryId')}>
           <option value="">Без категории</option>${project.categories.map((c) => html`<option value=${c.id}>${c.name}</option>`)}</select></label>` : null}
-        ${W.fieldsFor(project, type).filter((f) => f.required).map((f) => html`<div key=${f.id} class="task-form-field"><span>${f.name} <b>*</b></span>
+        ${shownFields.map((f) => html`<div key=${f.id} class="task-form-field"><span>${f.name}${f.required ? html` <b>*</b>` : ''}</span>
           <${W.FieldInput} f=${f} value=${fields[f.id]} space=${S.space(spaceId)} onChange=${(v) => setFields((x) => ({ ...x, [f.id]: v }))} /></div>`)}
       </div>
-      ${[...required].filter((k) => ['parentId'].includes(k)).length ? html`<p class="muted small">Для типа «${W.TYPES[type].title}» также обязательны: ${[...required].filter((k) => ['parentId'].includes(k)).map((k) => W.BUILTIN[k]).join(', ')}.</p>` : null}
-      <label class="task-form-field"><span>Шаблон</span><select class="input" value=${template} onChange=${(e) => applyTemplate(e.target.value)}>
-        <option value="">Без шаблона</option>${TASK_TEMPLATES.map((tpl) => html`<option value=${tpl.id}>${tpl.title}</option>`)}
-      </select></label>
+      ${[...required].filter((k) => ['parentId'].includes(k)).length ? html`<p class="muted small">Для типа «${W.typeMeta(type, project).title}» также обязательны: ${[...required].filter((k) => ['parentId'].includes(k)).map((k) => W.BUILTIN[k]).join(', ')}.</p>` : null}
     </div>
     <div class="modal-foot"><button type="button" class="btn" onClick=${close}>Отмена</button><button class="btn primary" disabled=${!title.trim()}><${Icon} name="plus" size=${14} /> Создать</button></div>
   </form>`;
@@ -806,7 +838,7 @@ function Board({ space, project }) {
     toast('Задача превращена в страницу');
   };
 
-  const colTasks = (c) => tasks.filter((t) => c.statuses.includes(statusOf(t))).sort(byDue);
+  const colTasks = (c) => tasks.filter((t) => inCol(c, t)).sort(byDue);
   const dropProps = (c) => ({
     onDragOver: (e) => { if (e.dataTransfer.types.includes('text/saturn-task')) { e.preventDefault(); setOverCol(c.id); } },
     onDragLeave: () => setOverCol((x) => (x === c.id ? null : x)),
@@ -814,10 +846,11 @@ function Board({ space, project }) {
       const id = e.dataTransfer.getData('text/saturn-task');
       setOverCol(null);
       const t = tasks.find((x) => x.id === id);
-      if (readOnly || !t || c.statuses.includes(statusOf(t))) return;
-      const to = c.statuses.find((x) => W.canMove(t, x));
+      if (readOnly || !t || inCol(c, t)) return;
+      const p = S.folder(t.projectId);
+      const to = W.transitionsOf(t).find((x) => colOf(x.to, p) === c.id)?.to;
       if (to) S.updateTask(id, { status: to });
-      else toast(STATUS[statusOf(t)].cat === 'queue' ? 'Сначала возьмите задачу в работу' : `Из статуса «${W.statusTitle(statusOf(t), W.typeOf(t))}» сюда перенести нельзя`);
+      else toast(W.categoryOf(t) === 'queue' ? 'Сначала возьмите задачу в работу' : `Из статуса «${W.statusTitle(statusOf(t), W.typeOf(t), p)}» сюда перенести нельзя`);
     },
   });
 
@@ -826,7 +859,7 @@ function Board({ space, project }) {
     const v = quickTitle.trim();
     if (!v) { setQuick(null); return; }
     const type = W.enabledTypes(project)[0];
-    const t = S.createTask({ title: v, type, status: W.WORKFLOWS[type].initial, spaceId: space.id, projectId: filter });
+    const t = S.createTask({ title: v, type, status: W.initialOf(type, project), spaceId: space.id, projectId: filter });
     setQuick(null); setOpenId(t.id);
   };
 

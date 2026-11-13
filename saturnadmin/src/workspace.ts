@@ -7,7 +7,7 @@ import { HttpError, json, Router, str, type Ctx } from './http.ts';
 import { open, seal } from './vault.ts';
 import { mergePage } from './merge.ts';
 import { emit, openStream } from './events.ts';
-import { categoryOf, checkWorkItem, cleanProjectConfig, configChanged, deliver, fieldChanges, STATUSES, webhookLog } from './workitems.ts';
+import { categoryOf, checkWorkItem, cleanProjectConfig, configChanged, deliver, fieldChanges, knownStatus, STATUSES, webhookLog } from './workitems.ts';
 
 /**
  * Данные веб-версии Saturn: то, что в macOS лежит в базе профиля (Data/Library.swift), здесь — на сервере,
@@ -128,7 +128,7 @@ export function putRecord(userId: string, kind: string, id: string, data: Record
     assertRecordWritable(userId, kind, id, data, actor);
     const old = kind === 'task' ? record(userId, kind, id) : undefined;
     const { id: _id, sort: _sort, updated: _u, ...rest } = data;
-    if (kind === 'task') trackTask(old, rest, actor);
+    if (kind === 'task') trackTask(old, rest, actor, projectOf(userId, rest.projectId));
     run('DELETE FROM w_deleted WHERE user_id = ? AND kind = ? AND id = ?', userId, kind, id);
     run(
         `INSERT INTO w_records (user_id, kind, id, data, sort, updated_at) VALUES (?, ?, ?, ?, ?, ?)
@@ -138,7 +138,7 @@ export function putRecord(userId: string, kind: string, id: string, data: Record
     if (kind === 'task') {
         const status = (t: any) => t.status || (t.done ? 'done' : 'todo');
         const type = !old ? 'task.created' : status(rest) !== status(old)
-            ? (categoryOf(status(rest)) === 'done' ? 'task.closed' : 'task.moved')
+            ? (categoryOf(status(rest), projectOf(userId, rest.projectId)) === 'done' ? 'task.closed' : 'task.moved')
             : old.projectId !== rest.projectId ? 'task.moved' : '';
         if (type) logProjectActivity(userId, String(rest.projectId || ''), type, id, String(rest.title || ''), actor);
         taskEvents(userId, id, old, rest, actor);
@@ -153,13 +153,15 @@ export const TASK_STATUSES = Object.keys(STATUSES);
  * Путь задачи ведёт сервер: история, комментарии и автор каждого события берутся из прошлой записи и
  * сравнения с новой, а не из присланных клиентом данных. Комментарии только добавляются.
  */
-function trackTask(old: Record<string, any> | undefined, next: Record<string, any>, actor: string) {
+function trackTask(old: Record<string, any> | undefined, next: Record<string, any>, actor: string, project: any = null) {
     const at = Date.now();
     const user = one<{ name: string; nickname: string; email: string }>('SELECT name, nickname, email FROM users WHERE id=?', actor);
     const by = { id: actor, name: user?.name || user?.nickname || user?.email || 'Участник' };
-    const status = (t: any) => (TASK_STATUSES.includes(t?.status) ? t.status : t?.done ? 'done' : 'todo');
-    const isDone = (t: any) => categoryOf(status(t)) === 'done';
-    if (next.status !== undefined && !TASK_STATUSES.includes(String(next.status))) throw new HttpError(400, 'Неизвестный статус задачи');
+    // Статусы проекта (собственные блоки путей) считаются известными наравне со встроенными.
+    const known = (s: unknown) => typeof s === 'string' && (TASK_STATUSES.includes(s) || knownStatus(s, project));
+    const status = (t: any) => (known(t?.status) ? t.status : t?.done ? 'done' : 'todo');
+    const isDone = (t: any) => categoryOf(status(t), project) === 'done';
+    if (next.status !== undefined && !known(next.status)) throw new HttpError(400, 'Неизвестный статус задачи');
     // Клиенты, знающие только флаг done (приложения, чек-листы), меняют его без статуса.
     if (old && next.status === old.status && typeof next.done === 'boolean' && next.done !== isDone(old)) next.status = next.done ? 'done' : 'todo';
     const history: any[] = Array.isArray(old?.history) ? [...old!.history] : [];
@@ -500,8 +502,9 @@ function assertWritable(owner: string, spaceId: string, userId: string, folderId
 const PROJECT_CODE = /^[A-Z][A-Z0-9]{1,4}$/;
 function checkProject(owner: string, id: string, data: Record<string, unknown>, actor = owner) {
     if (data.type !== 'project') return;
-    cleanProjectConfig(data);
-    if (actor !== owner && configChanged(record(owner, 'folder', id), data) && !isManager(owner, String(data.spaceId), actor))
+    const saved = record(owner, 'folder', id);
+    cleanProjectConfig(data, saved);
+    if (actor !== owner && configChanged(saved, data) && !isManager(owner, String(data.spaceId), actor))
         throw new HttpError(403, 'Типы, поля, версии и правила проекта меняют Архитектор и Модераторы');
     if (data.code == null || data.code === '') return;
     const code = String(data.code).toUpperCase();

@@ -165,3 +165,49 @@ test('вебхуки: подписанные события о задачах и
     assert.equal(JSON.parse(last.body).to, 'progress');
     assert.equal((await call('/v1/w/projects/meter/webhooks/log')).log.length, 3);
 });
+
+test('собственные статусы, пути, типы и шаблоны задач проекта', async () => {
+    await call('/v1/w/records', { kind: 'folder', id: 'flow', data: { spaceId: 'team', parentId: null, name: 'Поток', type: 'project', code: 'FLW' } });
+    const base = { spaceId: 'team', parentId: null, name: 'Поток', type: 'project', code: 'FLW' };
+    const statuses = [{ id: 's_idea', name: 'Идея', color: '#4D7CDB', cat: 'queue' }, { id: 's_lab', name: 'В лаборатории', color: '#E0A21B', cat: 'active' }];
+    const workflows = [{ id: 'w_lab', name: 'Лабораторный путь', statuses: ['s_idea', 's_lab', 'done', 'ghost'], initial: 's_idea',
+        transitions: { s_idea: ['s_lab'], s_lab: ['done', 's_idea', 's_lab'] }, layout: { s_idea: { x: 10, y: 20 } } }];
+    const customTypes = [{ id: 't_exp', name: 'Эксперимент', icon: 'cpu', color: '#30A46C', workflow: 'w_lab' }];
+    const templates = [{ id: 'tp_meas', name: 'Замер', type: 't_exp', title: 'Замер точности', notes: 'Условия:', priority: 'high', tags: ['замер'], values: { temp: 23 } }];
+    const fields = [{ id: 'temp', name: 'Температура', kind: 'number', templates: ['tp_meas'] }];
+    // Тип без существующего пути не сохраняется; участник без роли не меняет настройки.
+    await assert.rejects(call('/v1/w/records', { kind: 'folder', id: 'flow', data: { ...base, customTypes: [{ ...customTypes[0], workflow: 'nope' }] } }), /путь статусов/);
+    await assert.rejects(call('/v1/w/records', { kind: 'folder', id: 'flow', data: { ...base, statuses, workflows, customTypes, templates, fields } }, dev), { status: 403 });
+    const p = await call('/v1/w/records', { kind: 'folder', id: 'flow', data: { ...base, statuses, workflows, customTypes, templates, fields,
+        typeConfig: { defect: { required: [], workflow: 'w_lab' } } } }, mod);
+    // Несуществующие статусы и петли отбрасываются, раскладка сохраняется.
+    assert.deepEqual(p.workflows[0].statuses, ['s_idea', 's_lab', 'done']);
+    assert.deepEqual(p.workflows[0].transitions, { s_idea: ['s_lab'], s_lab: ['done', 's_idea'] });
+    assert.deepEqual(p.workflows[0].layout, { s_idea: { x: 10, y: 20 } });
+
+    const put2 = (id: string, data: object, auth = owner) => call('/v1/w/records', { kind: 'task', id, data: { spaceId: 'team', projectId: 'flow', ...data } }, auth);
+    // Элемент собственного типа стартует с начального статуса пути; поле шаблона видно только с шаблоном.
+    const e1 = await put2('e1', { title: 'Замер', type: 't_exp', templateId: 'tp_meas', fields: { temp: '21' } }, dev);
+    assert.equal(e1.status, 's_idea');
+    assert.equal(e1.done, false);
+    assert.deepEqual(e1.fields, { temp: 21 });
+    const plain = await put2('e2', { title: 'Без шаблона', type: 't_exp', fields: { temp: 5 } }, dev);
+    assert.deepEqual(plain.fields, {});
+    await assert.rejects(put2('e3', { title: 'x', type: 't_exp', templateId: 'missing' }, dev), /Шаблон не найден/);
+    // Переходы — по стрелкам схемы.
+    await assert.rejects(put2('e1', { ...e1, status: 'done' }, dev), /переход/);
+    const lab = await put2('e1', { ...(await task('e1', dev)), status: 's_lab' }, dev);
+    assert.equal(lab.status, 's_lab');
+    const done = await put2('e1', { ...(await task('e1', dev)), status: 'done' }, dev);
+    assert.equal(done.done, true);
+    const t = await task('e1', dev);
+    assert.ok(t.history.some((h: any) => h.type === 'status' && h.from === 's_idea' && h.to === 's_lab'));
+    // Встроенному типу можно назначить собственный путь.
+    const d = await put2('d9', { title: 'Дефект по новому пути', type: 'defect' }, dev);
+    assert.equal(d.status, 's_idea');
+    // Путь изменили — статус вне пути остаётся, пока элемент не переведут.
+    await call('/v1/w/records', { kind: 'folder', id: 'flow', data: { ...p, workflows: [{ ...p.workflows[0], statuses: ['s_lab', 'done'], initial: 's_lab', transitions: { s_lab: ['done'] } }] } }, mod);
+    const stale = await put2('d9', { ...(await task('d9', dev)), title: 'Переименован' }, dev);
+    assert.equal(stale.status, 's_idea');
+    assert.equal((await put2('d9', { ...(await task('d9', dev)), status: 'done' }, dev)).status, 'done');
+});

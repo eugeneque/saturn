@@ -10,7 +10,7 @@ import { Avatar, html, Icon, modal, popover, relative, toast } from './ui.js';
 import { open } from './workspace.js';
 import { focusComment, markRead, startNotifications, verb } from './notifications.js';
 import { openTask } from './tasks.js';
-import { STATUS } from './workitems.js';
+import { statusMeta } from './workitems.js';
 
 const INBOX_SEEN = 'inbox.seen';
 
@@ -34,7 +34,7 @@ function inboxItems() {
     if (n.taskId) {
       // Задачи: упоминание в комментарии, назначение исполнителем, смена статуса.
       const what = { 'task.mention': 'упомянул(а) вас в задаче', 'task.assigned': 'назначил(а) вам', 'task.status': 'изменил(а) статус' }[n.kind] || 'обновил(а) задачу';
-      const detail = n.kind === 'task.status' ? `${n.taskKey} ${n.taskTitle} · ${STATUS[n.preview]?.title || n.preview}` : n.kind === 'task.mention' ? `«${n.preview.slice(0, 90)}» · ${n.taskKey} ${n.taskTitle}` : `${n.taskKey} ${n.taskTitle}`;
+      const detail = n.kind === 'task.status' ? `${n.taskKey} ${n.taskTitle} · ${statusMeta(n.preview).title}` : n.kind === 'task.mention' ? `«${n.preview.slice(0, 90)}» · ${n.taskKey} ${n.taskTitle}` : `${n.taskKey} ${n.taskTitle}`;
       items.push({ id: 'note-' + n.id, note: n, icon: n.kind === 'task.mention' ? 'message-square' : 'list-checks', time: n.created, title: `${n.actor.name} ${what}`, detail, fresh: !n.read, task: n.taskId });
       continue;
     }

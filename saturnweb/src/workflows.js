@@ -1,0 +1,487 @@
+// Настройка процесса проекта: шаблоны статусов (пути) с графическим редактором, собственные типы элементов
+// со значком и путём, шаблоны задач с набором полей. Данные лежат в записи проекта (statuses, workflows,
+// customTypes, templates, fields); правила и проверку повторяет сервер (saturnadmin/src/workitems.ts).
+import { useRef, useState } from '../vendor/preact-htm.js';
+import * as S from './store.js';
+import { confirmBox, html, Icon, menu, modal, popover, promptBox, toast } from './ui.js';
+import * as W from './workitems.js';
+
+const list = (v) => (Array.isArray(v) ? v : []);
+const uid = (prefix) => prefix + Math.random().toString(36).slice(2, 10);
+const Section = ({ title, hint, children }) => html`<section class="wi-set"><h3>${title}</h3>${hint ? html`<p class="muted small">${hint}</p>` : null}${children}</section>`;
+
+// MARK: - Пути статусов
+
+const NODE_W = 168, NODE_H = 48, GAP_X = 250, GAP_Y = 92;
+
+/** Раскладка по слоям от начального статуса: каждый следующий шаг пути — правее. */
+export function autoLayout(w) {
+  const layer = new Map([[w.initial, 0]]);
+  const queue = [w.initial];
+  while (queue.length) {
+    const s = queue.shift();
+    for (const to of list(w.transitions?.[s])) if (!layer.has(to)) { layer.set(to, layer.get(s) + 1); queue.push(to); }
+  }
+  const max = Math.max(0, ...layer.values());
+  for (const s of w.statuses) if (!layer.has(s)) layer.set(s, max + 1);
+  // Слои центрируются по высоте самого длинного — так обратные стрелки меньше пересекают блоки.
+  const size = new Map();
+  for (const s of w.statuses) size.set(layer.get(s), (size.get(layer.get(s)) || 0) + 1);
+  const tallest = Math.max(1, ...size.values());
+  const rows = new Map();
+  const layout = {};
+  for (const s of w.statuses) {
+    const l = layer.get(s), r = rows.get(l) || 0;
+    rows.set(l, r + 1);
+    layout[s] = w.layout?.[s] || { x: 40 + l * GAP_X, y: 40 + Math.round((r + (tallest - size.get(l)) / 2) * GAP_Y) };
+  }
+  return layout;
+}
+
+/** Путь из встроенного цикла типа — отправная точка для своего. */
+export function workflowFromType(type, p, name) {
+  const base = W.workflowOf(type, p);
+  const statuses = W.statusesOfType(type, p);
+  const transitions = Object.fromEntries(statuses.map((s) => [s, list(base.transitions[s]).map((x) => x.to)]));
+  const w = { id: uid('w'), name: name || `Путь «${W.typeMeta(type, p).title}»`, initial: base.initial, statuses, transitions };
+  return { ...w, layout: autoLayout(w) };
+}
+
+const reachable = (w) => {
+  const seen = new Set([w.initial]);
+  const queue = [w.initial];
+  while (queue.length) for (const to of list(w.transitions[queue.shift()])) if (!seen.has(to)) { seen.add(to); queue.push(to); }
+  return seen;
+};
+
+/** Точка на границе прямоугольника блока по направлению к (dx, dy) — чтобы стрелка упиралась в край. */
+function edgePoint(cx, cy, dx, dy) {
+  const hw = NODE_W / 2 + 3, hh = NODE_H / 2 + 3;
+  const k = Math.min(hw / Math.abs(dx || 1e-9), hh / Math.abs(dy || 1e-9));
+  return [cx + dx * k, cy + dy * k];
+}
+
+/** Стрелка перехода: прямая, а при встречном переходе — дуга, чтобы пары не накладывались. */
+function edgePath(a, b, bend) {
+  const ax = a.x + NODE_W / 2, ay = a.y + NODE_H / 2, bx = b.x + NODE_W / 2, by = b.y + NODE_H / 2;
+  const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len, ny = dx / len;
+  const mx = (ax + bx) / 2 + nx * bend, my = (ay + by) / 2 + ny * bend;
+  const [sx, sy] = edgePoint(ax, ay, mx - ax, my - ay);
+  const [ex, ey] = edgePoint(bx, by, mx - bx, my - by);
+  return { d: `M${sx},${sy} Q${mx},${my} ${ex},${ey}`, mid: [(sx + 2 * mx + ex) / 4, (sy + 2 * my + ey) / 4] };
+}
+
+/**
+ * Графический редактор пути: блоки статусов ставятся куда угодно, стрелки тянутся от точки справа на блоке
+ * к другому блоку. Свои блоки (с любым названием, цветом и категорией) создаются здесь же.
+ */
+function WorkflowEditor({ p, wf, onSave, close }) {
+  const [draft, setDraft] = useState(() => ({ ...wf, transitions: { ...wf.transitions }, statuses: [...wf.statuses], layout: autoLayout(wf) }));
+  const [own, setOwn] = useState(() => list(p.statuses).map((x) => ({ ...x })));
+  const [sel, setSel] = useState(null); // { node } | { from, to }
+  const [link, setLink] = useState(null); // тянется стрелка: { from, x, y }
+  const canvas = useRef(null);
+  const meta = (s) => { const c = own.find((x) => x.id === s); return c ? { title: c.name, color: c.color, cat: c.cat, custom: true } : W.statusMeta(s, p); };
+  const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
+  const point = (e) => { const r = canvas.current.getBoundingClientRect(); return { x: e.clientX - r.left + canvas.current.scrollLeft, y: e.clientY - r.top + canvas.current.scrollTop }; };
+  const reach = reachable(draft);
+
+  const freeSpot = () => {
+    const pos = Object.values(draft.layout);
+    for (let y = 32; ; y += GAP_Y) for (let x = 32; x < 32 + GAP_X * 4; x += GAP_X)
+      if (!pos.some((q) => Math.abs(q.x - x) < NODE_W && Math.abs(q.y - y) < NODE_H + 10)) return { x, y };
+  };
+  const addNode = (s) => {
+    if (draft.statuses.includes(s)) return;
+    setDraft((d) => ({ ...d, statuses: [...d.statuses, s], layout: { ...d.layout, [s]: freeSpot() } }));
+    setSel({ node: s });
+  };
+  const newBlock = async () => {
+    const name = await promptBox('Новый блок статуса', '', { ok: 'Добавить', placeholder: 'Например, «На испытаниях»' });
+    if (!name?.trim()) return;
+    const s = { id: uid('s'), name: name.trim().slice(0, 60), color: W.COLORS[own.length % W.COLORS.length], cat: 'active' };
+    setOwn((o) => [...o, s]);
+    addNode(s.id);
+  };
+  const removeNode = (s) => {
+    if (draft.statuses.length < 2) return toast('В пути должен остаться хотя бы один статус', true);
+    setDraft((d) => {
+      const statuses = d.statuses.filter((x) => x !== s);
+      const transitions = Object.fromEntries(Object.entries(d.transitions).filter(([k]) => k !== s).map(([k, v]) => [k, v.filter((x) => x !== s)]));
+      const { [s]: _, ...layout } = d.layout;
+      return { ...d, statuses, transitions, layout, initial: d.initial === s ? statuses[0] : d.initial };
+    });
+    setSel(null);
+  };
+  const toggleEdge = (from, to) => {
+    if (from === to) return;
+    setDraft((d) => {
+      const cur = list(d.transitions[from]);
+      return { ...d, transitions: { ...d.transitions, [from]: cur.includes(to) ? cur.filter((x) => x !== to) : [...cur, to] } };
+    });
+    setSel({ from, to });
+  };
+  const patchOwn = (id, patch) => setOwn((o) => o.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+
+  // Перетаскивание блока и протягивание стрелки — указателем (мышь, перо, палец).
+  const dragNode = (e, s) => {
+    if (e.button !== 0 || e.target.closest('.wf-port')) return;
+    e.preventDefault();
+    const start = point(e), origin = draft.layout[s];
+    setSel({ node: s });
+    const move = (ev) => {
+      const q = point(ev);
+      setDraft((d) => ({ ...d, layout: { ...d.layout, [s]: { x: Math.max(0, Math.round(origin.x + q.x - start.x)), y: Math.max(0, Math.round(origin.y + q.y - start.y)) } } }));
+    };
+    const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); };
+    addEventListener('pointermove', move); addEventListener('pointerup', up);
+  };
+  const dragLink = (e, from) => {
+    e.preventDefault(); e.stopPropagation();
+    setLink({ from, ...point(e) });
+    const move = (ev) => setLink({ from, ...point(ev) });
+    const up = (ev) => {
+      removeEventListener('pointermove', move); removeEventListener('pointerup', up);
+      setLink(null);
+      const to = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-node]')?.dataset.node;
+      if (to && to !== from && !list(draft.transitions[from]).includes(to)) toggleEdge(from, to);
+    };
+    addEventListener('pointermove', move); addEventListener('pointerup', up);
+  };
+  const onKey = (e) => {
+    if (!['Delete', 'Backspace'].includes(e.key) || e.target.closest('input,select,textarea')) return;
+    if (sel?.node) removeNode(sel.node);
+    else if (sel?.from) toggleEdge(sel.from, sel.to);
+  };
+
+  const edges = draft.statuses.flatMap((from) => list(draft.transitions[from]).filter((to) => draft.layout[to]).map((to) => ({ from, to })));
+  const width = Math.max(900, ...Object.values(draft.layout).map((q) => q.x + NODE_W + 80));
+  const height = Math.max(420, ...Object.values(draft.layout).map((q) => q.y + NODE_H + 80));
+  const palette = [...Object.keys(W.STATUS), ...own.map((x) => x.id)].filter((s) => !draft.statuses.includes(s));
+  const used = (s) => S.db.tasks.some((t) => t.projectId === p.id && t.status === s);
+  const unused = own.filter((x) => !draft.statuses.includes(x.id) && !list(p.workflows).some((w) => w.id !== draft.id && w.statuses.includes(x.id)) && !used(x.id));
+
+  const save = () => {
+    if (!draft.name.trim()) return toast('Назовите путь', true);
+    const layout = Object.fromEntries(draft.statuses.map((s) => [s, draft.layout[s]]));
+    const transitions = Object.fromEntries(draft.statuses.map((s) => [s, list(draft.transitions[s]).filter((x) => draft.statuses.includes(x))]).filter(([, v]) => v.length));
+    onSave({ ...draft, name: draft.name.trim(), layout, transitions }, own);
+    close();
+  };
+
+  const selMeta = sel?.node ? meta(sel.node) : null;
+  const selOwn = sel?.node ? own.find((x) => x.id === sel.node) : null;
+  return html`<div class="wf-editor" tabindex="-1" onKeyDown=${onKey}>
+    <div class="modal-head row" style="gap:10px">
+      <${Icon} name="waypoints" size=${18} />
+      <input class="input wf-name" value=${draft.name} aria-label="Название пути" onInput=${(e) => set({ name: e.target.value })} />
+      <span class="muted small grow">Перетаскивайте блоки; тяните стрелку от точки справа на блоке к другому блоку. Delete — удалить выбранное.</span>
+    </div>
+    <div class="wf-body">
+      <aside class="wf-palette">
+        <button class="btn primary small" onClick=${newBlock}><${Icon} name="plus" size=${12} /> Новый блок</button>
+        <span class="drawer-label">Добавить на схему</span>
+        ${palette.length ? palette.map((s) => html`<button key=${s} class="wf-chip" onClick=${() => addNode(s)} title="Добавить на схему">
+          <span class="board-dot" style=${{ background: meta(s).color }}></span><span class="ellipsis grow">${meta(s).title}</span>${meta(s).custom ? html`<span class="faint small">свой</span>` : null}</button>`)
+          : html`<span class="faint small">Все статусы уже на схеме</span>`}
+        ${unused.length ? html`<span class="drawer-label" style="margin-top:8px">Неиспользуемые свои блоки</span>
+          ${unused.map((x) => html`<div key=${x.id} class="row small" style="gap:6px"><span class="ellipsis grow">${x.name}</span>
+            <button class="icon-btn" title="Удалить блок из проекта" onClick=${() => setOwn((o) => o.filter((y) => y.id !== x.id))}><${Icon} name="trash-2" size=${12} /></button></div>`)}` : null}
+      </aside>
+      <div class="wf-canvas" ref=${canvas} onPointerDown=${(e) => { if (e.target === canvas.current || e.target.classList.contains('wf-svg')) setSel(null); }}>
+        <div class="wf-stage" style=${{ width: width + 'px', height: height + 'px' }}>
+          <svg class="wf-svg" width=${width} height=${height}>
+            <defs>
+              <marker id="wf-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor" /></marker>
+              <marker id="wf-arrow-on" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--accent)" /></marker>
+            </defs>
+            ${edges.map(({ from, to }) => {
+              const back = list(draft.transitions[to]).includes(from);
+              const { d } = edgePath(draft.layout[from], draft.layout[to], back ? 22 : 0);
+              const on = sel?.from === from && sel?.to === to;
+              return html`<g key=${from + '>' + to} class=${'wf-edge' + (on ? ' on' : '')} onPointerDown=${(e) => { e.stopPropagation(); setSel({ from, to }); }}>
+                <path d=${d} class="wf-hit" /><path d=${d} class="wf-line" marker-end=${on ? 'url(#wf-arrow-on)' : 'url(#wf-arrow)'} />
+                <title>${meta(from).title} → ${meta(to).title}</title></g>`;
+            })}
+            ${link ? (() => { const a = draft.layout[link.from]; return html`<line class="wf-line wf-draft" x1=${a.x + NODE_W} y1=${a.y + NODE_H / 2} x2=${link.x} y2=${link.y} marker-end="url(#wf-arrow-on)" />`; })() : null}
+          </svg>
+          ${draft.statuses.map((s) => {
+            const m = meta(s), q = draft.layout[s];
+            return html`<div key=${s} data-node=${s} class=${'wf-node' + (sel?.node === s ? ' on' : '') + (reach.has(s) ? '' : ' lost')} style=${{ left: q.x + 'px', top: q.y + 'px', '--tc': m.color }}
+              onPointerDown=${(e) => dragNode(e, s)} title=${reach.has(s) ? m.title : 'В этот статус нельзя попасть из начального'}>
+              <span class="wf-node-bar"></span>
+              <span class="col wf-node-text"><b class="ellipsis">${m.title}</b><span class="faint small">${draft.initial === s ? 'Начальный · ' : ''}${W.CATEGORIES[m.cat]}</span></span>
+              ${draft.initial === s ? html`<span class="wf-start" title="Начальный статус"><${Icon} name="play" size=${11} /></span>` : null}
+              <span class="wf-port" title="Потяните к другому блоку, чтобы разрешить переход" onPointerDown=${(e) => dragLink(e, s)}></span>
+            </div>`;
+          })}
+        </div>
+      </div>
+      <aside class="wf-inspector">
+        ${sel?.node ? html`
+          <span class="drawer-label">Блок статуса</span>
+          ${selOwn ? html`<input class="input" value=${selOwn.name} aria-label="Название блока" maxlength="60" onInput=${(e) => patchOwn(selOwn.id, { name: e.target.value })} />
+            <span class="drawer-label">Цвет</span>
+            <div class="wf-swatches">${W.COLORS.map((c) => html`<button key=${c} class=${'wf-swatch' + (selOwn.color === c ? ' on' : '')} style=${{ background: c }} aria-label=${'Цвет ' + c} onClick=${() => patchOwn(selOwn.id, { color: c })}></button>`)}</div>
+            <span class="drawer-label">Категория</span>
+            <select class="input" value=${selOwn.cat} aria-label="Категория статуса" onChange=${(e) => patchOwn(selOwn.id, { cat: e.target.value })}>
+              ${Object.entries(W.CATEGORIES).map(([k, v]) => html`<option value=${k}>${v}</option>`)}</select>
+            <p class="muted small" style="margin:0">Категория задаёт колонку доски; «Готово» отмечает элемент выполненным.</p>`
+          : html`<b>${selMeta.title}</b><p class="muted small" style="margin:0">Встроенный статус · ${W.CATEGORIES[selMeta.cat]}. Название меняется только у своих блоков.</p>`}
+          <span class="drawer-label">Переходы отсюда</span>
+          ${list(draft.transitions[sel.node]).length ? list(draft.transitions[sel.node]).map((to) => html`<div key=${to} class="row small" style="gap:6px">
+            <${Icon} name="arrow-up-right" size=${12} /><span class="ellipsis grow">${meta(to).title}</span>
+            <button class="icon-btn" title="Убрать переход" onClick=${() => toggleEdge(sel.node, to)}><${Icon} name="x" size=${11} /></button></div>`)
+            : html`<span class="faint small">Нет — конечный статус</span>`}
+          <button class="btn small" onClick=${(e) => menu(e.currentTarget, draft.statuses.filter((x) => x !== sel.node && !list(draft.transitions[sel.node]).includes(x)).map((x) => ({ label: meta(x).title, action: () => toggleEdge(sel.node, x) })))}>
+            <${Icon} name="plus" size=${12} /> Переход</button>
+          <div class="col" style="gap:6px;margin-top:auto">
+            ${draft.initial !== sel.node ? html`<button class="btn small" onClick=${() => set({ initial: sel.node })}><${Icon} name="play" size=${12} /> Сделать начальным</button>` : null}
+            <button class="btn small danger" onClick=${() => removeNode(sel.node)}><${Icon} name="trash-2" size=${12} /> Убрать со схемы</button>
+          </div>`
+        : sel?.from ? html`
+          <span class="drawer-label">Переход</span>
+          <div class="row small" style="gap:6px;flex-wrap:wrap"><b>${meta(sel.from).title}</b><${Icon} name="arrow-up-right" size=${12} /><b>${meta(sel.to).title}</b></div>
+          <p class="muted small" style="margin:0">Первый переход из статуса — основная кнопка в карточке элемента.</p>
+          ${list(draft.transitions[sel.from]).includes(sel.to) ? html`<button class="btn small danger" onClick=${() => toggleEdge(sel.from, sel.to)}><${Icon} name="trash-2" size=${12} /> Удалить переход</button>` : null}`
+        : html`<span class="drawer-label">Схема</span>
+          <p class="muted small" style="margin:0">Блоков: ${draft.statuses.length} · переходов: ${edges.length}.</p>
+          ${draft.statuses.some((s) => !reach.has(s)) ? html`<p class="small wf-warn" style="margin:0"><${Icon} name="triangle-alert" size=${12} /> Пунктирные блоки недостижимы из начального статуса.</p>` : null}
+          <p class="muted small" style="margin:0">Выберите блок или стрелку, чтобы изменить их.</p>
+          <button class="btn small" onClick=${() => set({ layout: autoLayout({ ...draft, layout: {} }) })}><${Icon} name="layout-grid" size=${12} /> Расставить автоматически</button>`}
+      </aside>
+    </div>
+    <div class="modal-foot"><button class="btn" onClick=${close}>Отмена</button><button class="btn primary" onClick=${save}>Сохранить путь</button></div>
+  </div>`;
+}
+
+export function editWorkflow(p, wf) {
+  modal((close) => html`<${WorkflowEditor} p=${p} wf=${wf} close=${close} onSave=${(next, statuses) => {
+    const p2 = S.folder(p.id);
+    const exists = list(p2.workflows).some((w) => w.id === next.id);
+    S.updateFolder(p.id, { statuses, workflows: exists ? list(p2.workflows).map((w) => (w.id === next.id ? next : w)) : [...list(p2.workflows), next] });
+    toast('Путь статусов сохранён');
+  }} />`, { size: 'wf-modal', sticky: true });
+}
+
+/** Мини-схема пути: блоки по порядку раскладки. */
+const FlowPreview = ({ w, p }) => html`<div class="wi-flow">${[...w.statuses].sort((a, b) => (w.layout?.[a]?.x ?? 0) - (w.layout?.[b]?.x ?? 0) || (w.layout?.[a]?.y ?? 0) - (w.layout?.[b]?.y ?? 0))
+  .map((s, i) => html`${i ? html`<span class="faint">→</span>` : null}<span class="wi-status"><span class="board-dot" style=${{ background: W.statusColor(s, p) }}></span>${W.statusMeta(s, p).title}</span>`)}</div>`;
+
+const usersOf = (p, wid) => [...Object.entries(p.typeConfig || {}).filter(([, c]) => c.workflow === wid).map(([t]) => W.typeMeta(t, p).title),
+  ...list(p.customTypes).filter((t) => t.workflow === wid).map((t) => t.name)];
+
+/** Раздел «Шаблоны статусов»: пути, которые назначаются типам. */
+export function WorkflowsSection({ p, can }) {
+  const flows = list(p.workflows);
+  const create = (e) => menu(e.currentTarget, [
+    { label: 'Пустой путь', icon: 'plus', action: async () => {
+      const name = await promptBox('Новый путь статусов', '', { ok: 'Создать', placeholder: 'Например, «Испытания изделия»' });
+      if (!name?.trim()) return;
+      editWorkflow(p, { id: uid('w'), name: name.trim(), initial: 'todo', statuses: ['todo'], transitions: {}, layout: {} });
+    } }, '-',
+    ...W.allTypes(p).map((t) => ({ label: `Копия пути «${W.typeMeta(t, p).title}»`, icon: W.typeMeta(t, p).icon, action: () => editWorkflow(p, workflowFromType(t, p)) })),
+  ]);
+  const remove = async (w) => {
+    const users = usersOf(p, w.id);
+    if (users.length) return toast(`Путь назначен типам: ${users.join(', ')}. Сначала выберите им другой путь`, true);
+    if (await confirmBox('Удалить путь?', `«${w.name}» будет удалён из проекта.`)) S.updateFolder(p.id, { workflows: flows.filter((x) => x.id !== w.id) });
+  };
+  return html`<${Section} title="Шаблоны статусов" hint="Путь задачи — схема из блоков статусов и стрелок разрешённых переходов. Один путь можно назначить нескольким типам.">
+    ${flows.length ? html`<div class="wi-types">${flows.map((w) => html`<div key=${w.id} class="wi-type-card on">
+      <div class="row" style="gap:8px"><${Icon} name="waypoints" size=${15} /><b class="grow ellipsis">${w.name}</b>
+        ${can ? html`<button class="btn small" onClick=${() => editWorkflow(p, w)}><${Icon} name="pencil" size=${12} /> Схема</button>
+          <button class="icon-btn" title="Ещё" onClick=${(e) => menu(e.currentTarget, [
+            { label: 'Дублировать', icon: 'copy', action: () => S.updateFolder(p.id, { workflows: [...flows, { ...w, id: uid('w'), name: w.name + ' (копия)' }] }) },
+            { label: 'Удалить', icon: 'trash-2', action: () => remove(w) },
+          ])}><${Icon} name="ellipsis" size=${14} /></button>` : null}</div>
+      <${FlowPreview} w=${w} p=${p} />
+      <span class="muted small">${usersOf(p, w.id).length ? 'Используют: ' + usersOf(p, w.id).join(', ') : 'Не назначен ни одному типу'}</span>
+    </div>`)}</div>` : html`<p class="muted small">Своих путей пока нет — типы идут по встроенным циклам.</p>`}
+    ${can ? html`<div><button class="btn" onClick=${create}><${Icon} name="plus" size=${14} /> Новый путь</button></div>` : null}
+  <//>`;
+}
+
+// MARK: - Собственные типы
+
+export function pickIcon(anchor, current, onPick) {
+  popover(anchor, (close) => html`<div class="wf-icons" role="listbox" aria-label="Значок типа">${W.TYPE_ICONS.map((name) => html`<button key=${name} role="option" aria-selected=${name === current}
+    class=${'wf-icon' + (name === current ? ' on' : '')} title=${name} onClick=${() => { close(); onPick(name); }}><${Icon} name=${name} size=${16} /></button>`)}</div>`, { width: 236 });
+}
+
+/** Новый тип: название, затем путь — существующий или копия встроенного цикла задачи. */
+export async function addCustomType(p) {
+  const name = await promptBox('Новый тип элемента', '', { ok: 'Создать', placeholder: 'Например, «Испытание» или «Заявка заказчика»' });
+  if (!name?.trim()) return;
+  let workflows = list(p.workflows);
+  let wid = workflows[0]?.id;
+  if (!wid) { const w = workflowFromType('task', p, `Путь «${name.trim()}»`); workflows = [...workflows, w]; wid = w.id; }
+  const t = { id: uid('t'), name: name.trim().slice(0, 60), icon: W.TYPE_ICONS[(list(p.customTypes).length + 2) % W.TYPE_ICONS.length], color: W.COLORS[list(p.customTypes).length % W.COLORS.length], workflow: wid };
+  const types = list(p.types).length ? [...p.types, t.id] : [];
+  S.updateFolder(p.id, { workflows, customTypes: [...list(p.customTypes), t], types });
+}
+
+export function CustomTypeCard({ p, t, can, enabled, onToggle, children }) {
+  const patch = (d) => S.updateFolder(p.id, { customTypes: list(p.customTypes).map((x) => (x.id === t.id ? { ...x, ...d } : x)) });
+  const remove = async () => {
+    const n = S.db.tasks.filter((x) => x.projectId === p.id && x.type === t.id).length;
+    if (n) return toast(`Тип используют элементы (${n}) — сначала смените им тип`, true);
+    if (!(await confirmBox('Удалить тип?', `Тип «${t.name}» исчезнет из проекта.`))) return;
+    S.updateFolder(p.id, { customTypes: list(p.customTypes).filter((x) => x.id !== t.id), types: list(p.types).filter((x) => x !== t.id),
+      templates: list(p.templates).filter((x) => x.type !== t.id) });
+  };
+  return html`<div class=${'wi-type-card' + (enabled ? ' on' : '')}>
+    <div class="row" style="gap:8px">
+      <input type="checkbox" disabled=${!can} checked=${enabled} onChange=${onToggle} aria-label=${'Тип ' + t.name} />
+      <button class="wf-type-icon" style=${{ '--tc': t.color }} disabled=${!can} title="Сменить значок" aria-label="Сменить значок типа" onClick=${(e) => pickIcon(e.currentTarget, t.icon, (icon) => patch({ icon }))}>
+        <${Icon} name=${t.icon} size=${15} /></button>
+      <input class="input grow" disabled=${!can} defaultValue=${t.name} key=${t.name} aria-label="Название типа" maxlength="60"
+        onBlur=${(e) => { const v = e.target.value.trim(); if (v && v !== t.name) patch({ name: v }); }} onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); }} />
+      ${can ? html`<button class="icon-btn" title="Удалить тип" onClick=${remove}><${Icon} name="trash-2" size=${14} /></button>` : null}
+    </div>
+    <div class="wf-swatches">${W.COLORS.map((c) => html`<button key=${c} disabled=${!can} class=${'wf-swatch' + (t.color === c ? ' on' : '')} style=${{ background: c }} aria-label=${'Цвет ' + c} onClick=${() => patch({ color: c })}></button>`)}</div>
+    ${children}
+  </div>`;
+}
+
+/** Выбор пути для типа: встроенный цикл (только у встроенных типов) или шаблон статусов. */
+export function WorkflowPick({ p, type, can }) {
+  const custom = W.customType(p, type);
+  const cur = custom ? custom.workflow : p.typeConfig?.[type]?.workflow || '';
+  const set = (wid) => {
+    if (custom) return S.updateFolder(p.id, { customTypes: list(p.customTypes).map((x) => (x.id === type ? { ...x, workflow: wid } : x)) });
+    const cfg = p.typeConfig || {};
+    S.updateFolder(p.id, { typeConfig: { ...cfg, [type]: { required: list(cfg[type]?.required), ...(wid ? { workflow: wid } : {}) } } });
+  };
+  const w = list(p.workflows).find((x) => x.id === cur);
+  return html`<div class="row" style="gap:6px;flex-wrap:wrap">
+    <span class="muted small">Путь:</span>
+    <select class="input wi-select" disabled=${!can} value=${cur} aria-label=${'Путь статусов типа ' + W.typeMeta(type, p).title} onChange=${(e) => set(e.target.value)}>
+      ${custom ? null : html`<option value="">Встроенный</option>`}
+      ${list(p.workflows).map((x) => html`<option value=${x.id}>${x.name}</option>`)}</select>
+    ${can && w ? html`<button class="btn small" onClick=${() => editWorkflow(p, w)}><${Icon} name="waypoints" size=${12} /> Схема</button>` : null}
+    ${can && !w ? html`<button class="btn small" title="Создать свой путь на основе встроенного и назначить его типу" onClick=${() => {
+      const nw = workflowFromType(type, p);
+      const cfg = p.typeConfig || {};
+      S.updateFolder(p.id, { workflows: [...list(p.workflows), nw], typeConfig: { ...cfg, [type]: { required: list(cfg[type]?.required), workflow: nw.id } } });
+      editWorkflow(S.folder(p.id), nw);
+    }}><${Icon} name="waypoints" size=${12} /> Настроить путь</button>` : null}
+  </div>`;
+}
+
+// MARK: - Шаблоны задач
+
+/** Окно шаблона: тип, название, описание, приоритет, теги и поля со значениями по умолчанию; свои поля шаблона создаются здесь же. */
+function TemplateEditor({ p, tpl, close }) {
+  const [d, setD] = useState(() => ({ ...tpl, tags: [...list(tpl.tags)], values: { ...(tpl.values || {}) } }));
+  const [fields, setFields] = useState(() => list(p.fields).map((f) => ({ ...f })));
+  const set = (patch) => setD((x) => ({ ...x, ...patch }));
+  const proj = { ...p, fields };
+  const shown = W.fieldsFor(proj, d.type, d.id);
+  const own = (f) => list(f.templates).length > 0;
+  const addField = async () => {
+    const name = await promptBox('Поле шаблона', '', { ok: 'Добавить', placeholder: 'Например, «Температура испытаний»' });
+    if (!name?.trim()) return;
+    setFields((fs) => [...fs, { id: uid('f'), name: name.trim().slice(0, 80), kind: 'text', types: [], templates: [d.id], required: false }]);
+  };
+  const patchField = (id, patch) => setFields((fs) => fs.map((f) => (f.id === id ? { ...f, ...patch } : f)));
+  const dropField = (f) => {
+    setFields((fs) => fs.flatMap((x) => {
+      if (x.id !== f.id) return [x];
+      const rest = list(x.templates).filter((t) => t !== d.id);
+      return rest.length ? [{ ...x, templates: rest }] : [];
+    }));
+    setD((x) => { const { [f.id]: _, ...values } = x.values; return { ...x, values }; });
+  };
+  const save = () => {
+    if (!d.name.trim()) return toast('Назовите шаблон', true);
+    const ids = new Set(W.fieldsFor({ ...p, fields }, d.type, d.id).map((f) => f.id));
+    const values = Object.fromEntries(Object.entries(d.values).filter(([k, v]) => ids.has(k) && v != null && v !== '' && !(Array.isArray(v) && !v.length)));
+    const next = { ...d, name: d.name.trim(), values };
+    const cur = S.folder(p.id);
+    const templates = list(cur.templates).some((x) => x.id === d.id) ? list(cur.templates).map((x) => (x.id === d.id ? next : x)) : [...list(cur.templates), next];
+    S.updateFolder(p.id, { templates, fields });
+    toast('Шаблон сохранён');
+    close();
+  };
+  const types = W.enabledTypes(p);
+  return html`<div class="col" style="min-height:0">
+    <div class="modal-head"><div class="task-modal-title">Шаблон задачи</div><p class="muted small">При создании элемента по шаблону подставятся тип, текст и поля со значениями.</p></div>
+    <div class="modal-body col">
+      <div class="task-form-grid">
+        <label class="task-form-field"><span>Название шаблона <b>*</b></span><input class="input" value=${d.name} maxlength="80" onInput=${(e) => set({ name: e.target.value })} /></label>
+        <div class="task-form-field"><span>Тип элемента</span><select class="input" value=${d.type} aria-label="Тип элемента" onChange=${(e) => set({ type: e.target.value })}>
+          ${types.map((id) => html`<option value=${id}>${W.typeMeta(id, p).title}</option>`)}</select></div>
+      </div>
+      <label class="task-form-field"><span>Название элемента</span><input class="input" value=${d.title} maxlength="500" placeholder="Можно оставить пустым" onInput=${(e) => set({ title: e.target.value })} /></label>
+      <label class="task-form-field"><span>Описание</span><textarea class="textarea" rows="5" value=${d.notes} placeholder="Структура описания: разделы, чек-лист…" onInput=${(e) => set({ notes: e.target.value })}></textarea></label>
+      <div class="task-form-grid">
+        <label class="task-form-field"><span>Приоритет</span><select class="input" value=${d.priority} onChange=${(e) => set({ priority: e.target.value })}>
+          <option value="none">Без приоритета</option><option value="high">Высокий</option><option value="medium">Средний</option><option value="low">Низкий</option></select></label>
+        <label class="task-form-field"><span>Теги</span><input class="input" defaultValue=${d.tags.join(', ')} placeholder="Через запятую"
+          onBlur=${(e) => set({ tags: [...new Set(e.target.value.split(',').map((x) => x.trim()).filter(Boolean))] })} /></label>
+      </div>
+      <div class="row"><b class="grow small">Поля · ${shown.length}</b><button class="btn small" onClick=${addField}><${Icon} name="plus" size=${12} /> Поле шаблона</button></div>
+      ${shown.length ? html`<div class="col wf-tpl-fields">${shown.map((f) => html`<div key=${f.id} class="wf-tpl-field">
+        ${own(f) ? html`<input class="input" value=${f.name} aria-label="Название поля" maxlength="80" onInput=${(e) => patchField(f.id, { name: e.target.value })} />
+          <select class="input" value=${f.kind} aria-label="Вид поля" onChange=${(e) => patchField(f.id, { kind: e.target.value, options: ['list', 'multi'].includes(e.target.value) ? (f.options?.length ? f.options : ['Вариант 1']) : undefined })}>
+            ${Object.entries(W.FIELD_KINDS).map(([k, v]) => html`<option value=${k}>${v}</option>`)}</select>`
+          : html`<span class="ellipsis" title="Общее поле проекта">${f.name}</span><span class="muted small">${W.FIELD_KINDS[f.kind]} · общее</span>`}
+        ${own(f) && ['list', 'multi'].includes(f.kind) ? html`<input class="input wf-span" defaultValue=${list(f.options).join(', ')} aria-label="Значения через запятую" placeholder="Значения через запятую"
+          onBlur=${(e) => { const o = e.target.value.split(',').map((x) => x.trim()).filter(Boolean); if (o.length) patchField(f.id, { options: o }); }} />` : null}
+        <div class="wf-span row" style="gap:8px">
+          <span class="muted small">По умолчанию</span>
+          <div class="grow"><${W.FieldInput} f=${f} value=${d.values[f.id]} space=${S.space(p.spaceId)} onChange=${(v) => set({ values: { ...d.values, [f.id]: v } })} /></div>
+          ${own(f) ? html`<label class="wi-check small"><input type="checkbox" checked=${!!f.required} onChange=${(e) => patchField(f.id, { required: e.target.checked })} /> Обязательное</label>
+            <button class="icon-btn" title="Убрать поле из шаблона" onClick=${() => dropField(f)}><${Icon} name="trash-2" size=${13} /></button>` : null}
+        </div>
+      </div>`)}</div>` : html`<p class="muted small" style="margin:0">У типа нет полей. Добавьте поле шаблона — оно появится только у элементов, созданных по этому шаблону.</p>`}
+    </div>
+    <div class="modal-foot"><button class="btn" onClick=${close}>Отмена</button><button class="btn primary" onClick=${save}>Сохранить шаблон</button></div>
+  </div>`;
+}
+
+export const editTemplate = (p, tpl) => modal((close) => html`<${TemplateEditor} p=${p} tpl=${tpl} close=${close} />`, { size: 'wide', sticky: true });
+
+export function TemplatesSection({ p, can }) {
+  const tpls = list(p.templates);
+  const create = async () => {
+    const name = await promptBox('Новый шаблон задачи', '', { ok: 'Создать', placeholder: 'Например, «Протокол испытаний»' });
+    if (name?.trim()) editTemplate(p, { id: uid('tp'), name: name.trim(), type: W.enabledTypes(p)[0], title: '', notes: '', priority: 'none', tags: [], values: {} });
+  };
+  const remove = async (t) => {
+    if (!(await confirmBox('Удалить шаблон?', `Поля, созданные только для «${t.name}», тоже будут удалены.`))) return;
+    const fields = list(p.fields).flatMap((f) => {
+      if (!list(f.templates).includes(t.id)) return [f];
+      const rest = f.templates.filter((x) => x !== t.id);
+      return rest.length ? [{ ...f, templates: rest }] : [];
+    });
+    S.updateFolder(p.id, { fields, templates: tpls.filter((x) => x.id !== t.id) });
+  };
+  return html`<${Section} title="Шаблоны задач" hint="Шаблон задаёт тип, текст и набор полей с готовыми значениями. Поля шаблона видны только у элементов, созданных по нему.">
+    ${tpls.length ? html`<div class="wi-fields">${tpls.map((t) => {
+      const n = W.fieldsFor(p, t.type, t.id).length;
+      return html`<div key=${t.id} class="wf-tpl-row">
+        <${W.TypeBadge} type=${t.type} p=${p} /><b class="ellipsis">${t.name}</b>
+        <span class="muted small grow">${W.typeMeta(t.type, p).title} · полей: ${n}${t.title ? ` · «${t.title}»` : ''}</span>
+        ${can ? html`<button class="btn small" onClick=${() => editTemplate(p, t)}><${Icon} name="pencil" size=${12} /> Изменить</button>
+          <button class="icon-btn" title="Ещё" onClick=${(e) => menu(e.currentTarget, [
+            { label: 'Дублировать', icon: 'copy', action: () => {
+              const id = uid('tp'), map = {};
+              const copies = list(p.fields).filter((f) => list(f.templates).length === 1 && f.templates[0] === t.id).map((f) => { map[f.id] = uid('f'); return { ...f, id: map[f.id], templates: [id] }; });
+              const values = Object.fromEntries(Object.entries(t.values || {}).map(([k, v]) => [map[k] || k, v]));
+              S.updateFolder(p.id, { templates: [...tpls, { ...t, id, name: t.name + ' (копия)', values }], fields: [...list(p.fields), ...copies] });
+            } },
+            { label: 'Удалить', icon: 'trash-2', action: () => remove(t) },
+          ])}><${Icon} name="ellipsis" size=${14} /></button>` : null}
+      </div>`;
+    })}</div>` : html`<p class="muted small">Шаблонов пока нет.</p>`}
+    ${can ? html`<div><button class="btn" onClick=${create}><${Icon} name="plus" size=${14} /> Новый шаблон</button></div>` : null}
+  <//>`;
+}
+
+/** Заготовка элемента по шаблону проекта — для окна создания и кнопки «Шаблон» в карточке. */
+export function fromTemplate(tpl) {
+  return { type: tpl.type, title: tpl.title, notes: tpl.notes, priority: tpl.priority, tags: [...list(tpl.tags)], fields: { ...(tpl.values || {}) }, templateId: tpl.id };
+}
