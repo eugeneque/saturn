@@ -6,6 +6,7 @@ import { api } from './api.js';
 import * as S from './store.js';
 import { confirmBox, html, Icon, menu, popover, promptBox, toast } from './ui.js';
 import * as WF from './workflows.js';
+import * as D from './settingsdraft.js';
 
 // MARK: - Справочники
 
@@ -600,9 +601,9 @@ const list = (v) => (Array.isArray(v) ? v : []);
 const Section = ({ title, hint, children }) => html`<section class="wi-set"><h3>${title}</h3>${hint ? html`<p class="muted small">${hint}</p>` : null}${children}</section>`;
 
 /** Атрибуты проекта: заказчик, вариант исполнения, применимые стандарты. */
-function Attributes({ p, can }) {
+export function Attributes({ p, can }) {
   const a = p.attributes || {};
-  const save = (patch) => S.updateFolder(p.id, { attributes: { customer: '', variant: '', description: '', standards: [], ...a, ...patch } });
+  const save = (patch) => D.updateFolder(p.id, { attributes: { customer: '', variant: '', description: '', standards: [], ...a, ...patch } });
   const [std, setStd] = useState('');
   const addStd = () => { const v = std.trim(); if (v && !list(a.standards).includes(v)) save({ standards: [...list(a.standards), v] }); setStd(''); };
   const text = (key, label, ph) => html`<label class="col wi-attr"><span class="drawer-label">${label}</span>
@@ -617,7 +618,7 @@ function Attributes({ p, can }) {
   <//>`;
 }
 
-function TypesAndRules({ p, can }) {
+export function TypesAndRules({ p, can }) {
   const known = allTypes(p);
   const types = enabledTypes(p);
   const cfg = p.typeConfig || {};
@@ -625,13 +626,13 @@ function TypesAndRules({ p, can }) {
   const toggleType = (id) => {
     const next = types.includes(id) ? types.filter((x) => x !== id) : [...types, id];
     if (!next.length) return toast('Нужен хотя бы один тип', true);
-    S.updateFolder(p.id, { types: known.filter((x) => next.includes(x)) });
+    D.updateFolder(p.id, { types: known.filter((x) => next.includes(x)) });
   };
   const toggleReq = (type, key) => {
     const cur = list(cfg[type]?.required);
-    S.updateFolder(p.id, { typeConfig: { ...cfg, [type]: { ...cfg[type], required: cur.includes(key) ? cur.filter((x) => x !== key) : [...cur, key] } } });
+    D.updateFolder(p.id, { typeConfig: { ...cfg, [type]: { ...cfg[type], required: cur.includes(key) ? cur.filter((x) => x !== key) : [...cur, key] } } });
   };
-  const rule = (key, value) => S.updateFolder(p.id, { rules: { statusOwnerOnly: false, approveModerators: false, restrictedTypes: [], ...rules, [key]: value } });
+  const rule = (key, value) => D.updateFolder(p.id, { rules: { statusOwnerOnly: false, approveModerators: false, restrictedTypes: [], ...rules, [key]: value } });
   const details = (id) => html`
     <div class="wi-flow">${statusesOfType(id, p).map((st, i) => html`${i ? html`<span class="faint">→</span>` : null}<span class="wi-status"><span class="board-dot" style=${{ background: statusColor(st, p) }}></span>${statusTitle(st, id, p)}</span>`)}</div>
     <${WF.WorkflowPick} p=${p} type=${id} can=${can} />
@@ -657,9 +658,9 @@ function TypesAndRules({ p, can }) {
   <//>`;
 }
 
-function Fields({ p, can }) {
+export function Fields({ p, can }) {
   const fields = list(p.fields);
-  const save = (next) => S.updateFolder(p.id, { fields: next });
+  const save = (next) => D.updateFolder(p.id, { fields: next });
   const add = async () => {
     const name = await promptBox('Новое поле', '', { ok: 'Добавить', placeholder: 'Например, «Внешний идентификатор»' });
     if (!name?.trim()) return;
@@ -684,9 +685,9 @@ function Fields({ p, can }) {
   <//>`;
 }
 
-function Versions({ p, can }) {
+export function Versions({ p, can }) {
   const versions = list(p.versions);
-  const save = (next) => S.updateFolder(p.id, { versions: next });
+  const save = (next) => D.updateFolder(p.id, { versions: next });
   const patch = (i, d) => save(versions.map((v, j) => (j === i ? { ...v, ...d } : v)));
   const add = async () => {
     const name = await promptBox('Новая версия', '', { ok: 'Добавить', placeholder: 'Например, «ПО 2.1» или «Испытания»' });
@@ -706,9 +707,9 @@ function Versions({ p, can }) {
   <//>`;
 }
 
-function Categories({ p, can }) {
+export function Categories({ p, can }) {
   const cats = list(p.categories);
-  const save = (next) => S.updateFolder(p.id, { categories: next });
+  const save = (next) => D.updateFolder(p.id, { categories: next });
   const add = async () => {
     const name = await promptBox('Новая категория', '', { ok: 'Добавить', placeholder: 'Функциональная область, например «Метрология»' });
     if (name?.trim()) save([...cats, { id: uidShort(), name: name.trim() }]);
@@ -722,10 +723,10 @@ function Categories({ p, can }) {
 }
 
 const EVENTS = { 'task.created': 'Создание', 'task.updated': 'Изменение', 'task.status': 'Смена статуса', 'task.comment': 'Комментарий', 'task.deleted': 'Удаление' };
-function Webhooks({ p, can }) {
+export function Webhooks({ p, can }) {
   const hooks = list(p.webhooks);
   const [log, setLog] = useState(null);
-  const save = (next) => S.updateFolder(p.id, { webhooks: next });
+  const save = (next) => D.updateFolder(p.id, { webhooks: next });
   const patch = (i, d) => save(hooks.map((h, j) => (j === i ? { ...h, ...d } : h)));
   const add = async () => {
     const url = await promptBox('Адрес вебхука', 'https://', { ok: 'Добавить', placeholder: 'https://ci.example.ru/hooks/saturn' });
@@ -759,25 +760,6 @@ function Webhooks({ p, can }) {
       ${hooks.length ? html`<button class="btn" onClick=${showLog}><${Icon} name="history" size=${14} /> Журнал доставок</button>` : null}</div>
     ${log ? html`<div class="wi-log">${log.length ? log.map((l) => html`<div class="row small"><span class="muted">${new Date(l.at).toLocaleString('ru')}</span><span>${l.event}</span><b class=${typeof l.status === 'number' && l.status < 300 ? 'ok' : 'bad'}>${l.status}</b></div>`) : html`<span class="muted small">Доставок ещё не было (журнал хранится до перезапуска сервера)</span>`}</div>` : null}
   <//>`;
-}
-
-/** Раздел настроек проекта «Рабочие элементы». Менять могут Архитектор и Модераторы, остальные — смотрят. */
-export function ProjectWorkSettings({ p }) {
-  const can = isManager(S.space(p.spaceId));
-  return html`<div class="col wi-settings" style="gap:18px">
-    ${can ? null : html`<p class="muted small">Типы, поля, версии и правила меняют Архитектор и Модераторы пространства.</p>`}
-    <${Attributes} p=${p} can=${can} />
-    <${TypesAndRules} p=${p} can=${can} />
-    <${WF.WorkflowsSection} p=${p} can=${can} />
-    <${WF.TemplatesSection} p=${p} can=${can} />
-    <${Fields} p=${p} can=${can} />
-    <${Versions} p=${p} can=${can} />
-    <${Categories} p=${p} can=${can} />
-    <${Webhooks} p=${p} can=${can} />
-    ${can ? html`<${Section} title="Шаблон проекта" hint="Новое изделие можно запустить из шаблона: типы, пути статусов, шаблоны задач, поля, правила, категории, атрибуты и версии будут скопированы.">
-      <label class="wi-check"><input type="checkbox" checked=${!!p.template} onChange=${(e) => S.updateFolder(p.id, { template: e.target.checked })} /> Использовать проект как шаблон</label>
-    <//>` : null}
-  </div>`;
 }
 
 /** Что копируется в новый проект из шаблона. Версии — без дат и открытыми; вебхуки не копируются. */

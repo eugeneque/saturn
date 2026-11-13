@@ -3,6 +3,7 @@
 // customTypes, templates, fields); правила и проверку повторяет сервер (saturnadmin/src/workitems.ts).
 import { useRef, useState } from '../vendor/preact-htm.js';
 import * as S from './store.js';
+import * as D from './settingsdraft.js';
 import { confirmBox, html, Icon, menu, modal, popover, promptBox, toast } from './ui.js';
 import * as W from './workitems.js';
 
@@ -258,10 +259,10 @@ function WorkflowEditor({ p, wf, onSave, close }) {
 
 export function editWorkflow(p, wf) {
   modal((close) => html`<${WorkflowEditor} p=${p} wf=${wf} close=${close} onSave=${(next, statuses) => {
-    const p2 = S.folder(p.id);
+    const p2 = D.folder(p.id);
     const exists = list(p2.workflows).some((w) => w.id === next.id);
-    S.updateFolder(p.id, { statuses, workflows: exists ? list(p2.workflows).map((w) => (w.id === next.id ? next : w)) : [...list(p2.workflows), next] });
-    toast('Путь статусов сохранён');
+    D.updateFolder(p.id, { statuses, workflows: exists ? list(p2.workflows).map((w) => (w.id === next.id ? next : w)) : [...list(p2.workflows), next] });
+    toast(D.dirty() ? 'Путь изменён — сохраните настройки проекта' : 'Путь статусов сохранён');
   }} />`, { size: 'wf-modal', sticky: true });
 }
 
@@ -286,14 +287,14 @@ export function WorkflowsSection({ p, can }) {
   const remove = async (w) => {
     const users = usersOf(p, w.id);
     if (users.length) return toast(`Путь назначен типам: ${users.join(', ')}. Сначала выберите им другой путь`, true);
-    if (await confirmBox('Удалить путь?', `«${w.name}» будет удалён из проекта.`)) S.updateFolder(p.id, { workflows: flows.filter((x) => x.id !== w.id) });
+    if (await confirmBox('Удалить путь?', `«${w.name}» будет удалён из проекта.`)) D.updateFolder(p.id, { workflows: flows.filter((x) => x.id !== w.id) });
   };
   return html`<${Section} title="Шаблоны статусов" hint="Путь задачи — схема из блоков статусов и стрелок разрешённых переходов. Один путь можно назначить нескольким типам.">
     ${flows.length ? html`<div class="wi-types">${flows.map((w) => html`<div key=${w.id} class="wi-type-card on">
       <div class="row" style="gap:8px"><${Icon} name="waypoints" size=${15} /><b class="grow ellipsis">${w.name}</b>
         ${can ? html`<button class="btn small" onClick=${() => editWorkflow(p, w)}><${Icon} name="pencil" size=${12} /> Схема</button>
           <button class="icon-btn" title="Ещё" onClick=${(e) => menu(e.currentTarget, [
-            { label: 'Дублировать', icon: 'copy', action: () => S.updateFolder(p.id, { workflows: [...flows, { ...w, id: uid('w'), name: w.name + ' (копия)' }] }) },
+            { label: 'Дублировать', icon: 'copy', action: () => D.updateFolder(p.id, { workflows: [...flows, { ...w, id: uid('w'), name: w.name + ' (копия)' }] }) },
             { label: 'Удалить', icon: 'trash-2', action: () => remove(w) },
           ])}><${Icon} name="ellipsis" size=${14} /></button>` : null}</div>
       <${FlowPreview} w=${w} p=${p} />
@@ -319,16 +320,16 @@ export async function addCustomType(p) {
   if (!wid) { const w = workflowFromType('task', p, `Путь «${name.trim()}»`); workflows = [...workflows, w]; wid = w.id; }
   const t = { id: uid('t'), name: name.trim().slice(0, 60), icon: W.TYPE_ICONS[(list(p.customTypes).length + 2) % W.TYPE_ICONS.length], color: W.COLORS[list(p.customTypes).length % W.COLORS.length], workflow: wid };
   const types = list(p.types).length ? [...p.types, t.id] : [];
-  S.updateFolder(p.id, { workflows, customTypes: [...list(p.customTypes), t], types });
+  D.updateFolder(p.id, { workflows, customTypes: [...list(p.customTypes), t], types });
 }
 
 export function CustomTypeCard({ p, t, can, enabled, onToggle, children }) {
-  const patch = (d) => S.updateFolder(p.id, { customTypes: list(p.customTypes).map((x) => (x.id === t.id ? { ...x, ...d } : x)) });
+  const patch = (d) => D.updateFolder(p.id, { customTypes: list(p.customTypes).map((x) => (x.id === t.id ? { ...x, ...d } : x)) });
   const remove = async () => {
     const n = S.db.tasks.filter((x) => x.projectId === p.id && x.type === t.id).length;
     if (n) return toast(`Тип используют элементы (${n}) — сначала смените им тип`, true);
     if (!(await confirmBox('Удалить тип?', `Тип «${t.name}» исчезнет из проекта.`))) return;
-    S.updateFolder(p.id, { customTypes: list(p.customTypes).filter((x) => x.id !== t.id), types: list(p.types).filter((x) => x !== t.id),
+    D.updateFolder(p.id, { customTypes: list(p.customTypes).filter((x) => x.id !== t.id), types: list(p.types).filter((x) => x !== t.id),
       templates: list(p.templates).filter((x) => x.type !== t.id) });
   };
   return html`<div class=${'wi-type-card' + (enabled ? ' on' : '')}>
@@ -350,9 +351,9 @@ export function WorkflowPick({ p, type, can }) {
   const custom = W.customType(p, type);
   const cur = custom ? custom.workflow : p.typeConfig?.[type]?.workflow || '';
   const set = (wid) => {
-    if (custom) return S.updateFolder(p.id, { customTypes: list(p.customTypes).map((x) => (x.id === type ? { ...x, workflow: wid } : x)) });
+    if (custom) return D.updateFolder(p.id, { customTypes: list(p.customTypes).map((x) => (x.id === type ? { ...x, workflow: wid } : x)) });
     const cfg = p.typeConfig || {};
-    S.updateFolder(p.id, { typeConfig: { ...cfg, [type]: { required: list(cfg[type]?.required), ...(wid ? { workflow: wid } : {}) } } });
+    D.updateFolder(p.id, { typeConfig: { ...cfg, [type]: { required: list(cfg[type]?.required), ...(wid ? { workflow: wid } : {}) } } });
   };
   const w = list(p.workflows).find((x) => x.id === cur);
   return html`<div class="row" style="gap:6px;flex-wrap:wrap">
@@ -364,8 +365,8 @@ export function WorkflowPick({ p, type, can }) {
     ${can && !w ? html`<button class="btn small" title="Создать свой путь на основе встроенного и назначить его типу" onClick=${() => {
       const nw = workflowFromType(type, p);
       const cfg = p.typeConfig || {};
-      S.updateFolder(p.id, { workflows: [...list(p.workflows), nw], typeConfig: { ...cfg, [type]: { required: list(cfg[type]?.required), workflow: nw.id } } });
-      editWorkflow(S.folder(p.id), nw);
+      D.updateFolder(p.id, { workflows: [...list(p.workflows), nw], typeConfig: { ...cfg, [type]: { required: list(cfg[type]?.required), workflow: nw.id } } });
+      editWorkflow(D.folder(p.id), nw);
     }}><${Icon} name="waypoints" size=${12} /> Настроить путь</button>` : null}
   </div>`;
 }
@@ -399,10 +400,10 @@ function TemplateEditor({ p, tpl, close }) {
     const ids = new Set(W.fieldsFor({ ...p, fields }, d.type, d.id).map((f) => f.id));
     const values = Object.fromEntries(Object.entries(d.values).filter(([k, v]) => ids.has(k) && v != null && v !== '' && !(Array.isArray(v) && !v.length)));
     const next = { ...d, name: d.name.trim(), values };
-    const cur = S.folder(p.id);
+    const cur = D.folder(p.id);
     const templates = list(cur.templates).some((x) => x.id === d.id) ? list(cur.templates).map((x) => (x.id === d.id ? next : x)) : [...list(cur.templates), next];
-    S.updateFolder(p.id, { templates, fields });
-    toast('Шаблон сохранён');
+    D.updateFolder(p.id, { templates, fields });
+    toast(D.dirty() ? 'Шаблон изменён — сохраните настройки проекта' : 'Шаблон сохранён');
     close();
   };
   const types = W.enabledTypes(p);
@@ -457,7 +458,7 @@ export function TemplatesSection({ p, can }) {
       const rest = f.templates.filter((x) => x !== t.id);
       return rest.length ? [{ ...f, templates: rest }] : [];
     });
-    S.updateFolder(p.id, { fields, templates: tpls.filter((x) => x.id !== t.id) });
+    D.updateFolder(p.id, { fields, templates: tpls.filter((x) => x.id !== t.id) });
   };
   return html`<${Section} title="Шаблоны задач" hint="Шаблон задаёт тип, текст и набор полей с готовыми значениями. Поля шаблона видны только у элементов, созданных по нему.">
     ${tpls.length ? html`<div class="wi-fields">${tpls.map((t) => {
@@ -471,7 +472,7 @@ export function TemplatesSection({ p, can }) {
               const id = uid('tp'), map = {};
               const copies = list(p.fields).filter((f) => list(f.templates).length === 1 && f.templates[0] === t.id).map((f) => { map[f.id] = uid('f'); return { ...f, id: map[f.id], templates: [id] }; });
               const values = Object.fromEntries(Object.entries(t.values || {}).map(([k, v]) => [map[k] || k, v]));
-              S.updateFolder(p.id, { templates: [...tpls, { ...t, id, name: t.name + ' (копия)', values }], fields: [...list(p.fields), ...copies] });
+              D.updateFolder(p.id, { templates: [...tpls, { ...t, id, name: t.name + ' (копия)', values }], fields: [...list(p.fields), ...copies] });
             } },
             { label: 'Удалить', icon: 'trash-2', action: () => remove(t) },
           ])}><${Icon} name="ellipsis" size=${14} /></button>` : null}

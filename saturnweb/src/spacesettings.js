@@ -3,11 +3,14 @@
 // удаление проектов и самого пространства. Участник видит то же только для чтения и может выйти.
 // Здесь же — диалог нового проекта (с вариантами кода задач) и удаление папки с предупреждением.
 import { useEffect, useState } from '../vendor/preact-htm.js';
+import * as D from './settingsdraft.js';
 import * as S from './store.js';
 import { confirmBox, html, Icon, modal, pickFile, toast, Toggle } from './ui.js';
 import { ProjectTile } from './project-tile.js';
 import { open, prune } from './workspace.js';
-import { configFrom, ProjectWorkSettings } from './workitems.js';
+import * as W from './workitems.js';
+import * as WF from './workflows.js';
+const { configFrom } = W;
 
 const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? b : c; };
 const SVG_LIMIT = 64 * 1024;
@@ -98,11 +101,8 @@ export const newProjectDialog = (spaceId, onCreated) => modal((close) => html`<$
 
 // MARK: - Настройки пространства
 
-const TABS = [['general', 'Общие', 'settings'], ['members', 'Участники', 'users'], ['projects', 'Проекты', 'kanban'], ['mcp', 'Saturn MCP', 'waypoints']];
 
 function General({ s, owner, close }) {
-  const [name, setName] = useState(s.name);
-  const commit = () => { const v = name.trim(); if (v && v !== s.name) S.updateSpace(s.id, { name: v }); };
   const uploadSvg = async () => {
     const file = await pickFile('.svg,image/svg+xml');
     if (!file) return;
@@ -110,7 +110,7 @@ function General({ s, owner, close }) {
     const text = await file.text();
     if (!/<svg[\s>]/i.test(text)) return toast('Это не SVG-файл', true);
     // Хранится data-URI и показывается через <img>: скрипты и внешние ссылки внутри SVG браузер так не исполняет.
-    S.updateSpace(s.id, { iconImage: 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(text))) });
+    D.updateSpace(s.id, { iconImage: 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(text))) });
   };
   const removeSpace = async () => {
     const pages = S.db.pages.filter((p) => p.spaceId === s.id).length;
@@ -127,19 +127,18 @@ function General({ s, owner, close }) {
     <div class="row" style="gap:14px;align-items:center">
       <${SpaceIcon} s=${s} size=${56} />
       <div class="col grow" style="gap:6px">
-        <input class="input" value=${name} disabled=${!owner} onInput=${(e) => setName(e.target.value)} onBlur=${commit}
-          onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); }} aria-label="Название пространства" />
+        <input class="input" value=${s.name} disabled=${!owner} maxlength="120" onInput=${(e) => D.updateSpace(s.id, { name: e.target.value })} aria-label="Название пространства" />
         <span class="muted small">${S.spaceType(s) === 'team' ? 'Общее пространство: участники видят открытые им проекты' : 'Личное пространство: доступ только у вас'}</span>
       </div>
     </div>
     ${owner ? html`<div class="col" style="gap:8px">
       <span class="drawer-label">Иконка</span>
-      <div class="space-icon-pick">${['🪐', '💼', '🏠', '🚀', '📚', '🎯', '🌿', '🧪', '🎨', '🛠️'].map((i) => html`<button type="button" key=${i} class=${'space-icon' + (s.icon === i && !s.iconImage ? ' on' : '')} onClick=${() => S.updateSpace(s.id, { icon: i, iconImage: '' })}>${i}</button>`)}</div>
+      <div class="space-icon-pick">${['🪐', '💼', '🏠', '🚀', '📚', '🎯', '🌿', '🧪', '🎨', '🛠️'].map((i) => html`<button type="button" key=${i} class=${'space-icon' + (s.icon === i && !s.iconImage ? ' on' : '')} onClick=${() => D.updateSpace(s.id, { icon: i, iconImage: '' })}>${i}</button>`)}</div>
       <div class="row" style="gap:8px"><button class="btn" onClick=${uploadSvg}><${Icon} name="upload" /> Загрузить SVG</button>
-        ${s.iconImage ? html`<button class="btn" onClick=${() => S.updateSpace(s.id, { iconImage: '' })}>Убрать SVG</button>` : null}</div>
+        ${s.iconImage ? html`<button class="btn" onClick=${() => D.updateSpace(s.id, { iconImage: '' })}>Убрать SVG</button>` : null}</div>
     </div>` : null}
     ${owner && S.spaceType(s) !== 'team' ? html`<div class="set-group"><div class="set-row"><div class="grow"><div>Сделать общим</div><div>Появятся участники, приглашения и доступы к проектам</div></div>
-      <button class="btn" onClick=${() => S.updateSpace(s.id, { type: 'team' })}>Сделать общим</button></div></div>` : null}
+      <button class="btn" onClick=${() => D.updateSpace(s.id, { type: 'team' })}>Сделать общим</button></div></div>` : null}
     <div class="set-group danger-zone"><div class="set-row"><div class="grow"><div>${owner ? 'Удалить пространство' : 'Покинуть пространство'}</div>
       <div>${owner ? 'Все проекты, папки и страницы будут удалены' : 'Вы потеряете доступ к его проектам и страницам'}</div></div>
       <button class="btn danger-ghost" onClick=${owner ? removeSpace : leave}>${owner ? 'Удалить' : 'Покинуть'}</button></div></div>
@@ -227,22 +226,18 @@ function Members({ s, owner, close }) {
   </div>`;
 }
 
+/** Название и код задач — в черновик; смену кода с задачами подтверждают при сохранении. */
 function ProjectFields({ p, owner }) {
-  const [code, setCode] = useState(p.code || '');
-  const [name, setName] = useState(p.name);
   const pages = S.pagesOfProject(p.id).length;
   const tasks = S.db.tasks.filter((t) => t.projectId === p.id).length;
-  const saveCode = async () => {
-    if (code === (p.code || '')) return;
-    if (!codeOk(p.spaceId, code, p.id)) { toast('Код: 2–5 латинских букв и цифр, не занятый другим проектом', true); setCode(p.code || ''); return; }
-    if (tasks && !await confirmBox('Сменить код задач?', `Ключи ${tasks} ${plural(tasks, 'задачи', 'задач', 'задач')} изменятся: ${p.code || '—'}-1 → ${code}-1. Старые упоминания на страницах перестанут находить задачи.`, { ok: 'Сменить', danger: false })) { setCode(p.code || ''); return; }
-    S.updateFolder(p.id, { code });
-  };
+  const code = p.code || '';
+  const bad = code && !codeOk(p.spaceId, code, p.id);
   return html`<div class="project-fields">
     <label class="col"><span class="drawer-label">Название проекта</span>
-      <input class="input" value=${name} disabled=${!owner} onInput=${e => setName(e.target.value)} onBlur=${() => { const v = name.trim(); if (v && v !== p.name) S.renameFolder(p.id, v); else if (!v) setName(p.name); }} onKeyDown=${e => { if (e.key === 'Enter') e.target.blur(); }} aria-label="Название проекта" /></label>
+      <input class="input" value=${p.name} disabled=${!owner} maxlength="200" onInput=${(e) => D.updateFolder(p.id, { name: e.target.value })} aria-label="Название проекта" /></label>
     <label class="col"><span class="drawer-label">Код задач</span>
-      <input class="input mono" value=${code} maxLength="5" disabled=${!owner} aria-label="Код задач" onInput=${e => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5))} onBlur=${saveCode} onKeyDown=${e => { if (e.key === 'Enter') e.target.blur(); }} /></label>
+      <input class="input mono" value=${code} maxLength="5" disabled=${!owner} aria-label="Код задач" onInput=${(e) => D.updateFolder(p.id, { code: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5) })} />
+      ${bad ? html`<span class="field-error">2–5 латинских букв и цифр, не занятые другим проектом</span>` : null}</label>
     <span class="muted small project-stats">${pages} ${plural(pages, 'страница', 'страницы', 'страниц')} · ${tasks} ${plural(tasks, 'задача', 'задачи', 'задач')}</span>
   </div>`;
 }
@@ -283,7 +278,6 @@ function ProjectMembers({ p }) {
   const roles = { architect: 'Архитектор', moderator: 'Модератор', member: 'Участник' };
   const permissions = { read: 'Только чтение', write: 'Чтение и редактирование', none: 'Нет доступа' };
   return html`<section class="project-members">
-    <h3>Участники и доступ</h3><p class="muted small">Роль действует во всём пространстве. Права чтения и редактирования — только в этом проекте.</p>
     ${error ? html`<div class="field-error" role="alert">${error}</div>` : null}
     ${!data ? html`<p class="muted">Загрузка участников…</p>` : html`<div class="project-member-list">${data.members.map(m => {
       const architect = data.role === 'architect', manage = ['architect', 'moderator'].includes(data.role) && m.role !== 'architect';
@@ -304,11 +298,67 @@ function ProjectMembers({ p }) {
   </section>`;
 }
 
-function ProjectSettings({ id, close }) {
-  S.useData();
-  const p = S.folder(id);
-  if (!p || p.type !== 'project') return html`<div class="modal-body">Проект удалён<button class="btn" onClick=${close}>Закрыть</button></div>`;
-  const s = S.space(p.spaceId), owner = S.isSpaceOwner(s);
+// MARK: - Страницы настроек
+
+/**
+ * Каркас страницы настроек: шапка, меню разделов слева, содержимое и панель сохранения. Правки копятся в черновике
+ * (settingsdraft.js) и уходят на сервер кнопкой «Сохранить» или ⌘S; уход со страницы с правками спрашивает, сохранить ли.
+ */
+function SettingsLayout({ kind, id, icon, title, subtitle, sections, tab, go, onBack, beforeSave, readOnly, children }) {
+  const draft = D.useDraft();
+  const [busy, setBusy] = useState(false);
+  const dirty = D.dirty();
+  const save = async () => {
+    if (!D.dirty() || busy) return;
+    if (beforeSave && !(await beforeSave())) return;
+    setBusy(true);
+    try { await D.commit(); toast('Настройки сохранены'); } catch (e) { toast(e.message || 'Не удалось сохранить', true); }
+    setBusy(false);
+  };
+  useEffect(() => {
+    D.begin(kind, id);
+    const unload = (e) => { if (D.dirty()) { e.preventDefault(); e.returnValue = ''; } };
+    addEventListener('beforeunload', unload);
+    return () => {
+      removeEventListener('beforeunload', unload);
+      if (!D.dirty()) return D.end();
+      confirmBox('Сохранить изменения настроек?', 'Вы ушли со страницы настроек, не сохранив изменения. «Отмена» — изменения будут потеряны.', { ok: 'Сохранить', danger: false })
+        .then(async (ok) => { if (ok) { try { if (!beforeSave || (await beforeSave())) await D.commit(); } catch (e) { toast(e.message, true); } } D.end(); });
+    };
+  }, [kind, id]);
+  useEffect(() => {
+    const key = (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  });
+  const current = sections.find((x) => x.id === tab) || sections[0];
+  return html`<div class=${'cfg-page ' + kind + '-settings-page'}>
+    <header class="cfg-head">
+      <button class="icon-btn" title="Назад" aria-label="Назад" onClick=${onBack}><${Icon} name="arrow-left" size=${18} /></button>
+      ${icon}
+      <div class="col grow" style="min-width:0"><h1 class="ellipsis">${title}</h1><span class="muted small ellipsis">${subtitle}</span></div>
+      ${readOnly ? html`<span class="faint small">Только просмотр</span>` : null}
+    </header>
+    <div class="cfg-body">
+      <nav class="cfg-nav" aria-label="Разделы настроек">${sections.map((x) => html`<button key=${x.id} class=${'cfg-nav-item' + (x.id === current.id ? ' on' : '')}
+        aria-current=${x.id === current.id ? 'page' : null} onClick=${() => go(x.id)}><${Icon} name=${x.icon} size=${15} /><span class="grow ellipsis">${x.title}</span>
+        ${x.keys?.some((k) => draft?.patch && k in draft.patch) ? html`<span class="cfg-dot" title="Есть несохранённые изменения"></span>` : null}</button>`)}</nav>
+      <main class="cfg-main">
+        <div class="cfg-section-head"><h2>${current.title}</h2>${current.hint ? html`<p class="muted small">${current.hint}</p>` : null}</div>
+        <div class="cfg-content">${children(current.id)}</div>
+      </main>
+    </div>
+    ${readOnly ? null : html`<footer class=${'cfg-savebar' + (dirty ? ' dirty' : '')} role="region" aria-label="Сохранение настроек">
+      <span class="grow small">${dirty ? html`<b>Есть несохранённые изменения</b>` : html`<span class="muted">Все изменения сохранены</span>`}</span>
+      <button class="btn" disabled=${!dirty || busy} onClick=${() => D.discard()}>Отменить</button>
+      <button class="btn primary" disabled=${!dirty || busy} onClick=${save}>${busy ? 'Сохранение…' : 'Сохранить'}</button>
+    </footer>`}
+  </div>`;
+}
+
+const AVATARS = ['🪐', '💼', '🏠', '🚀', '📚', '🎯', '🌿', '🧪', '🎨', '🛠️'];
+
+function ProjectGeneral({ p, owner, can }) {
   const uploadSvg = async () => {
     try {
       const file = await pickFile('.svg,image/svg+xml');
@@ -317,31 +367,70 @@ function ProjectSettings({ id, close }) {
       const text = await file.text();
       const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
       if (doc.querySelector('parsererror') || doc.documentElement.localName !== 'svg') return toast('Это не SVG-файл', true);
-      S.updateFolder(id, { icon: '', iconImage: 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(text))) });
+      D.updateFolder(p.id, { icon: '', iconImage: 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(text))) });
     } catch (e) { toast('Не удалось загрузить SVG: ' + e.message, true); }
   };
-  return html`<div class="project-settings">
-    <div class="modal-head row" style="gap:10px"><${ProjectTile} p=${p} size=${28} />
-      <div class="grow col" style="min-width:0"><strong>Настройки проекта</strong><span class="muted small ellipsis">${p.name} · ${s?.name || ''}</span></div>
-      <button class="icon-btn" title="Закрыть" onClick=${close}><${Icon} name="x" /></button></div>
-    <div class="modal-body col" style="gap:18px">
-      <h3>Основные настройки</h3>
-      <${ProjectFields} key=${id + (p.code || '')} p=${p} owner=${owner} />
-      ${owner ? html`<div class="col" style="gap:8px"><div class="drawer-label">Аватарка проекта</div>
-        <div class="space-icon-pick">${['🪐', '💼', '🏠', '🚀', '📚', '🎯', '🌿', '🧪', '🎨', '🛠️'].map(i => html`<button type="button" aria-label=${i} class=${'space-icon' + (p.icon === i && !p.iconImage ? ' on' : '')} onClick=${() => S.updateFolder(id, { icon: i, iconImage: '' })}>${i}</button>`)}</div>
-        <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" onClick=${uploadSvg}>Загрузить SVG</button>
-          <button class="btn" onClick=${() => S.updateFolder(id, { icon: '', iconImage: '' })}>Вернуть букву проекта</button></div>
-        <span class="muted small">SVG до 64 КБ</span></div>
-        ` : html`<span class="muted small">Основные настройки меняет Архитектор пространства</span>`}
-      <${ProjectMembers} p=${p} />
-      <h3 class="wi-settings-title">Рабочие элементы</h3>
-      <${ProjectWorkSettings} p=${p} />
-      ${owner ? html`<section class="project-danger"><div><strong>Удалить проект</strong><p class="muted small">Страницы и папки проекта будут удалены без возможности восстановления.</p></div><button class="btn danger-ghost" onClick=${async () => { if (await removeFolder(p)) close(); }}>Удалить проект</button></section>` : null}
-    </div>
-    <div class="modal-foot"><button class="btn" onClick=${close}>Готово</button></div>
+  return html`<div class="col" style="gap:18px">
+    <${ProjectFields} p=${p} owner=${owner} />
+    ${owner ? html`<div class="col" style="gap:8px"><div class="drawer-label">Аватарка проекта</div>
+      <div class="row" style="gap:12px"><${ProjectTile} p=${p} size=${44} />
+        <div class="space-icon-pick">${AVATARS.map((i) => html`<button type="button" aria-label=${i} class=${'space-icon' + (p.icon === i && !p.iconImage ? ' on' : '')} onClick=${() => D.updateFolder(p.id, { icon: i, iconImage: '' })}>${i}</button>`)}</div></div>
+      <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" onClick=${uploadSvg}>Загрузить SVG</button>
+        <button class="btn" onClick=${() => D.updateFolder(p.id, { icon: '', iconImage: '' })}>Вернуть букву проекта</button></div>
+      <span class="muted small">SVG до 64 КБ</span></div>` : html`<span class="muted small">Основные настройки меняет Архитектор пространства</span>`}
+    ${can ? html`<label class="wi-check"><input type="checkbox" checked=${!!p.template} onChange=${(e) => D.updateFolder(p.id, { template: e.target.checked })} />
+      Использовать проект как шаблон — новое изделие можно будет создать с его типами, путями, шаблонами задач, полями и правилами</label>` : null}
+    ${owner ? html`<section class="project-danger"><div><strong>Удалить проект</strong><p class="muted small">Страницы и папки проекта будут удалены без возможности восстановления.</p></div>
+      <button class="btn danger-ghost" onClick=${async () => { D.discard(); if (await removeFolder(p)) open({ type: 'space', id: p.spaceId }); }}>Удалить проект</button></section>` : null}
   </div>`;
 }
-export const projectSettings = id => modal(close => html`<${ProjectSettings} id=${id} close=${close} />`, { size: 'wide' });
+
+const PROJECT_SECTIONS = [
+  { id: 'general', title: 'Основное', icon: 'settings', keys: ['name', 'code', 'icon', 'iconImage', 'template'], hint: 'Название, код задач и аватарка проекта.' },
+  { id: 'members', title: 'Участники и доступ', icon: 'users', hint: 'Роль действует во всём пространстве, права чтения и редактирования — только в этом проекте. Изменения доступа применяются сразу.' },
+  { id: 'types', title: 'Типы и правила', icon: 'layers', keys: ['types', 'customTypes', 'typeConfig', 'rules'] },
+  { id: 'workflows', title: 'Пути статусов', icon: 'waypoints', keys: ['workflows', 'statuses'] },
+  { id: 'templates', title: 'Шаблоны задач', icon: 'file-plus', keys: ['templates'] },
+  { id: 'fields', title: 'Поля', icon: 'sliders-horizontal', keys: ['fields'] },
+  { id: 'versions', title: 'Версии и категории', icon: 'bookmark', keys: ['versions', 'categories'] },
+  { id: 'attributes', title: 'Атрибуты', icon: 'scroll', keys: ['attributes'] },
+  { id: 'webhooks', title: 'Вебхуки', icon: 'send', keys: ['webhooks'], manager: true },
+];
+
+export function ProjectSettingsPage({ id, tab }) {
+  S.useData(); D.useDraft();
+  const p = D.folder(id);
+  if (!p || p.type !== 'project') return html`<div class="empty-state">Проект удалён</div>`;
+  const s = S.space(p.spaceId), owner = S.isSpaceOwner(s), can = W.isManager(s);
+  const sections = PROJECT_SECTIONS.filter((x) => !x.manager || can);
+  const beforeSave = async () => {
+    const saved = S.folder(id), next = D.folder(id);
+    if (!String(next.name || '').trim()) { toast('Укажите название проекта', true); return false; }
+    if ((next.code || '') !== (saved.code || '')) {
+      if (!codeOk(p.spaceId, next.code || '', id)) { toast('Код: 2–5 латинских букв и цифр, не занятый другим проектом', true); return false; }
+      const tasks = S.db.tasks.filter((t) => t.projectId === id).length;
+      if (tasks && !(await confirmBox('Сменить код задач?', `Ключи ${tasks} ${plural(tasks, 'задачи', 'задач', 'задач')} изменятся: ${saved.code || '—'}-1 → ${next.code}-1. Старые упоминания на страницах перестанут находить задачи.`, { ok: 'Сменить и сохранить', danger: false }))) return false;
+    }
+    D.updateFolder(id, { name: next.name.trim() });
+    return true;
+  };
+  return html`<${SettingsLayout} kind="folder" id=${id} tab=${tab} sections=${sections} readOnly=${!owner && !can} beforeSave=${beforeSave}
+    icon=${html`<${ProjectTile} p=${p} size=${32} />`} title=${'Настройки проекта'} subtitle=${`${p.name} · ${s?.name || ''}`}
+    go=${(t) => open({ type: 'projectSettings', id, tab: t })} onBack=${() => open({ type: 'tasks', id })}>
+    ${(t) => ({
+      general: () => html`<${ProjectGeneral} p=${p} owner=${owner} can=${can} />`,
+      members: () => html`<${ProjectMembers} p=${p} />`,
+      types: () => html`<${W.TypesAndRules} p=${p} can=${can} />`,
+      workflows: () => html`<${WF.WorkflowsSection} p=${p} can=${can} />`,
+      templates: () => html`<${WF.TemplatesSection} p=${p} can=${can} />`,
+      fields: () => html`<${W.Fields} p=${p} can=${can} />`,
+      versions: () => html`<${W.Versions} p=${p} can=${can} /><${W.Categories} p=${p} can=${can} />`,
+      attributes: () => html`<${W.Attributes} p=${p} can=${can} />`,
+      webhooks: () => html`<${W.Webhooks} p=${p} can=${can} />`,
+    })[t]()}
+  <//>`;
+}
+export const projectSettings = (id, tab) => open({ type: 'projectSettings', id, ...(tab ? { tab } : {}) });
 
 function Projects({ s, owner }) {
   S.useData();
@@ -357,7 +446,7 @@ function Projects({ s, owner }) {
 function Mcp({ s, owner }) {
   S.useData();
   const m = s.mcp || {};
-  const set = (patch) => S.updateSpace(s.id, { mcp: { ...m, ...patch } });
+  const set = (patch) => D.updateSpace(s.id, { mcp: { ...m, ...patch } });
   const toggleIn = (key, id, blocked) => { const v = new Set(m[key] || []); blocked ? v.add(id) : v.delete(id); set({ [key]: [...v] }); };
   const blockedPages = (m.pages || []).map((id) => S.page(id)).filter(Boolean);
   const candidates = S.db.pages.filter((p) => p.spaceId === s.id && !(m.pages || []).includes(p.id));
@@ -382,19 +471,24 @@ function Mcp({ s, owner }) {
   </div>`;
 }
 
-function SpaceSettings({ id, tab: initial, close }) {
-  S.useData();
-  const s = S.space(id);
-  const [tab, setTab] = useState(initial || 'general');
-  if (!s) return html`<div class="modal-body">Пространство удалено</div>`;
+const SPACE_SECTIONS = [
+  { id: 'general', title: 'Общие', icon: 'settings', keys: ['name', 'icon', 'iconImage', 'type'], hint: 'Название, иконка и тип пространства.' },
+  { id: 'members', title: 'Участники', icon: 'users', hint: 'Приглашения, роли и доступ к проектам применяются сразу.' },
+  { id: 'projects', title: 'Проекты', icon: 'kanban', hint: 'Откройте проект, чтобы настроить его типы, пути статусов и шаблоны.' },
+  { id: 'mcp', title: 'Saturn MCP', icon: 'waypoints', keys: ['mcp'], hint: 'Что видят ИИ-агенты участников.' },
+];
+
+export function SpaceSettingsPage({ id, tab }) {
+  S.useData(); D.useDraft();
+  const s = D.space(id);
+  if (!s) return html`<div class="empty-state">Пространство удалено</div>`;
   const owner = S.isSpaceOwner(s);
-  const View = { general: General, members: Members, projects: Projects, mcp: Mcp }[tab];
-  return html`<div class="space-settings">
-    <div class="modal-head row" style="gap:10px"><${SpaceIcon} s=${s} size=${24} /><div class="grow" style="font-weight:600;font-size:15px">${s.name}</div>
-      ${!owner ? html`<span class="faint small">Только просмотр</span>` : null}
-      <button class="icon-btn" onClick=${close} title="Закрыть"><${Icon} name="x" /></button></div>
-    <div class="ss-tabs">${TABS.map(([t, title, icon]) => html`<button key=${t} class=${'ss-tab' + (tab === t ? ' on' : '')} onClick=${() => setTab(t)}><${Icon} name=${icon} />${title}</button>`)}</div>
-    <div class="modal-body"><${View} s=${s} owner=${owner} close=${close} /></div>
-  </div>`;
+  const back = () => open({ type: 'space', id });
+  const beforeSave = async () => { if (!String(D.space(id).name || '').trim()) { toast('Укажите название пространства', true); return false; } D.updateSpace(id, { name: D.space(id).name.trim() }); return true; };
+  return html`<${SettingsLayout} kind="space" id=${id} tab=${tab} sections=${SPACE_SECTIONS} readOnly=${!owner} beforeSave=${beforeSave}
+    icon=${html`<${SpaceIcon} s=${s} size=${32} />`} title=${owner ? 'Настройки пространства' : 'О пространстве'} subtitle=${s.name}
+    go=${(t) => open({ type: 'spaceSettings', id, tab: t })} onBack=${back}>
+    ${(t) => { const View = { general: General, members: Members, projects: Projects, mcp: Mcp }[t]; return html`<${View} s=${s} owner=${owner} close=${back} />`; }}
+  <//>`;
 }
-export const spaceSettings = (id, tab) => modal((close) => html`<${SpaceSettings} id=${id} tab=${tab} close=${close} />`, { size: 'wide' });
+export const spaceSettings = (id, tab) => open({ type: 'spaceSettings', id, ...(tab ? { tab } : {}) });

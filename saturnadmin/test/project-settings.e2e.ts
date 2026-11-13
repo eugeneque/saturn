@@ -47,9 +47,13 @@ test('project settings routes, avatars and layout', { timeout: 90_000 }, async (
         const row = page.locator('.proj-row').filter({ hasText: 'Тестовый проект' });
         await row.click({ button: 'right' });
         await page.getByText('Настройки проекта…', { exact: true }).click();
-        const dialog = page.locator('.project-settings');
+        // Настройки проекта — отдельная страница с разделами; правки копятся и сохраняются кнопкой.
+        const dialog = page.locator('.folder-settings-page');
         await expect(dialog).toBeVisible();
-        await expect(page.locator('.space-settings')).toHaveCount(0);
+        await expect(page).toHaveURL(/#\/projectSettings\/project$/);
+        await expect(dialog.getByRole('navigation', { name: 'Разделы настроек' }).getByRole('button')).toHaveCount(9);
+        await dialog.getByRole('button', { name: 'Участники и доступ' }).click();
+        await expect(page).toHaveURL(/#\/projectSettings\/project\/members$/);
         await expect(dialog.getByText('Архитектор', { exact: true })).toBeVisible();
         await expect(dialog.locator('.project-member')).toHaveCount(3);
         const reader = dialog.locator('.project-member').filter({ hasText: 'reader@test.local' });
@@ -57,13 +61,22 @@ test('project settings routes, avatars and layout', { timeout: 90_000 }, async (
         await expect(reader.getByLabel('Права: Читатель')).toHaveValue('read');
         await reader.getByRole('button', { name: 'Назначить модератором' }).click();
         await expect(reader.getByRole('button', { name: 'Снять модератора' })).toBeVisible();
+        await dialog.getByRole('button', { name: 'Основное' }).click();
         await expect(dialog.locator('.proj-tile').first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
         await expect(dialog.getByLabel('Название проекта')).toHaveValue('Тестовый проект');
         await dialog.getByRole('button', { name: '🚀', exact: true }).click();
-        await expect(row.locator('.proj-tile')).toHaveText('🚀');
         await dialog.getByLabel('Название проекта').fill('Обновлённый проект');
-        await dialog.getByRole('button', { name: 'Готово' }).click();
+        // До сохранения сервер и сайдбар видят прежние значения.
+        await expect(dialog.getByText('Есть несохранённые изменения')).toBeVisible();
+        assert.equal((await api('/v1/w/bootstrap')).folder.find((p: any) => p.id === 'project').name, 'Тестовый проект');
+        await dialog.getByRole('button', { name: 'Сохранить', exact: true }).click();
+        await expect(dialog.getByText('Все изменения сохранены')).toBeVisible();
         await expect.poll(async () => (await api('/v1/w/bootstrap')).folder.find((p: any) => p.id === 'project').name).toBe('Обновлённый проект');
+        await expect(page.locator('.proj-row').filter({ hasText: 'Обновлённый проект' }).locator('.proj-tile')).toHaveText('🚀');
+        // «Отменить» возвращает сохранённое.
+        await dialog.getByLabel('Название проекта').fill('Черновик');
+        await dialog.getByRole('button', { name: 'Отменить', exact: true }).click();
+        await expect(dialog.getByLabel('Название проекта')).toHaveValue('Обновлённый проект');
         await page.locator('.proj-row').filter({ hasText: 'Обновлённый проект' }).click();
         await page.getByTitle('Проекты пространства').click();
         await page.getByText('Настройки проекта…', { exact: true }).click();
@@ -72,15 +85,17 @@ test('project settings routes, avatars and layout', { timeout: 90_000 }, async (
         await dialog.getByRole('button', { name: 'Загрузить SVG', exact: true }).click();
         await (await chooser).setFiles({ name: 'avatar.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10" fill="red"/></svg>') });
         await expect(dialog.locator('.proj-tile img').first()).toBeVisible();
+        await page.keyboard.press(process.platform === 'darwin' ? 'Meta+s' : 'Control+s');
         await expect.poll(async () => (await api('/v1/w/bootstrap')).folder.find((p: any) => p.id === 'project').iconImage).toMatch(/^data:image/);
-        await dialog.getByRole('button', { name: 'Готово' }).click();
         // @ts-ignore — импорт по URL в браузере, tsc его не резолвит.
         await page.evaluate(async () => { const m = await import('/app/src/spacesettings.js'); m.spaceSettings('team', 'projects'); });
+        const space = page.locator('.space-settings-page');
+        await expect(space).toBeVisible();
         await expect(page.locator('.project-list-row')).toHaveCount(1);
         await expect(page.locator('.project-list-row .proj-tile img')).toBeVisible();
         for (const width of [1280, 391, 320]) {
             await page.setViewportSize({ width, height: 600 });
-            assert.ok(await page.locator('.space-settings').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+            assert.ok(await space.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
         }
         await page.getByRole('button', { name: 'Настройки проекта «Обновлённый проект»' }).click();
         await expect(dialog).toBeVisible();
@@ -90,6 +105,10 @@ test('project settings routes, avatars and layout', { timeout: 90_000 }, async (
         await page.screenshot({ path: '/tmp/project-settings-desktop.png', fullPage: true, animations: 'disabled' });
         await dialog.getByRole('button', { name: 'Вернуть букву проекта' }).click();
         await expect(dialog.locator('.proj-tile').first()).toHaveText('О');
+        // Уход со страницы с несохранёнными правками спрашивает, сохранить ли.
+        await dialog.getByRole('button', { name: 'Назад' }).click();
+        await page.locator('.modal').last().getByRole('button', { name: 'Сохранить' }).click();
+        await expect.poll(async () => (await api('/v1/w/bootstrap')).folder.find((p: any) => p.id === 'project').iconImage).toBe('');
         assert.deepEqual(errors, []);
     } finally { await browser.close(); await new Promise<void>(r => server.close(() => r())); }
 });

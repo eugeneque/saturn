@@ -132,13 +132,16 @@ test('рабочие элементы: типы, поля, связи, табл�
         // Настройки проекта: раздел «Рабочие элементы».
         await page.goto(origin + '/app/#/tasks/mtr');
         await page.evaluate(async (path) => { const m = await import(path); m.projectSettings('mtr'); }, '/app/src/spacesettings.js');
-        const settings = page.locator('.project-settings');
-        await expect(settings.getByRole('heading', { name: 'Рабочие элементы' })).toBeVisible();
+        const settings = page.locator('.folder-settings-page');
+        await settings.getByRole('button', { name: 'Атрибуты' }).click();
         await expect(settings.getByLabel('Заказчик')).toHaveValue('Россети');
+        await settings.getByRole('button', { name: 'Типы и правила' }).click();
         await expect(settings.locator('.wi-type-card')).toHaveCount(6);
         await settings.getByLabel('Тип Релиз').uncheck();
+        await settings.getByRole('button', { name: 'Сохранить', exact: true }).click();
         await expect.poll(async () => (await api('/v1/w/bootstrap')).folder.find((f: any) => f.id === 'mtr').types).not.toContain('release');
-        await settings.getByRole('heading', { name: 'Версии и вехи' }).scrollIntoViewIfNeeded();
+        await settings.getByRole('button', { name: 'Версии и категории' }).click();
+        await expect(settings.getByRole('heading', { name: 'Версии и вехи' })).toBeVisible();
         if (SHOTS) await page.screenshot({ path: join(SHOTS, '5-settings.png') });
         assert.deepEqual(errors, []);
     } finally {

@@ -105,14 +105,14 @@ let applyingHash = false;
 function syncHash() {
   if (applyingHash) return;
   const r = activeRoute();
-  const h = '#/' + r.type + (r.id ? '/' + r.id : '') + (r.mine ? '/mine' : '');
+  const h = '#/' + r.type + (r.id ? '/' + r.id : '') + (r.mine ? '/mine' : r.tab ? '/' + r.tab : '');
   if (location.hash !== h) history.pushState(null, '', h);
 }
 function fromHash() {
   const [, type, id, mine] = location.hash.split('/');
   if (!type) return;
   applyingHash = true;
-  open(id ? { type, id, ...(mine === 'mine' ? { mine: true } : {}) } : { type });
+  open(id ? { type, id, ...(mine === 'mine' ? { mine: true } : mine ? { tab: mine } : {}) } : { type });
   applyingHash = false;
 }
 addEventListener('popstate', () => { fromHash(); listeners.forEach((fn) => fn({})); });

@@ -11,6 +11,7 @@ import { MCPView } from './mcp.js';
 import { PageView } from './page.js';
 import { ProView } from './pro.js';
 import { openSettings } from './settings.js';
+import { ProjectSettingsPage, SpaceSettingsPage } from './spacesettings.js';
 import { Sidebar } from './sidebar.js';
 import { TasksView } from './tasks.js';
 import { UserButton } from './usermenu.js';
@@ -75,6 +76,8 @@ function Content() {
     case 'calendar': return html`<${CalendarView} />`;
     case 'meetings': return html`<${MeetingsView} id=${r.id} />`;
     case 'tasks': return html`<${TasksView} />`;
+    case 'projectSettings': return html`<${ProjectSettingsPage} key=${r.id} id=${r.id} tab=${r.tab} />`;
+    case 'spaceSettings': return html`<${SpaceSettingsPage} key=${r.id} id=${r.id} tab=${r.tab} />`;
     case 'apps': return html`<${AppsView} />`;
     case 'mcp': return html`<${MCPView} />`;
     case 'pro': return html`<${ProView} />`;

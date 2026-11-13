@@ -55,6 +55,7 @@ test('project roles UI protects architect and makes reader tasks read-only', { t
         const mod = await openAs('moderator');
         await mod.getByTitle('Проекты пространства').click();
         await mod.getByText('Настройки проекта…', { exact: true }).click();
+        await mod.getByRole('button', { name: 'Участники и доступ' }).click();
         await expect(mod.locator('.project-member')).toHaveCount(3);
         await expect(mod.locator('.project-member').filter({ hasText: 'architect@test.local' }).locator('select, button')).toHaveCount(0);
         await expect(mod.getByRole('button', { name: 'Отозвать доступ' })).toHaveCount(0);
@@ -66,6 +67,7 @@ test('project roles UI protects architect and makes reader tasks read-only', { t
         const architect = await openAs('architect');
         await architect.getByTitle('Проекты пространства').click();
         await architect.getByText('Настройки проекта…', { exact: true }).click();
+        await architect.getByRole('button', { name: 'Участники и доступ' }).click();
         await architect.locator('.project-member').filter({ hasText: 'reader@test.local' }).getByRole('button', { name: 'Передать пространство' }).click();
         await architect.locator('.modal').last().getByRole('button', { name: 'Передать пространство', exact: true }).click();
         await expect.poll(async () => (await api('reader', '/v1/w/projects/project/access')).role).toBe('architect');

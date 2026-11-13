@@ -49,7 +49,12 @@ test('свой тип со значком, схема пути статусов,
 
         // Свой тип: название, значок из набора; путь создаётся из встроенного цикла задачи.
         await page.evaluate(async (path) => { const m = await import(path); m.projectSettings('lab'); }, '/app/src/spacesettings.js');
-        const settings = page.locator('.project-settings');
+        const settings = page.locator('.folder-settings-page');
+        const saveSettings = async () => {
+            await settings.getByRole('button', { name: 'Сохранить', exact: true }).click();
+            await expect(settings.getByText('Все изменения сохранены')).toBeVisible();
+        };
+        await settings.getByRole('button', { name: 'Типы и правила' }).click();
         await settings.getByRole('button', { name: 'Свой тип' }).click();
         await prompt('Испытание', 'Создать');
         const card = settings.locator('.wi-type-card').filter({ has: page.getByLabel('Тип Испытание') });
@@ -57,6 +62,7 @@ test('свой тип со значком, схема пути статусов,
         await card.getByLabel('Сменить значок типа').click();
         await expect(page.locator('.wf-icon')).toHaveCount(20);
         await page.locator('.wf-icon[title="cpu"]').click();
+        await saveSettings();
         await expect.poll(async () => (await project()).customTypes?.[0]?.icon).toBe('cpu');
         const typeId = (await project()).customTypes[0].id;
 
@@ -87,6 +93,8 @@ test('свой тип со значком, схема пути статусов,
         await editor.getByLabel('Категория статуса').selectOption('active');
         if (SHOTS) await page.screenshot({ path: join(SHOTS, 'wf-1-editor.png') });
         await editor.getByRole('button', { name: 'Сохранить путь' }).click();
+        await expect(settings.locator('.cfg-nav-item', { hasText: 'Пути статусов' }).locator('.cfg-dot')).toBeVisible();
+        await saveSettings();
         await expect.poll(async () => (await project()).statuses?.[0]?.name).toBe('На испытаниях');
         const p1 = await project();
         const labId = p1.statuses[0].id;
@@ -97,6 +105,7 @@ test('свой тип со значком, схема пути статусов,
         await expect(card.locator('.wi-flow')).toContainText('На испытаниях');
 
         // Шаблон задачи: тип «Испытание», текст и своё поле со значением по умолчанию.
+        await settings.getByRole('button', { name: 'Шаблоны задач' }).click();
         await settings.getByRole('button', { name: 'Новый шаблон' }).click();
         await prompt('Протокол испытаний', 'Создать');
         const tpl = page.locator('.modal').last();
@@ -109,13 +118,16 @@ test('свой тип со значком, схема пути статусов,
         await tpl.getByLabel('Поле «Температура»').press('Tab');
         if (SHOTS) await page.screenshot({ path: join(SHOTS, 'wf-2-template.png') });
         await tpl.getByRole('button', { name: 'Сохранить шаблон' }).click();
+        await saveSettings();
         await expect.poll(async () => (await project()).templates?.[0]?.name).toBe('Протокол испытаний');
         const p2 = await project();
         const field = p2.fields.find((f: any) => f.name === 'Температура');
         assert.deepEqual(field.templates, [p2.templates[0].id]);
         assert.deepEqual(p2.templates[0].values, { [field.id]: 23 });
-        if (SHOTS) { await settings.getByRole('heading', { name: 'Шаблоны статусов' }).scrollIntoViewIfNeeded(); await page.screenshot({ path: join(SHOTS, 'wf-3-settings.png') }); }
-        await page.keyboard.press('Escape');
+        await settings.getByRole('button', { name: 'Пути статусов' }).click();
+        if (SHOTS) await page.screenshot({ path: join(SHOTS, 'wf-3-settings.png') });
+        await settings.getByRole('button', { name: 'Назад' }).click();
+        await expect(page.locator('.task-split')).toBeVisible();
 
         // Создание по шаблону: тип, название и поле подставлены.
         await page.getByRole('button', { name: 'Новая задача' }).click();
