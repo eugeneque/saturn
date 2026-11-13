@@ -96,6 +96,21 @@ function useTaskQuery() {
   }, []);
   return [query, (value) => { searchQuery = value; dispatchEvent(new Event('saturn:task-search')); }];
 }
+
+// Фильтры задач: поповер календаря открывается один раз, поэтому состояние живёт вне компонента
+// доски — и доска, и календарь подписаны на него и видят актуальные значения (как useTaskQuery).
+let taskFilters = { from: '', until: '', assignee: null }; // assignee: null — все, 'none' — без исполнителя, иначе id
+const taskFilterListeners = new Set();
+function useTaskFilters() {
+  const [filters, setFilters] = useState(taskFilters);
+  useEffect(() => {
+    const update = () => setFilters(taskFilters);
+    taskFilterListeners.add(update);
+    return () => taskFilterListeners.delete(update);
+  }, []);
+  const patch = (p) => { taskFilters = { ...taskFilters, ...p }; taskFilterListeners.forEach((u) => u()); };
+  return [filters, patch];
+}
 const matchesTask = (t, query) => query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean).every(word =>
   word.startsWith('#') ? (t.tags || []).some(tag => tag.replace(/^#/, '').toLocaleLowerCase().startsWith(word.slice(1)))
     : `${t.title} ${t.notes || ''} ${S.taskKey(t) || ''}`.toLocaleLowerCase().includes(word));
@@ -633,6 +648,47 @@ const createTaskDialog = (spaceId, projectId, onAdd) => modal((close) => html`<$
 
 // MARK: - Доска
 
+/** День в формате ГГГГ-ММ-ДД и обратно — для фильтра по дате создания. */
+const isoDay = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const parseDay = (s) => { const [y, m, d] = String(s).split('-').map(Number); return dayStart(new Date(y, m - 1, d)); };
+const shortDate = (s) => new Date(parseDay(s)).toLocaleDateString('ru', { day: 'numeric', month: 'short' });
+
+/** Календарь выбора промежутка дат: первый клик — начало, второй — конец; клик раньше начала начинает диапазон заново. */
+function DateRangePicker() {
+  const [filters, setFilters] = useTaskFilters();
+  const { from, until } = filters;
+  const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
+  const shift = (n) => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1));
+  const start = new Date(month.getFullYear(), month.getMonth(), 1 - (month.getDay() + 6) % 7);
+  const days = Array.from({ length: 42 }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i));
+  const fromT = from ? parseDay(from) : null;
+  const untilT = until ? parseDay(until) : null;
+  const pick = (t) => {
+    if (fromT == null || untilT != null || t < fromT) setFilters({ from: isoDay(t), until: '' });
+    else setFilters({ until: isoDay(t) });
+  };
+  return html`<div class="range-picker">
+    <div class="row range-picker-head">
+      <button class="icon-btn" aria-label="Предыдущий месяц" onClick=${() => shift(-1)}><${Icon} name="chevron-left" size=${15} /></button>
+      <strong class="grow">${month.toLocaleDateString('ru', { month: 'long', year: 'numeric' })}</strong>
+      <button class="icon-btn" aria-label="Следующий месяц" onClick=${() => shift(1)}><${Icon} name="chevron-right" size=${15} /></button>
+    </div>
+    <div class="range-grid">
+      ${['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map((d) => html`<span key=${d} class="range-wd">${d}</span>`)}
+      ${days.map((d) => {
+        const t = dayStart(d);
+        const inRange = (fromT != null && t === fromT) || (untilT != null && t === untilT) || (fromT != null && untilT != null && t > fromT && t < untilT);
+        return html`<button key=${t} class=${'range-day' + (d.getMonth() !== month.getMonth() ? ' outside' : '') + (t === dayStart(Date.now()) ? ' today' : '') + (inRange ? ' in' : '')}
+          onClick=${() => pick(t)}>${d.getDate()}</button>`;
+      })}
+    </div>
+    <div class="row range-picker-foot">
+      <span class="muted small grow">${fromT != null ? `Созданы: с ${shortDate(from)}${untilT != null ? ` по ${shortDate(until)}` : ''}` : 'Выберите начало периода'}</span>
+      ${fromT != null || untilT != null ? html`<button class="btn small" onClick=${() => setFilters({ from: '', until: '' })}>Сбросить</button>` : null}
+    </div>
+  </div>`;
+}
+
 /** Заголовок группы в списке: день создания задачи. */
 const createdLabel = (t) => {
   if (!t.created) return 'Без даты';
@@ -653,8 +709,8 @@ function Board({ space, project }) {
   const [query] = useTaskQuery();
   const [view, setViewState] = useState(() => { try { return localStorage.getItem('saturn.tasks.view') || 'standard'; } catch { return 'standard'; } });
   const setView = (v) => { setViewState(v); try { localStorage.setItem('saturn.tasks.view', v); } catch {} };
-  const [from, setFrom] = useState('');
-  const [until, setUntil] = useState('');
+  const [filters, setFilters] = useTaskFilters();
+  const { from, until, assignee } = filters;
   const [oldest, setOldest] = useState(false);
   const [unfolded, setUnfolded] = useState(() => new Set());
   const [overCol, setOverCol] = useState(null);
@@ -674,11 +730,23 @@ function Board({ space, project }) {
   const allTasks = db.tasks.filter((t) => t.spaceId === space.id && t.projectId === filter);
   const mineOnly = !!activeRoute().mine;
   const meId = S.me()?.id;
-  const tasks = allTasks.filter(t => matchesTask(t, query) && (!mineOnly || t.assignee === meId) && (!from || t.created >= new Date(from + 'T00:00:00').getTime())
+  const tasks = allTasks.filter(t => matchesTask(t, query) && (!mineOnly || t.assignee === meId)
+    && (assignee === null || (assignee === 'none' ? !t.assignee : t.assignee === assignee))
+    && (!from || t.created >= new Date(from + 'T00:00:00').getTime())
     && (!until || t.created < new Date(new Date(until + 'T00:00:00').setDate(new Date(until + 'T00:00:00').getDate() + 1)).getTime()))
     .sort((a, b) => (oldest ? 1 : -1) * ((a.created || 0) - (b.created || 0)) || a.id.localeCompare(b.id));
   const members = db.members[space.id] || [];
   const myCount = tasks.filter((t) => !t.done && t.assignee === meId).length;
+  const assigneeWho = assignee && assignee !== 'none' ? members.find((m) => m.id === assignee) : null;
+  const assigneeLabel = assignee === 'none' ? 'Без исполнителя' : assigneeWho ? (assigneeWho.name || assigneeWho.email) : '';
+  const dateLabel = from && until ? `${shortDate(from)} – ${shortDate(until)}` : from ? `от ${shortDate(from)}` : until ? `до ${shortDate(until)}` : '';
+  const pickAssigneeFilter = (anchor) => menu(anchor, [
+    { label: 'Все исполнители', icon: 'users', action: () => setFilters({ assignee: null }) },
+    '-',
+    { label: 'Без исполнителя', icon: 'user', action: () => setFilters({ assignee: 'none' }) },
+    ...(members.length ? ['-'] : []),
+    ...members.map((m) => ({ label: m.name || m.email, icon: html`<${MemberAvatar} user=${m} size=${18} />`, action: () => setFilters({ assignee: m.id }) })),
+  ]);
 
   /** Задача → страница: содержимое задачи становится страницей в этом пространстве, задача закрывается. */
   const convert = (t) => {
@@ -745,11 +813,14 @@ function Board({ space, project }) {
       ${readOnly ? null : html`<button class="btn primary task-create-button" onClick=${addTask}><${Icon} name="plus" size=${15} /> Новая задача</button>`}
     </div>
     <div class="task-toolbar">
+      <div class="task-toolbar-search"><${TaskSearch} /></div>
       <div class="seg" aria-label="Вид задач">${[['standard', 'Стандартный', 'list-checks'], ['board', 'Доска', 'kanban'], ['calendar', 'Календарь', 'calendar']].map(([id, title, icon]) => html`<button class=${'seg-btn' + (view === id ? ' on' : '')} aria-pressed=${view === id} onClick=${() => { setView(id); setOpenId(null); }}><${Icon} name=${icon} size=${14} /> ${title}</button>`)}</div>
-      <span class="grow"></span><span class="muted small">Созданы</span>
-      <label class="task-date-filter">с <input type="date" aria-label="Созданы с" value=${from} max=${until || undefined} onChange=${e => setFrom(e.target.value)} /></label>
-      <label class="task-date-filter">по <input type="date" aria-label="Созданы по" value=${until} min=${from || undefined} onChange=${e => setUntil(e.target.value)} /></label>
-      ${from || until ? html`<button class="icon-btn" title="Сбросить даты" onClick=${() => { setFrom(''); setUntil(''); }}><${Icon} name="x" /></button>` : null}
+      <span class="grow"></span>
+      <button class=${'btn task-filter-btn' + (from || until ? ' on' : '')} title="Фильтр по дате создания"
+        onClick=${(e) => popover(e.currentTarget, () => html`<${DateRangePicker} />`, { width: 300 })}>
+        <${Icon} name="calendar" size=${14} /> ${dateLabel || 'Даты'}<${Icon} name="chevron-down" size=${13} /></button>
+      <button class=${'btn task-filter-btn' + (assignee !== null ? ' on' : '')} title="Фильтр по исполнителю" onClick=${(e) => pickAssigneeFilter(e.currentTarget)}>
+        <${Icon} name="user" size=${14} /> ${assigneeLabel || 'Исполнитель'}<${Icon} name="chevron-down" size=${13} /></button>
     </div>
     ${view === 'standard' ? html`<div class="task-split"><div class="task-list">
       <div class="task-list-heading"><b>Все задачи · ${tasks.length}</b><button class="btn small" onClick=${() => setOldest(!oldest)}>${oldest ? 'Сначала старые ↑' : 'Сначала новые ↓'}</button></div>

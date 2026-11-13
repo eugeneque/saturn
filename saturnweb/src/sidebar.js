@@ -362,7 +362,6 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
     { label: 'Настройки Saturn', icon: 'settings', action: () => go({ type: 'settings', id: 'general' }) },
     { label: 'Настроить сайдбар…', icon: 'sliders-horizontal', action: customizeSidebar },
   ], { width: 220 });
-  const meId = S.me()?.id;
   const navRow = (id, icon, title, count, onClick) => html`<button key=${id} class=${'side-row nav-row' + (isOn(route, id) ? ' on' : '')} onClick=${onClick || (() => go({ type: id }))}
       onContextMenu=${ITEMS.some((i) => i.id === id) ? (e) => { e.preventDefault(); menu(e, [{ label: `Скрыть «${title}»`, action: () => setVisible([id], false) }, { label: 'Настроить сайдбар…', action: customizeSidebar }]); } : null}>
     <span class="ico"><${Icon} name=${icon} /></span><span class="grow ellipsis">${title}</span>${count ? html`<span class="nav-count">${count}</span>` : null}</button>`;
@@ -387,13 +386,11 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
   ], { width: 250 });
   const projectNav = (p) => {
     const open = db.tasks.filter((t) => t.projectId === p.id && !t.done && !['failed', 'rejected'].includes(t.status)).length;
-    const mine = db.tasks.filter((t) => t.projectId === p.id && !t.done && !['failed', 'rejected'].includes(t.status) && t.assignee === meId).length;
     const tasksOf = () => go({ type: 'tasks', id: p.id });
     return html`
       <div class="side-group static">Меню проекта</div>
       <button class=${'side-row pill-row' + (isOn(route, 'folder', p.id) ? ' on' : '')} onClick=${() => go({ type: 'folder', id: p.id })}><span class="ico"><${Icon} name="layout-grid" /></span><span class="grow">Обзор</span></button>
       <button class=${'side-row pill-row' + (isOn(route, 'tasks') ? ' on' : '')} onClick=${tasksOf}><span class="ico"><${Icon} name="list-checks" /></span><span class="grow">Задачи</span>${open ? html`<span class="nav-count">${open}</span>` : null}<${Icon} name="chevron-right" class="pill-chev" /></button>
-      ${mine ? html`<button class=${'side-row pill-row' + (isOn(route, 'tasks') && route.mine ? ' on' : '')} onClick=${() => go({ type: 'tasks', id: p.id, mine: true })}><span class="ico"><${Icon} name="user" /></span><span class="grow">Мои задачи</span><span class="nav-count">${mine}</span></button>` : null}
       <div class="side-sep"></div>
       <div class="side-group static"><span class="grow">Структура</span>${plus(p.spaceId, p.id)}</div>
       <div class="proj-tree" ...${dropProps(p.id, p.spaceId, p.id)}>${children(p.spaceId, p.id, 0)}</div>`;
