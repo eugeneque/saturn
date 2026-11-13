@@ -1064,7 +1064,8 @@ body { font-size: 15px; }
 .drawer-tag-input { flex: 1; min-width: 110px; max-width: 100%; border: 0; outline: 0; background: transparent; font-size: 12.5px; color: var(--ink); height: 24px; }
 .drawer-tags .tag-chip { height: auto; min-height: 24px; padding: 3px 8px; white-space: normal; }
 .drawer-tags .tag-chip > span:first-child { min-width: 0; overflow-wrap: anywhere; }
-.drawer-notes { min-height: 84px; resize: vertical; line-height: 1.5; font-size: 13px; }
+.drawer-notes { min-height: 84px; resize: vertical; line-height: 1.5; font-size: 13px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--ink) 3%, transparent); transition: border-color .15s, background .15s; }
+.drawer-notes:focus { border-color: var(--accent); background: var(--surface); outline: none; }
 .drawer-progress { height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--ink) 8%, transparent); overflow: hidden; }
 .drawer-progress span { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width .35s var(--ease); }
 .drawer-subs { display: flex; flex-direction: column; gap: 2px; }
@@ -1342,11 +1343,36 @@ button.head-text:hover { background: var(--hover); }
 .task-status-badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
   background: color-mix(in srgb, var(--tc) 14%, transparent); color: var(--ink); }
 .task-status-btn { gap: 7px; font-weight: 600; }
-.task-files { display: flex; flex-wrap: wrap; gap: 6px; }
-.task-file { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 4px 0 9px; border: 1px solid var(--line); border-radius: 8px; font-size: 12.5px; max-width: 100%; }
-.task-file a { color: var(--ink); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.task-file a:hover { text-decoration: underline; }
-.task-file .icon-btn { width: 20px; height: 20px; }
+/* Вложения: карточки файлов со скачиванием и добавление плиткой с плюсом. */
+.task-files { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.task-file { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 9px 11px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--ink) 3%, transparent); }
+.task-file .file-ico { flex: none; width: 34px; height: 34px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.task-file .file-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
+.task-file .file-name { font-weight: 600; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-file .file-sub { display: flex; gap: 6px; align-items: center; font-size: 11.5px; color: var(--muted); }
+.task-file .file-sub a { color: var(--accent); text-decoration: none; }
+.task-file .file-sub a:hover { text-decoration: underline; }
+.task-file .file-del { width: 20px; height: 20px; flex: none; opacity: 0; }
+.task-file:hover .file-del, .task-file:focus-within .file-del { opacity: 1; }
+.task-file-add { justify-content: center; min-height: 54px; border-style: dashed; background: transparent; color: var(--muted); cursor: pointer; }
+.task-file-add:hover { color: var(--ink); border-color: var(--muted); }
+/* Обложка страницы задач и строка проекта с участниками. */
+.tasks-cover { position: relative; margin-top: 14px; }
+/* Обложка-изображение: картинка ограниченной высоты, положение настраивается. */
+.tasks-cover.has-img { height: 180px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--ink) 22%, transparent); border-radius: 16px;
+  background-color: var(--space); background-position: center var(--pos, center); background-size: cover; background-repeat: no-repeat; }
+/* Кнопка настройки обложки — появляется по наведению, как в референсе. */
+.tasks-cover-actions { position: absolute; top: 12px; right: 12px; z-index: 2; display: flex; gap: 8px; opacity: 0; transition: opacity .15s; }
+.tasks-cover:hover .tasks-cover-actions, .tasks-cover:focus-within .tasks-cover-actions { opacity: 1; }
+.tasks-cover-actions .btn { background: color-mix(in srgb, var(--space) 74%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+/* Полигон виджетов на обложке: сетка ограниченной высоты, виджеты задач добавим позже. */
+.tasks-polygon { position: relative; min-height: 120px; max-height: 240px; overflow: hidden; display: flex; align-items: center; justify-content: center; gap: 8px;
+  border: 1.5px dashed color-mix(in srgb, var(--ink) 22%, transparent); border-radius: 16px; color: var(--muted); font-size: 12.5px; text-align: center; padding: 10px 14px; }
+.tasks-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+.tasks-members { display: inline-flex; align-items: center; border: 0; background: transparent; padding: 0; cursor: pointer; }
+.tasks-members .avatar { margin-left: -7px; box-shadow: 0 0 0 2px var(--surface); border-radius: 50%; }
+.tasks-members .avatar:first-child { margin-left: 0; }
+.tasks-members .avatar.more { background: var(--hover); color: var(--muted); }
 
 
 /* Компактная работа с задачами: узкий список и двухколоночная карточка в духе Jira. */
@@ -1365,13 +1391,57 @@ button.head-text:hover { background: var(--hover); }
 .task-detail-head { display: flex; align-items: flex-start; gap: 12px; }
 .task-detail-heading { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .task-detail-heading .drawer-title { width: 100%; }
-.task-detail-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 220px); gap: 28px; align-items: start; }
-.task-detail-main { min-width: 0; display: flex; flex-direction: column; gap: 20px; }
-.task-detail-main > * { min-width: 0; }
-.task-detail-meta { display: flex; flex-direction: column; gap: 12px; padding-left: 20px; border-left: 1px solid var(--line); }
-.task-detail-meta .drawer-sec { gap: 2px; }
-.task-meta-label { color: var(--muted); font-size: 12px; }
-.task-detail-meta .drawer-row { min-height: 30px; font-size: 12.5px; }
+/* Свойства задачи строками: значок, подпись, значение-кнопка (как в референсе). */
+.tp-props { display: flex; flex-direction: column; padding: 2px 0; }
+.tp-row { display: grid; grid-template-columns: 30px minmax(96px, 140px) minmax(0, 1fr); align-items: center; gap: 8px; min-height: 40px; padding: 1px 0; }
+.tp-ico { display: inline-flex; align-items: center; justify-content: center; color: var(--muted); flex: none; }
+.tp-name { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tp-val { min-width: 0; display: flex; align-items: center; overflow: hidden; }
+.tp-val > * { min-width: 0; }
+.tp-btn { display: flex; align-items: center; gap: 8px; flex: 1; min-height: 32px; padding: 3px 8px; margin: -3px -8px; border: 0; border-radius: 9px; background: transparent; font-size: 13px; color: var(--ink); text-align: left; }
+.tp-btn:hover { background: var(--hover); }
+.tp-btn > .svg-i:last-child, .tp-btn > svg:last-child { color: var(--muted); flex: none; }
+.tp-who { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; }
+.tp-who .ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tp-title-ro { padding: 4px 6px; margin: -4px -6px; overflow-wrap: anywhere; }
+.tp-val .task-status .task-status-btn { border: 0; background: transparent; padding: 3px 8px; margin: -3px -8px; min-height: 32px; }
+.tp-val .task-status .task-status-btn:hover { background: var(--hover); }
+/* Описание — текст в рамке, как в референсе. */
+.tp-notes { margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--ink) 3%, transparent); font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Вкладки разделов задачи. */
+.tp-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); }
+.tp-tab { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; background: transparent; font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; border-radius: 6px 6px 0 0; }
+.tp-tab:hover { color: var(--ink); }
+.tp-tab.on { color: var(--ink); border-bottom-color: var(--ink); }
+.tp-tab .cnt { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-size: 10.5px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+/* Подзадачи: кольцо прогресса и список. */
+.tp-subs { display: flex; flex-direction: column; gap: 6px; }
+.tp-subs-head { display: flex; align-items: center; gap: 10px; padding-bottom: 2px; }
+.tp-ring { display: inline-flex; align-items: center; gap: 8px; }
+.tp-ring b { font-size: 13px; font-weight: 650; color: var(--ink); }
+.tp-sub-ro { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--line); color: transparent; flex: none; }
+.tp-sub-ro.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+/* Комментарии: лента и поле отправки. */
+.tp-comments { display: flex; flex-direction: column; gap: 16px; }
+.tp-comment { display: flex; gap: 10px; min-width: 0; }
+.tp-comment-body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.tp-comment-head { display: flex; align-items: baseline; gap: 8px; }
+.tp-comment-head b { font-size: 13px; }
+.tp-time { color: var(--faint); font-size: 11.5px; }
+.tp-text { font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mention { color: var(--accent); font-weight: 600; background: color-mix(in srgb, var(--accent) 12%, transparent); padding: 0 4px; border-radius: 6px; }
+.tp-composer { display: flex; gap: 8px; }
+.tp-composer .input { flex: 1; }
+/* История: лента событий с аватарами и цитатами. */
+.tp-history { display: flex; flex-direction: column; }
+.tp-event { display: flex; gap: 10px; position: relative; padding-bottom: 18px; min-width: 0; }
+.tp-event::before { content: ''; position: absolute; left: 12px; top: 32px; bottom: 2px; width: 2px; background: var(--line); }
+.tp-event:last-child::before { display: none; }
+.tp-event-body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.tp-event-head { font-size: 13px; line-height: 1.45; }
+.tp-event-head .board-dot { display: inline-block; vertical-align: 1px; margin: 0 2px; }
+.tp-quote { margin: 2px 0 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--ink) 3%, transparent); }
+.tp-quote .tp-text { color: var(--muted); font-size: 12.5px; }
 .task-dates { display: flex; flex-direction: column; gap: 4px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--faint); font-size: 10.5px; line-height: 1.45; }
 /* Единый масштаб контролов в карточке: кнопки и поля 30px — чуть больше чипов (22px). */
 .task-drawer .btn { min-height: 0; height: 30px; padding: 0 12px; font-size: 12.5px; }

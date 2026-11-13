@@ -393,7 +393,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
       <div class="side-group static">Меню проекта</div>
       <button class=${'side-row pill-row' + (isOn(route, 'folder', p.id) ? ' on' : '')} onClick=${() => go({ type: 'folder', id: p.id })}><span class="ico"><${Icon} name="layout-grid" /></span><span class="grow">Обзор</span></button>
       <button class=${'side-row pill-row' + (isOn(route, 'tasks') ? ' on' : '')} onClick=${tasksOf}><span class="ico"><${Icon} name="list-checks" /></span><span class="grow">Задачи</span>${open ? html`<span class="nav-count">${open}</span>` : null}<${Icon} name="chevron-right" class="pill-chev" /></button>
-      ${mine ? html`<button class="side-row pill-row" onClick=${tasksOf}><span class="ico"><${Icon} name="user" /></span><span class="grow">Мои задачи</span><span class="nav-count">${mine}</span></button>` : null}
+      ${mine ? html`<button class=${'side-row pill-row' + (isOn(route, 'tasks') && route.mine ? ' on' : '')} onClick=${() => go({ type: 'tasks', id: p.id, mine: true })}><span class="ico"><${Icon} name="user" /></span><span class="grow">Мои задачи</span><span class="nav-count">${mine}</span></button>` : null}
       <div class="side-sep"></div>
       <div class="side-group static"><span class="grow">Структура</span>${plus(p.spaceId, p.id)}</div>
       <div class="proj-tree" ...${dropProps(p.id, p.spaceId, p.id)}>${children(p.spaceId, p.id, 0)}</div>`;
