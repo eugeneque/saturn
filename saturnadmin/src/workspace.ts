@@ -534,7 +534,7 @@ function prepareTask(owner: string, userId: string, id: string, data: Record<str
     const members = space ? new Set(spaceUsers(owner, space)) : new Set([owner]);
     checkWorkItem(old, data, {
         id, actor: userId, project: project as any, manager: !space || isManager(owner, space, userId),
-        task: (x) => record(owner, 'task', x), isMember: (x) => members.has(x),
+        task: (x) => record(owner, 'task', x), children: (x) => records(owner, 'task').filter((t) => t.parentId === x), isMember: (x) => members.has(x),
     });
     if (!data.projectId) { delete data.number; return; }
     if (old && old.projectId === data.projectId && old.number) { data.number = old.number; return; }

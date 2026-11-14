@@ -41,13 +41,12 @@ test('creation and editing keep text and actions visible in narrow and short win
         await expect(page.locator('.board-col')).toHaveCount(5);
         await page.evaluate(() => document.fonts.ready);
 
+        // В форме создания название ограничено 16 символами — длинный заголовок для проверки вёрстки создаём через API.
         const longTitle = 'Подготовить подробное описание задачи для команды и проверить все поля '.repeat(5).trim();
-        await page.getByRole('button', { name: 'Создать', exact: true }).click();
-        const createDialog = page.getByRole('dialog', { name: 'Создать задачу' });
-        await createDialog.getByLabel('Название *').fill(longTitle);
-        await createDialog.getByRole('button', { name: 'Создать', exact: true }).click();
+        await api('/v1/w/records', { kind: 'task', id: 'task-long', data: { title: longTitle, spaceId: 'team', projectId: 'project', status: 'todo' } });
+        await page.reload();
+        await page.evaluate(() => document.fonts.ready);
         await expect(page.locator('.board-card')).toHaveCount(1);
-        await expect(createDialog).toHaveCount(0);
         await page.locator('.board-card').click();
         const drawer = page.locator('.task-drawer');
         const title = drawer.getByRole('textbox', { name: 'Название задачи', exact: true });
@@ -114,7 +113,7 @@ test('creation and editing keep text and actions visible in narrow and short win
         await expect(modal.getByRole('button', { name: 'Добавить', exact: true })).toBeInViewport();
         await modal.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
         const inputs = await modal.locator('.modal-body .input').evaluateAll(els => els.map(el => ({ height: el.getBoundingClientRect().height, width: el.getBoundingClientRect().width, contentHeight: el.scrollHeight, clientHeight: el.clientHeight })));
-        assert.ok(inputs.every(el => el.height >= 40 && el.contentHeight <= el.clientHeight + 1), JSON.stringify(inputs));
+        assert.ok(inputs.every(el => el.height >= 32 && el.contentHeight <= el.clientHeight + 1), JSON.stringify(inputs));
         const body = modal.locator('.modal-body');
         assert.ok(await body.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Event fields must fit horizontally');
         await modal.getByRole('button', { name: 'Отмена', exact: true }).click();

@@ -25,6 +25,12 @@ const PRIORITY = {
   high: { title: 'Высокий', color: '#FF6B5C' },
 };
 const PRIORITY_ORDER = ['high', 'medium', 'low'];
+/** Значок приоритета: высокий — галочка вверх, средний — «равно», низкий — галочка вниз (как в Jira). */
+const PriorityIcon = ({ p, size = 12 }) => {
+  const meta = PRIORITY[p];
+  if (!meta) return null;
+  return html`<${Icon} name=${p === 'high' ? 'chevron-up' : p === 'medium' ? 'equal' : 'chevron-down'} size=${size} style=${{ color: meta.color }} />`;
+};
 
 /** Ключ группы, подпись и цвет чипа по дедлайну. */
 function dueInfo(t) {
@@ -201,8 +207,8 @@ const pickDue = (anchor, t, patch) => popover(anchor, (close) => html`
   <${DuePicker} value=${t.due} onPick=${(v) => { patch({ due: v }); close(); }} />`, { width: 210 });
 
 const pickPriority = (anchor, current, onPick) => menu(anchor, [
-  ...PRIORITY_ORDER.map((p) => ({ label: PRIORITY[p].title, icon: 'flag', action: () => onPick(p) })),
-  current !== 'none' ? { label: 'Без приоритета', action: () => onPick('none') } : null,
+  ...PRIORITY_ORDER.map((p) => ({ label: PRIORITY[p].title, icon: html`<${PriorityIcon} p=${p} size=${14} />`, action: () => onPick(p) })),
+  current !== 'none' ? { label: 'Без приоритета', icon: 'dot', action: () => onPick('none') } : null,
 ]);
 
 /** Меню выбора исполнителя: участники пространства + «Никто». */
@@ -243,7 +249,7 @@ function BoardCard({ t, index, fresh, members, filter, onOpen, readOnly }) {
       ${t.due ? html`<span class="task-chip" style=${{ '--tc': due.color }} title=${due.overdue ? 'Просрочено' : 'Срок'}>
         <${Icon} name="calendar" size=${10} /> ${due.label}</span>` : null}
       ${pri ? html`<span class="task-chip" style=${{ '--tc': pri.color }} title="Приоритет">
-        <${Icon} name="flag" size=${10} /> ${pri.title}</span>` : null}
+        <${PriorityIcon} p=${t.priority} size=${11} /> ${pri.title}</span>` : null}
       ${subs.length ? html`<span class="task-chip" title="Подзадачи"><${Icon} name="list-checks" size=${10} /> ${subsDone}/${subs.length}</span>` : null}
       <span class="grow"></span>
       <button class="icon-btn board-open" title="Подробнее" onClick=${(e) => { e.stopPropagation(); onOpen(t); }}><${Icon} name="ellipsis" size=${14} /></button>
@@ -274,7 +280,7 @@ function TaskRow({ t, members, selected, onOpen }) {
       <${W.TypeBadge} t=${t} size=${11} />
       ${S.taskKey(t) ? html`<span class="task-key">${S.taskKey(t)}</span>` : null}
       <span class="tli-st">${statusTitle}</span>
-      ${pri ? html`<span class="tli-chip" style=${{ color: pri.color }} title=${'Приоритет: ' + pri.title}><${Icon} name="flag" size=${11} /></span>` : null}
+      ${pri ? html`<span class="tli-chip" style=${{ color: pri.color }} title=${'Приоритет: ' + pri.title}><${PriorityIcon} p=${t.priority} size=${11} /></span>` : null}
       ${t.due ? html`<span class=${'tli-chip' + (due.overdue ? ' overdue' : '')} style=${{ color: due.color }} title=${due.overdue ? 'Просрочено' : 'Срок'}><${Icon} name="calendar" size=${11} />${due.label}</span>` : null}
       ${subs.length ? html`<span class="tli-chip" title="Подзадачи"><${Icon} name="list-checks" size=${11} />${subs.filter((x) => x.done).length}/${subs.length}</span>` : null}
       ${comments ? html`<span class="tli-chip" title="Комментарии"><${Icon} name="message-square" size=${11} />${comments}</span>` : null}
@@ -521,9 +527,9 @@ function Drawer({ t, space, close, onConvert, readOnly, inline = false, onOpen }
         <//>
         <${Prop} icon="flag" label="Приоритет">
           ${readOnly
-            ? (pri ? html`<span class="task-chip" style=${{ '--tc': pri.color }}><${Icon} name="flag" size=${11} /> ${pri.title}</span>` : html`<span class="faint">Без приоритета</span>`)
+            ? (pri ? html`<span class="task-chip" style=${{ '--tc': pri.color }}><${PriorityIcon} p=${t.priority} size=${11} /> ${pri.title}</span>` : html`<span class="faint">Без приоритета</span>`)
             : html`<${PropBtn} onClick=${(e) => pickPriority(e.currentTarget, t.priority, (p) => patch({ priority: p }))}>
-                ${pri ? html`<span class="task-chip" style=${{ '--tc': pri.color }}><${Icon} name="flag" size=${11} /> ${pri.title}</span>` : html`<span class="faint">Без приоритета</span>`}
+                ${pri ? html`<span class="task-chip" style=${{ '--tc': pri.color }}><${PriorityIcon} p=${t.priority} size=${11} /> ${pri.title}</span>` : html`<span class="faint">Без приоритета</span>`}
               </${PropBtn}>`}
         <//>
         <${Prop} icon="kanban" label="Проект">
@@ -638,6 +644,20 @@ const pickTemplate = (anchor, current, onPick, project) => menu(anchor, [
 
 // MARK: - Создание задачи
 
+/** Выпадающий список в форме: кнопка с иконкой текущего значения; пункты меню — с иконками и галочкой у выбранного. */
+function FormDrop({ value, options, onPick, ariaLabel }) {
+  const current = options.find((o) => o.id === value) || options[0];
+  const open = (e) => menu(e.currentTarget, options.map((o) => ({ label: o.label, icon: o.icon, key: o.id === current?.id ? '✓' : null, action: () => onPick(o.id) })), { width: 220 });
+  return html`<button type="button" class="input task-form-drop" aria-label=${ariaLabel} title=${current?.label} onClick=${open}>
+    ${current?.icon}<span class="ellipsis">${current?.label}</span><${Icon} name="chevron-down" size=${13} class="task-form-drop-caret" />
+  </button>`;
+}
+/** Приоритеты формы: «Без приоритета» + значения с фирменными значками. */
+const PRIORITY_FORM = [
+  { id: 'none', label: 'Без приоритета', icon: html`<${Icon} name="dot" size=${14} style=${{ color: 'var(--muted)' }} />` },
+  ...PRIORITY_ORDER.map((p) => ({ id: p, label: PRIORITY[p].title, icon: html`<${PriorityIcon} p=${p} size=${14} />` })),
+];
+
 function CreateTaskForm({ spaceId, projectId, onAdd, close }) {
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
@@ -645,7 +665,7 @@ function CreateTaskForm({ spaceId, projectId, onAdd, close }) {
   const [template, setTemplate] = useState('');
   const project = S.folder(projectId);
   const types = W.enabledTypes(project);
-  const [type, setType] = useState(types[0]);
+  const [type, setType] = useState(types.includes('task') ? 'task' : types[0]);
   const [fields, setFields] = useState({});
   const [tags, setTags] = useState([]);
   // Шаблоны проекта — «p:id» (тип, поля, значения), встроенные шаблоны описания — «b:id».
@@ -690,23 +710,23 @@ function CreateTaskForm({ spaceId, projectId, onAdd, close }) {
     close();
   };
   return html`<form class="task-create-form" role="dialog" aria-modal="true" aria-labelledby="create-task-title" onSubmit=${submit}>
-    <div class="modal-head"><div class="task-modal-title" id="create-task-title">${type === 'task' ? 'Создать задачу' : `Создать: ${W.typeMeta(type, project).title.toLowerCase()}`}</div><p class="muted small">Заполните основные поля — остальное можно добавить на странице задачи.</p></div>
-    <div class="modal-body col">
-      <label class="task-form-field"><span>Шаблон</span><select class="input" value=${template} aria-label="Шаблон" onChange=${(e) => applyTemplate(e.target.value)}>
+    <div class="modal-head task-create-head">
+      <div class="task-create-head-main"><div class="task-modal-title" id="create-task-title">Создание задачи</div><p class="muted small">Заполните основные поля — остальное можно добавить на странице задачи.</p></div>
+      <label class="task-form-field task-create-tpl"><span>Шаблон</span><select class="input" value=${template} aria-label="Шаблон" onChange=${(e) => applyTemplate(e.target.value)}>
         <option value="">Без шаблона</option>
         ${project?.templates?.length ? html`<optgroup label="Шаблоны проекта">${project.templates.filter((x) => types.includes(x.type)).map((tpl) => html`<option value=${'p:' + tpl.id}>${tpl.name}</option>`)}</optgroup>` : null}
         <optgroup label="Описание">${TASK_TEMPLATES.map((tpl) => html`<option value=${'b:' + tpl.id}>${tpl.title}</option>`)}</optgroup>
       </select></label>
-      ${types.length > 1 ? html`<div class="task-form-field"><span>Тип</span><div class="wi-type-pick" role="radiogroup" aria-label="Тип элемента">
-        ${types.map((id) => html`<button type="button" role="radio" aria-checked=${type === id} class=${'wi-type-opt' + (type === id ? ' on' : '')} onClick=${() => setType(id)}><${W.TypeBadge} type=${id} p=${project} label /></button>`)}</div></div>` : null}
-      <label class="task-form-field"><span>Название <b>*</b></span><input class="input" name="title" value=${title} required maxlength="500"
-        placeholder="Что нужно сделать?" autofocus onInput=${(e) => setTitle(e.target.value)} /></label>
+    </div>
+    <div class="modal-body col">
+      ${types.length > 1 ? html`<div class="task-form-field"><span>Тип</span><${FormDrop} ariaLabel="Тип элемента" value=${type} onPick=${setType}
+        options=${types.map((id) => ({ id, label: W.typeMeta(id, project).title, icon: html`<${W.TypeBadge} type=${id} p=${project} size=${13} />` }))} /></div>` : null}
+      <label class="task-form-field"><span>Название <b>*</b></span><input class="input" name="title" value=${title} required maxlength="16"
+        autofocus onInput=${(e) => setTitle(e.target.value)} /></label>
       <label class="task-form-field"><span>Описание${required.has('notes') ? html` <b>*</b>` : ''}</span><textarea class="textarea" name="notes" rows="5" value=${notes} required=${required.has('notes')}
-        placeholder="Контекст, ожидаемый результат, полезные ссылки…" onInput=${(e) => setNotes(e.target.value)}></textarea></label>
+        onInput=${(e) => setNotes(e.target.value)}></textarea></label>
       <div class="task-form-grid">
-        <label class="task-form-field"><span>Приоритет${required.has('priority') ? html` <b>*</b>` : ''}</span><select class="input" name="priority" value=${priority} onChange=${(e) => setPriority(e.target.value)}>
-          <option value="none">Без приоритета</option>${PRIORITY_ORDER.map((p) => html`<option value=${p}>${PRIORITY[p].title}</option>`)}
-        </select></label>
+        <div class="task-form-field"><span>Приоритет${required.has('priority') ? html` <b>*</b>` : ''}</span><${FormDrop} ariaLabel="Приоритет" value=${priority} onPick=${setPriority} options=${PRIORITY_FORM} /></div>
         <label class="task-form-field"><span>Срок выполнения${required.has('due') ? html` <b>*</b>` : ''}</span><input class="input" type="date" name="due" required=${required.has('due')} /></label>
         <label class="task-form-field"><span>Исполнитель${required.has('assignee') ? html` <b>*</b>` : ''}</span><select class="input" name="assignee" required=${required.has('assignee')}>
           <option value="">Никто</option>${(S.db.members[spaceId] || []).map((m) => html`<option value=${m.id}>${m.name || m.email}</option>`)}</select></label>
@@ -724,7 +744,7 @@ function CreateTaskForm({ spaceId, projectId, onAdd, close }) {
   </form>`;
 }
 
-const createTaskDialog = (spaceId, projectId, onAdd) => modal((close) => html`<${CreateTaskForm} spaceId=${spaceId} projectId=${projectId} onAdd=${onAdd} close=${close} />`);
+const createTaskDialog = (spaceId, projectId, onAdd) => modal((close) => html`<${CreateTaskForm} spaceId=${spaceId} projectId=${projectId} onAdd=${onAdd} close=${close} />`, { size: 'task' });
 
 // MARK: - Доска
 
@@ -858,7 +878,7 @@ function Board({ space, project }) {
   const submitQuick = () => {
     const v = quickTitle.trim();
     if (!v) { setQuick(null); return; }
-    const type = W.enabledTypes(project)[0];
+    const type = W.enabledTypes(project).includes('task') ? 'task' : W.enabledTypes(project)[0];
     const t = S.createTask({ title: v, type, status: W.initialOf(type, project), spaceId: space.id, projectId: filter });
     setQuick(null); setOpenId(t.id);
   };

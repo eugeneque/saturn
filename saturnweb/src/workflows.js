@@ -344,8 +344,9 @@ export function pickIcon(anchor, current, onPick) {
     class=${'wf-icon' + (name === current ? ' on' : '')} title=${name} onClick=${() => { close(); onPick(name); }}><${Icon} name=${name} size=${16} /></button>`)}</div>`, { width: 236 });
 }
 
-/** Новый тип: название, затем таскфлоу — существующий или копия встроенного цикла задачи. */
-export async function addCustomType(p) {
+/** Новый тип: название, затем таскфлоу — существующий или копия встроенного цикла задачи.
+ *  После создания сразу открывается выбор значка: у пользовательского типа он свой. */
+export async function addCustomType(p, anchor) {
   const name = await promptBox('Новый тип элемента', '', { ok: 'Создать', placeholder: 'Например, «Испытание» или «Заявка заказчика»' });
   if (!name?.trim()) return;
   let workflows = list(p.workflows);
@@ -354,6 +355,10 @@ export async function addCustomType(p) {
   const t = { id: uid('t'), name: name.trim().slice(0, 60), icon: W.TYPE_ICONS[(list(p.customTypes).length + 2) % W.TYPE_ICONS.length], color: W.COLORS[list(p.customTypes).length % W.COLORS.length], workflow: wid };
   const types = list(p.types).length ? [...p.types, t.id] : [];
   D.updateFolder(p.id, { workflows, customTypes: [...list(p.customTypes), t], types });
+  if (anchor) pickIcon(anchor, t.icon, (icon) => {
+    const cur = D.folder(p.id);
+    D.updateFolder(p.id, { customTypes: list(cur.customTypes).map((x) => (x.id === t.id ? { ...x, icon } : x)) });
+  });
 }
 
 export function CustomTypeCard({ p, t, can, enabled, onToggle, children }) {
@@ -375,6 +380,7 @@ export function CustomTypeCard({ p, t, can, enabled, onToggle, children }) {
           onBlur=${(e) => { const v = e.target.value.trim(); if (v && v !== t.name) patch({ name: v }); }} onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); }} />
         ${can ? html`<button class="icon-btn" title="Удалить тип" onClick=${remove}><${Icon} name="trash-2" size=${14} /></button>` : null}
       </div>
+      <span class="wi-kind-tag">Пользовательский</span>
       <div class="wf-swatches">${W.COLORS.map((c) => html`<button key=${c} disabled=${!can} class=${'wf-swatch' + (t.color === c ? ' on' : '')} style=${{ background: c }} aria-label=${'Цвет ' + c} onClick=${() => patch({ color: c })}></button>`)}</div>
     </div>
     <div class="wi-type-body">${children}</div>

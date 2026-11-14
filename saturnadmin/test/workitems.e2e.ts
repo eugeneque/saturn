@@ -74,11 +74,12 @@ test('рабочие элементы: типы, поля, связи, табл�
         await expect(drawer.locator('.wi-relations')).toContainText('Прогон точности');
         if (SHOTS) await page.screenshot({ path: join(SHOTS, '1-drawer.png') });
 
-        // Создание дефекта: тип в форме, версия обязательна.
+        // Создание ошибки: тип в форме (выпадающий список), версия обязательна.
         await page.getByRole('button', { name: 'Новая задача' }).click();
         const dialog = page.getByRole('dialog');
-        await dialog.getByRole('radio', { name: 'Дефект' }).click();
-        await expect(dialog.getByText('Создать: дефект')).toBeVisible();
+        await dialog.getByRole('button', { name: 'Тип элемента' }).click();
+        await page.locator('.pop').getByRole('button', { name: 'Ошибка', exact: true }).click();
+        await expect(dialog.getByRole('button', { name: 'Тип элемента' })).toContainText('Ошибка');
         await dialog.getByLabel('Название *').fill('Нет связи по PLC');
         await dialog.getByLabel(/Версия/).selectOption({ label: 'ПО 2.0' });
         if (SHOTS) await page.screenshot({ path: join(SHOTS, '2-create.png') });
@@ -96,7 +97,7 @@ test('рабочие элементы: типы, поля, связи, табл�
         await expect(page.locator('.wi-table tbody tr')).toHaveCount(1);
         await expect(page.locator('.wi-table')).toContainText('Самодиагностика');
         await page.getByRole('button', { name: 'Сохранённые фильтры' }).click();
-        await page.locator('.pop').getByRole('button', { name: 'Открытые дефекты по версиям' }).click();
+        await page.locator('.pop').getByRole('button', { name: 'Открытые ошибки по версиям' }).click();
         await expect(page.locator('.wi-group-row')).toHaveText([/ПО 1\.0.*· 1/, /ПО 2\.0.*· 1/]);
         if (SHOTS) await page.screenshot({ path: join(SHOTS, '3-table.png') });
 
@@ -136,7 +137,7 @@ test('рабочие элементы: типы, поля, связи, табл�
         await settings.getByRole('button', { name: 'Атрибуты' }).click();
         await expect(settings.getByLabel('Заказчик')).toHaveValue('Россети');
         await settings.getByRole('button', { name: 'Типы и правила' }).click();
-        await expect(settings.locator('.wi-type-card')).toHaveCount(6);
+        await expect(settings.locator('.wi-type-card')).toHaveCount(9);
         await settings.getByLabel('Тип Релиз').uncheck();
         await settings.getByRole('button', { name: 'Сохранить', exact: true }).click();
         await expect.poll(async () => (await api('/v1/w/bootstrap')).folder.find((f: any) => f.id === 'mtr').types).not.toContain('release');

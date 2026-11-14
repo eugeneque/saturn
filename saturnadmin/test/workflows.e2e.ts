@@ -60,7 +60,7 @@ test('свой тип со значком, схема пути статусов,
         const card = settings.locator('.wi-type-card').filter({ has: page.getByLabel('Тип Испытание') });
         await expect(card).toBeVisible();
         await card.getByLabel('Сменить значок типа').click();
-        await expect(page.locator('.wf-icon')).toHaveCount(20);
+        await expect(page.locator('.wf-icon')).toHaveCount(23);
         await page.locator('.wf-icon[title="cpu"]').click();
         await saveSettings();
         await expect.poll(async () => (await project()).customTypes?.[0]?.icon).toBe('cpu');
@@ -133,7 +133,7 @@ test('свой тип со значком, схема пути статусов,
         await page.getByRole('button', { name: 'Новая задача' }).click();
         const dialog = page.getByRole('dialog');
         await dialog.getByLabel('Шаблон').selectOption({ label: 'Протокол испытаний' });
-        await expect(dialog.getByRole('radio', { name: 'Испытание' })).toHaveAttribute('aria-checked', 'true');
+        await expect(dialog.getByRole('button', { name: 'Тип элемента' })).toContainText('Испытание');
         await expect(dialog.getByLabel('Название *')).toHaveValue('Испытание на климатику');
         await expect(dialog.getByLabel('Поле «Температура»')).toHaveValue('23');
         await dialog.getByRole('button', { name: 'Создать', exact: true }).click();

@@ -54,8 +54,8 @@ test('project tasks stay scoped across navigation and reload', { timeout: 90_000
         await expect(page.getByTitle('Проекты пространства')).toBeVisible();
         await expect(page.getByRole('button', { name: 'Все', exact: true })).toHaveCount(0);
         await page.getByRole('button', { name: 'Создать', exact: true }).click();
-        await page.getByRole('dialog', { name: 'Создать задачу' }).getByLabel('Название *').fill('Новая в A');
-        await page.getByRole('dialog', { name: 'Создать задачу' }).getByRole('button', { name: 'Создать', exact: true }).click();
+        await page.getByRole('dialog', { name: 'Создание задачи' }).getByLabel('Название *').fill('Новая в A');
+        await page.getByRole('dialog', { name: 'Создание задачи' }).getByRole('button', { name: 'Создать', exact: true }).click();
         await expect.poll(async () => (await api('/v1/w/bootstrap')).task.find((t: any) => t.title === 'Новая в A')?.projectId).toBe('project');
         await page.reload();
         await expect(page.locator('.board-card')).toHaveCount(2);

@@ -11,10 +11,13 @@ import * as D from './settingsdraft.js';
 // MARK: - Справочники
 
 export const TYPES = {
-  task: { title: 'Задача', plural: 'Задачи', icon: 'circle-check', color: '#1F8A8A' },
+  epic: { title: 'Сборник', plural: 'Сборники', icon: 'zap', color: '#8F80FF' },
+  story: { title: 'История', plural: 'Истории', icon: 'bookmark', color: '#30A46C' },
+  task: { title: 'Задача', plural: 'Задачи', icon: 'square-check', color: '#1F8A8A' },
+  defect: { title: 'Ошибка', plural: 'Ошибки', icon: 'bug', color: '#FF6B5C' },
+  subtask: { title: 'Подзадача', plural: 'Подзадачи', icon: 'blocks', color: '#4DA8FF' },
   requirement: { title: 'Требование', plural: 'Требования', icon: 'scroll', color: '#4D7CDB' },
   clarification: { title: 'Запрос уточнения', plural: 'Запросы уточнения', icon: 'message-circle-question', color: '#8F80FF' },
-  defect: { title: 'Дефект', plural: 'Дефекты', icon: 'triangle-alert', color: '#FF6B5C' },
   testrun: { title: 'Тест-прогон', plural: 'Тест-прогоны', icon: 'badge-check', color: '#30A46C' },
   release: { title: 'Релиз', plural: 'Релизы', icon: 'package-open', color: '#D9751B' },
 };
@@ -48,7 +51,7 @@ const STATUS_BY_TYPE = { testrun: { error: 'Провален' } };
 export const CATEGORIES = { queue: 'Очередь', active: 'В работе', done: 'Готово', closed: 'Закрыто без результата' };
 const CAT_ICON = { queue: 'rotate-cw', active: 'play', done: 'circle-check', closed: 'x' };
 /** Значки собственных типов (тот же набор проверяет сервер). */
-export const TYPE_ICONS = ['circle-check', 'flag', 'star', 'zap', 'bookmark', 'code', 'cpu', 'database', 'shield', 'puzzle', 'sparkles', 'triangle-alert', 'scroll', 'package-open', 'user', 'timer', 'layers', 'palette', 'list-checks', 'wand-sparkles'];
+export const TYPE_ICONS = ['square-check', 'bug', 'blocks', 'circle-check', 'flag', 'star', 'zap', 'bookmark', 'code', 'cpu', 'database', 'shield', 'puzzle', 'sparkles', 'triangle-alert', 'scroll', 'package-open', 'user', 'timer', 'layers', 'palette', 'list-checks', 'wand-sparkles'];
 export const COLORS = ['#1F8A8A', '#4D7CDB', '#8F80FF', '#FF6B5C', '#30A46C', '#D9751B', '#E0A21B', '#4DA8FF', '#D6409F', '#8E8E93'];
 
 /** Проект задачи и поиск собственных типов и статусов: сначала в проекте, затем во всех проектах (id уникальны). */
@@ -78,10 +81,45 @@ export const statusOf = (t) => (STATUS[t?.status] || customStatus(t?.status, pro
 export const categoryOf = (t) => statusMeta(statusOf(t), projOf(t)).cat || 'queue';
 export const isOpen = (t) => ['queue', 'active'].includes(categoryOf(t));
 
+/** Ярус типа в иерархии элементов: сборник → истории → обычные типы → подзадачи. */
+export const tierOf = (type) => (type === 'epic' ? 'epic' : type === 'story' ? 'story' : type === 'subtask' ? 'sub' : 'standard');
+/**
+ * Правило вложенности (зеркало серверного): сборник — сборник задач, содержащий истории; история включает
+ * задачи и ошибки, в том числе собственные типы проекта; подзадача — лист и входит в обычный тип.
+ * Возвращает текст ошибки или null, если вложение разрешено.
+ */
+export const hierarchyError = (parentType, childType) => {
+  const pt = tierOf(parentType || 'task');
+  const ct = tierOf(childType);
+  if (ct === 'epic') return 'Сборник не входит в другие элементы';
+  if (ct === 'story') return pt === 'epic' ? null : 'История входит в сборник';
+  if (ct === 'sub') return pt === 'standard' ? null : 'Подзадача входит в задачу или ошибку';
+  if (pt === 'epic') return 'Сборник включает истории';
+  if (pt === 'sub') return 'Подзадача не включает другие элементы';
+  return null;
+};
+
 const T = (to, label, icon, primary) => ({ to, label, icon, primary });
 /** Жизненный цикл: разрешённые переходы из каждого статуса. Первый — основной. */
 export const WORKFLOWS = {
+  epic: { initial: 'planned', transitions: {
+    planned: [T('progress', 'Взять в работу', 'play', true)],
+    progress: [T('done', 'Выполнен', 'circle-check', true), T('planned', 'Вернуть в план', 'rotate-cw')],
+    done: [T('progress', 'Вернуть в работу', 'rotate-cw')],
+  } },
+  story: { initial: 'todo', transitions: {
+    todo: [T('progress', 'Взять в работу', 'play', true)],
+    progress: [T('done', 'Выполнена', 'circle-check', true), T('todo', 'Вернуть в очередь', 'rotate-cw')],
+    done: [T('progress', 'Переоткрыть', 'rotate-cw')],
+  } },
   task: { initial: 'todo', transitions: {
+    todo: [T('progress', 'Взять в работу', 'play', true)],
+    progress: [T('done', 'Выполнено', 'circle-check', true), T('error', 'Ошибки', 'triangle-alert'), T('failed', 'Не выполнено', 'x'),
+      T('rejected', 'Отклонено', 'hand'), T('todo', 'Вернуть в очередь', 'rotate-cw')],
+    error: [T('progress', 'Взять в работу', 'play', true)],
+    done: [T('todo', 'Переоткрыть', 'rotate-cw')], failed: [T('todo', 'Переоткрыть', 'rotate-cw')], rejected: [T('todo', 'Переоткрыть', 'rotate-cw')],
+  } },
+  subtask: { initial: 'todo', transitions: {
     todo: [T('progress', 'Взять в работу', 'play', true)],
     progress: [T('done', 'Выполнено', 'circle-check', true), T('error', 'Ошибки', 'triangle-alert'), T('failed', 'Не выполнено', 'x'),
       T('rejected', 'Отклонено', 'hand'), T('todo', 'Вернуть в очередь', 'rotate-cw')],
@@ -207,13 +245,14 @@ const Btn = ({ onClick, children }) => html`<button class="tp-btn" onClick=${onC
 const Faint = ({ children }) => html`<span class="faint">${children}</span>`;
 
 /** Выбор элемента пространства: поиск по ключу и названию, с фильтром допустимых. */
-export function pickItem(anchor, { spaceId, exclude = [], title = 'Найти элемент', onPick }) {
-  popover(anchor, (close) => html`<${ItemPicker} spaceId=${spaceId} exclude=${exclude} title=${title} onPick=${(t) => { close(); onPick(t); }} />`, { width: 340 });
+export function pickItem(anchor, { spaceId, exclude = [], title = 'Найти элемент', accept, onPick }) {
+  popover(anchor, (close) => html`<${ItemPicker} spaceId=${spaceId} exclude=${exclude} title=${title} accept=${accept} onPick=${(t) => { close(); onPick(t); }} />`, { width: 340 });
 }
-function ItemPicker({ spaceId, exclude, title, onPick }) {
+function ItemPicker({ spaceId, exclude, title, accept, onPick }) {
   const [q, setQ] = useState('');
   const words = q.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
   const list = S.db.tasks.filter((t) => t.spaceId === spaceId && !exclude.includes(t.id)
+    && (!accept || accept(t))
     && words.every((w) => `${S.taskKey(t)} ${t.title}`.toLocaleLowerCase().includes(w))).slice(0, 30);
   return html`<div class="col wi-picker">
     <input class="input" autofocus placeholder=${title + ': ключ или название'} aria-label=${title} value=${q} onInput=${(e) => setQ(e.target.value)}
@@ -233,7 +272,11 @@ export function WorkProps({ t, space, project, readOnly, patch }) {
   const ver = version(project, t.versionId);
   const cat = category(project, t.categoryId);
   const types = enabledTypes(project);
-  const changeType = (e) => menu(e.currentTarget, types.map((id) => ({ label: typeMeta(id, project).title, icon: typeMeta(id, project).icon, action: async () => {
+  const children = S.db.tasks.filter((x) => x.parentId === t.id);
+  const typeBlockReason = (id) => (parent && hierarchyError(typeOf(parent), id)) || children.map((k) => hierarchyError(id, typeOf(k))).find(Boolean) || '';
+  const changeType = (e) => menu(e.currentTarget, types.map((id) => ({ label: typeMeta(id, project).title, icon: typeMeta(id, project).icon, disabled: id === type || !!typeBlockReason(id),
+    title: typeBlockReason(id) || undefined,
+    action: async () => {
     if (id === type) return;
     const init = initialOf(id, project);
     if (await confirmBox('Сменить тип?', `Статус станет начальным для типа «${typeMeta(id, project).title}»: «${statusTitle(init, id, project)}».`, { ok: 'Сменить', danger: false }))
@@ -248,7 +291,7 @@ export function WorkProps({ t, space, project, readOnly, patch }) {
       ${readOnly ? (parent ? html`<span class="ellipsis">${S.taskKey(parent)} ${parent.title}</span>` : html`<${Faint}>Нет</${Faint}>`)
         : html`<${Btn} onClick=${(e) => {
           const descendants = (id) => S.db.tasks.filter((x) => x.parentId === id).flatMap((x) => [x.id, ...descendants(x.id)]);
-          const items = [{ label: 'Выбрать родителя…', icon: 'search', action: () => pickItem(e.target.closest('.tp-btn') || e.target, { spaceId: t.spaceId, exclude: [t.id, ...descendants(t.id)], title: 'Родитель', onPick: (x) => patch({ parentId: x.id }) }) }];
+          const items = [{ label: 'Выбрать родителя…', icon: 'search', action: () => pickItem(e.target.closest('.tp-btn') || e.target, { spaceId: t.spaceId, exclude: [t.id, ...descendants(t.id)], title: 'Родитель', accept: (x) => !hierarchyError(typeOf(x), type), onPick: (x) => patch({ parentId: x.id }) }) }];
           if (parent) items.push({ label: 'Убрать родителя', icon: 'x', action: () => patch({ parentId: null }) });
           menu(e.currentTarget, items);
         }}>${parent ? html`<span class="ellipsis"><span class="task-key">${S.taskKey(parent)}</span> ${parent.title}</span>` : html`<${Faint}>Нет</${Faint}>`}</${Btn}>`}
@@ -306,6 +349,7 @@ export function RelationsPanel({ t, readOnly, patch, onOpen }) {
   const add = (anchor) => menu(anchor, Object.entries(RELATIONS).map(([type, m]) => ({ label: m.title + '…', icon: m.icon, action: () =>
     pickItem(anchor, { spaceId: t.spaceId, exclude: [t.id], title: m.title, onPick: (x) => patch({ relations: [...(t.relations || []), { type, to: x.id }] }) }) })));
   const addChild = (anchor) => pickItem(anchor, { spaceId: t.spaceId, exclude: [t.id, t.parentId].filter(Boolean), title: 'Дочерний элемент',
+    accept: (x) => !hierarchyError(typeOf(t), typeOf(x)),
     onPick: (x) => S.updateTask(x.id, { parentId: t.id }) });
   const item = (x, extra) => html`<div class="wi-rel">
     <${TypeBadge} t=${x} />
@@ -355,7 +399,7 @@ export const GROUPS = { none: 'Без группировки', type: 'Тип', s
 const BUILTIN_VIEWS = [
   { id: 'all', name: 'Все элементы', filters: {}, groupBy: 'none' },
   { id: 'req-untested', name: 'Требования без проверок', filters: { type: 'requirement', untested: true }, groupBy: 'none' },
-  { id: 'open-defects', name: 'Открытые дефекты по версиям', filters: { type: 'defect', state: 'open' }, groupBy: 'versionId' },
+  { id: 'open-defects', name: 'Открытые ошибки по версиям', filters: { type: 'defect', state: 'open' }, groupBy: 'versionId' },
   { id: 'by-type', name: 'Открытое по типам', filters: { state: 'open' }, groupBy: 'type' },
 ];
 export const viewsOf = (p) => [...BUILTIN_VIEWS, ...(p?.views || [])];
@@ -654,7 +698,7 @@ export function TypesAndRules({ p, can }) {
     const cur = list(cfg[type]?.required);
     D.updateFolder(p.id, { typeConfig: { ...cfg, [type]: { ...cfg[type], required: cur.includes(key) ? cur.filter((x) => x !== key) : [...cur, key] } } });
   };
-  const rule = (key, value) => D.updateFolder(p.id, { rules: { statusOwnerOnly: false, approveModerators: false, restrictedTypes: [], ...rules, [key]: value } });
+  const rule = (key, value) => D.updateFolder(p.id, { rules: { statusOwnerOnly: false, approveModerators: false, editCreatorOnly: false, restrictedTypes: [], ...rules, [key]: value } });
 
   const details = (id) => html`
     <div class="wi-type-flow">
@@ -664,22 +708,25 @@ export function TypesAndRules({ p, can }) {
     ${types.includes(id) ? html`<${TypeReqPanel} id=${id} can=${can} cur=${list(cfg[id]?.required)} restricted=${list(rules.restrictedTypes).includes(id)}
       restrictedTypes=${list(rules.restrictedTypes)} onToggleReq=${toggleReq} onToggleRestricted=${(v) => rule('restrictedTypes', v)} />` : null}`;
 
-  return html`<${Section} title="Типы элементов и жизненный цикл" hint="У каждого типа — свой таскфлоу: встроенный цикл или схема из блоков. Свои типы получают название, значок и цвет. Обязательные поля проверяются при создании элемента и при попытке их очистить.">
+  return html`<${Section} title="Типы элементов и жизненный цикл" hint="Системные типы одинаковы во всех проектах, свои типы — пользовательские: им задают название, значок и цвет. Пользовательские типы относятся к обычному ярусу иерархии: их элементы входят в истории и могут включать подзадачи. Иерархия: Сборник → История → Задача/Ошибка → Подзадача. У каждого типа — свой таскфлоу: встроенный цикл или схема из блоков. Обязательные поля проверяются при создании элемента и при попытке их очистить.">
     <div class="wi-types">${TYPE_IDS.map((id) => html`<div key=${id} class=${'wi-type-card' + (types.includes(id) ? ' on' : '')}>
       <div class="wi-type-id">
         <label class="wi-check wi-type-title"><input type="checkbox" disabled=${!can} checked=${types.includes(id)} onChange=${() => toggleType(id)} aria-label=${'Тип ' + TYPES[id].title} />
           <${TypeBadge} type=${id} label /></label>
+        <span class="wi-kind-tag">Системный</span>
       </div>
       <div class="wi-type-body">${details(id)}</div>
     </div>`)}
     ${list(p.customTypes).map((t) => html`<${WF.CustomTypeCard} key=${t.id} p=${p} t=${t} can=${can} enabled=${types.includes(t.id)} onToggle=${() => toggleType(t.id)}>${details(t.id)}<//>`)}</div>
-    ${can ? html`<div><button class="btn" onClick=${() => WF.addCustomType(p)}><${Icon} name="plus" size=${14} /> Свой тип</button></div>` : null}
+    ${can ? html`<div><button class="btn" onClick=${(e) => WF.addCustomType(p, e.currentTarget)}><${Icon} name="plus" size=${14} /> Свой тип</button></div>` : null}
     <div class="drawer-label">Правила проекта</div>
     <div class="set-group">
       <div class="set-row"><div class="grow"><div>Статус меняет только владелец элемента</div><div>Исполнитель (а без него — автор), Архитектор или Модератор</div></div>
         <${Toggle} on=${!!rules.statusOwnerOnly} label="Статус меняет только владелец элемента" disabled=${!can} onChange=${(v) => rule('statusOwnerOnly', v)} /></div>
       <div class="set-row"><div class="grow"><div>Подтверждают и закрывают элементы только Архитектор и Модераторы</div><div>Не распространяется на обычные задачи</div></div>
         <${Toggle} on=${!!rules.approveModerators} label="Подтверждают и закрывают только Архитектор и Модераторы" disabled=${!can} onChange=${(v) => rule('approveModerators', v)} /></div>
+      <div class="set-row"><div class="grow"><div>Редактирует только автор элемента</div><div>Остальные участники видят элемент, но не могут его менять; исключение — Архитектор и Модераторы</div></div>
+        <${Toggle} on=${!!rules.editCreatorOnly} label="Редактирует только автор элемента" disabled=${!can} onChange=${(v) => rule('editCreatorOnly', v)} /></div>
     </div>
   <//>`;
 }

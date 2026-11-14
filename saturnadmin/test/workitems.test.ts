@@ -166,6 +166,29 @@ test('вебхуки: подписанные события о задачах и
     assert.equal((await call('/v1/w/projects/meter/webhooks/log')).log.length, 3);
 });
 
+test('редактировать элемент может только его автор', async () => {
+    await call('/v1/w/records', { kind: 'folder', id: 'edits', data: { spaceId: 'team', parentId: null, name: 'Авторство', type: 'project', code: 'EDT', rules: { editCreatorOnly: true } } });
+    const p0 = (await call('/v1/w/bootstrap')).folder.find((f: any) => f.id === 'edits');
+    // Участник без роли не меняет правила проекта.
+    await assert.rejects(call('/v1/w/records', { kind: 'folder', id: 'edits', data: { ...p0, rules: { editCreatorOnly: false } } }, dev), { status: 403 });
+    const putE = (id: string, data: object, auth = owner) => call('/v1/w/records', { kind: 'task', id, data: { spaceId: 'team', projectId: 'edits', ...data } }, auth);
+    const a1 = await putE('a1', { title: 'Чужая задача' });
+    // Не автор не правит элемент: ни поле, ни статус, ни комментарий.
+    await assert.rejects(putE('a1', { ...a1, title: 'Взлом' }, dev), /автор/);
+    await assert.rejects(putE('a1', { ...a1, status: 'progress' }, dev), /автор/);
+    await assert.rejects(putE('a1', { ...a1, comments: [{ id: 'k1', text: 'привет' }] }, dev), /автор/);
+    // Автор правит свой элемент.
+    assert.equal((await putE('a1', { ...a1, title: 'Переименовано автором' })).title, 'Переименовано автором');
+    // Модератор — исключение из правила.
+    await putE('a1', { ...(await task('a1', mod)), assignee: 'dev' }, mod);
+    // Участник правит элемент, который создал сам.
+    const own = await putE('a2', { title: 'Своя задача' }, dev);
+    await putE('a2', { ...own, title: 'Своя задача +' }, dev);
+    // Правило выключили — чужие правки снова возможны.
+    const p = (await call('/v1/w/bootstrap')).folder.find((f: any) => f.id === 'edits');
+    await call('/v1/w/records', { kind: 'folder', id: 'edits', data: { ...p, rules: { editCreatorOnly: false } } }, mod);    await putE('a1', { ...(await task('a1')), title: 'Снова доступна' }, dev);
+});
+
 test('собственные статусы, пути, типы и шаблоны задач проекта', async () => {
     await call('/v1/w/records', { kind: 'folder', id: 'flow', data: { spaceId: 'team', parentId: null, name: 'Поток', type: 'project', code: 'FLW' } });
     const base = { spaceId: 'team', parentId: null, name: 'Поток', type: 'project', code: 'FLW' };
@@ -210,4 +233,41 @@ test('собственные статусы, пути, типы и шаблон�
     const stale = await put2('d9', { ...(await task('d9', dev)), title: 'Переименован' }, dev);
     assert.equal(stale.status, 's_idea');
     assert.equal((await put2('d9', { ...(await task('d9', dev)), status: 'done' }, dev)).status, 'done');
+});
+
+test('иерархия типов: сборник → история → задача/ошибка → подзадача', async () => {
+    // Свой тип проекта («Эксперимент») относится к обычному ярусу: входит в истории и включает подзадачи.
+    const base = { spaceId: 'team', parentId: null, name: 'Дерево', type: 'project', code: 'TRR' };
+    await call('/v1/w/records', { kind: 'folder', id: 'tree', data: { ...base,
+        workflows: [{ id: 'w_own', name: 'Свой путь', statuses: ['todo', 'done'], initial: 'todo', transitions: { todo: ['done'] }, layout: {} }],
+        customTypes: [{ id: 't_own', name: 'Эксперимент', icon: 'cpu', color: '#30A46C', workflow: 'w_own' }] } });
+    const putT = (id: string, data: object, auth = owner) => call('/v1/w/records', { kind: 'task', id, data: { spaceId: 'team', projectId: 'tree', ...data } }, auth);
+
+    const epic = await putT('ep1', { title: 'Версия 2.0', type: 'epic' });
+    assert.equal(epic.status, 'planned');
+    const story = await putT('st1', { title: 'Обмен с ЦОД', type: 'story', parentId: 'ep1' });
+    assert.equal(story.parentId, 'ep1');
+    const tk = await putT('tk1', { title: 'Протокол обмена', parentId: 'st1' });
+    const bug = await putT('bg1', { title: 'Падение при опросе', type: 'defect', parentId: 'st1' });
+    assert.equal(bug.status, 'new');
+    const own = await putT('ow1', { title: 'Замер точности', type: 't_own', parentId: 'st1' });
+    const sub = await putT('sb1', { title: 'Схема подключения', type: 'subtask', parentId: 'tk1' });
+    assert.equal(sub.parentId, 'tk1');
+    assert.equal(sub.status, 'todo');
+    await putT('sb2', { title: 'Логи опроса', type: 'subtask', parentId: 'bg1' });
+    await putT('sb3', { title: 'Повтор замера', type: 'subtask', parentId: 'ow1' });
+
+    // Нарушения иерархии: обычный тип сразу в сборник, история не в сборнике, подзадача не в обычном типе.
+    await assert.rejects(putT('tk2', { title: 'Сразу в сборник', parentId: 'ep1' }), /Сборник включает истории/);
+    await assert.rejects(putT('st2', { title: 'История в задаче', type: 'story', parentId: 'tk1' }), /История входит в сборник/);
+    await assert.rejects(putT('sb4', { title: 'Подзадача истории', type: 'subtask', parentId: 'st1' }), /Подзадача входит в задачу или ошибку/);
+    await assert.rejects(putT('ep2', { title: 'Сборник в истории', type: 'epic', parentId: 'st1' }), /Сборник не входит/);
+    await assert.rejects(putT('sb5', { title: 'Подзадача подзадачи', type: 'subtask', parentId: 'sb1' }), /Подзадача входит в задачу или ошибку/);
+
+    // Смена типа: существующие потомки должны укладываться в иерархию нового типа.
+    await assert.rejects(putT('st1', { ...story, type: 'subtask' }), /не включает другие элементы/);
+    await assert.rejects(putT('tk1', { ...tk, type: 'story' }), /Подзадача входит в задачу или ошибку/);
+    const converted = await putT('ow1', { ...own, type: 'task' });
+    assert.equal(converted.type, 'task');
+    assert.equal((await task('sb3')).parentId, 'ow1');
 });

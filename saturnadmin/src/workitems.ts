@@ -23,7 +23,21 @@ interface Workflow { initial: string; transitions: Record<string, string[]>; sta
 
 /** Жизненный цикл каждого типа: из какого статуса в какие можно перейти. */
 export const WORKFLOWS: Record<string, Workflow> = {
+    epic: { initial: 'planned', transitions: {
+        planned: ['progress'], progress: ['done', 'planned'], done: ['progress'],
+    } },
+    story: { initial: 'todo', transitions: {
+        todo: ['progress'], progress: ['done', 'todo'], done: ['progress'],
+    } },
     task: { initial: 'todo', transitions: {
+        todo: ['progress'], progress: ['done', 'error', 'failed', 'rejected', 'todo'], error: ['progress'],
+        done: ['todo'], failed: ['todo'], rejected: ['todo'],
+    } },
+    defect: { initial: 'new', transitions: {
+        new: ['progress', 'rejected'], progress: ['fixed', 'new'], fixed: ['verified', 'progress'],
+        verified: ['closed', 'progress'], closed: ['progress'], rejected: ['new'],
+    } },
+    subtask: { initial: 'todo', transitions: {
         todo: ['progress'], progress: ['done', 'error', 'failed', 'rejected', 'todo'], error: ['progress'],
         done: ['todo'], failed: ['todo'], rejected: ['todo'],
     } },
@@ -34,10 +48,6 @@ export const WORKFLOWS: Record<string, Workflow> = {
     clarification: { initial: 'open', transitions: {
         open: ['answered', 'rejected'], answered: ['closed', 'open'], closed: ['open'], rejected: ['open'],
     } },
-    defect: { initial: 'new', transitions: {
-        new: ['progress', 'rejected'], progress: ['fixed', 'new'], fixed: ['verified', 'progress'],
-        verified: ['closed', 'progress'], closed: ['progress'], rejected: ['new'],
-    } },
     testrun: { initial: 'planned', transitions: {
         planned: ['running'], running: ['passed', 'error', 'planned'], passed: ['planned'], error: ['running'],
     } },
@@ -46,6 +56,25 @@ export const WORKFLOWS: Record<string, Workflow> = {
     } },
 };
 export const TYPES = Object.keys(WORKFLOWS);
+/** Ярус типа в иерархии элементов: сборник → истории → обычные типы → подзадачи. */
+export type Tier = 'epic' | 'story' | 'standard' | 'sub';
+export const tierOf = (type: string): Tier =>
+    type === 'epic' ? 'epic' : type === 'story' ? 'story' : type === 'subtask' ? 'sub' : 'standard';
+/**
+ * Правило вложенности «сборник — это сборник задач, содержащий истории»: сборник включает истории,
+ * история включает задачи и ошибки (в том числе собственные типы проекта), подзадача — лист, входит в обычный тип.
+ * Возвращает текст ошибки или null, если вложение разрешено.
+ */
+export function hierarchyError(parentType: unknown, childType: string): string | null {
+    const pt = tierOf(String(parentType || 'task'));
+    const ct = tierOf(childType);
+    if (ct === 'epic') return 'Сборник не входит в другие элементы';
+    if (ct === 'story') return pt === 'epic' ? null : 'История входит в сборник';
+    if (ct === 'sub') return pt === 'standard' ? null : 'Подзадача входит в задачу или ошибку';
+    if (pt === 'epic') return 'Сборник включает истории';
+    if (pt === 'sub') return 'Подзадача не включает другие элементы';
+    return null;
+}
 const statusesIn = (w: Workflow) => [...new Set([w.initial, ...(w.statuses || []), ...Object.keys(w.transitions), ...Object.values(w.transitions).flat()])];
 export const statusesOf = (type: string, p: Project | null = null) => statusesIn(workflowOf(p, type));
 export const categoryOf = (status: string, p: Project | null = null): StatusCategory =>
@@ -68,7 +97,7 @@ export const BUILTIN_REQUIRED = ['notes', 'assignee', 'due', 'start', 'priority'
 /** Ключи настроек проекта, которые меняют только Архитектор и Модераторы. */
 export const CONFIG_KEYS = ['types', 'fields', 'typeConfig', 'rules', 'webhooks', 'versions', 'categories', 'attributes', 'template', 'statuses', 'workflows', 'customTypes', 'templates'];
 /** Значки собственных типов. */
-export const TYPE_ICONS = ['circle-check', 'flag', 'star', 'zap', 'bookmark', 'code', 'cpu', 'database', 'shield', 'puzzle', 'sparkles', 'triangle-alert', 'scroll', 'package-open', 'user', 'timer', 'layers', 'palette', 'list-checks', 'wand-sparkles'];
+export const TYPE_ICONS = ['square-check', 'bug', 'circle-check', 'flag', 'star', 'zap', 'bookmark', 'code', 'cpu', 'database', 'shield', 'puzzle', 'sparkles', 'triangle-alert', 'scroll', 'package-open', 'user', 'timer', 'layers', 'palette', 'list-checks', 'wand-sparkles', 'blocks'];
 const CATEGORIES = ['queue', 'active', 'done', 'closed'];
 const ID = /^[a-z][a-z0-9_-]{0,39}$/;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
@@ -82,7 +111,7 @@ export interface Project {
     id: string; spaceId?: string; types?: string[]; fields?: FieldDef[];
     typeConfig?: Record<string, { required?: string[]; workflow?: string }>;
     statuses?: StatusDef[]; workflows?: WorkflowDef[]; customTypes?: TypeDef[]; templates?: TemplateDef[];
-    rules?: { statusOwnerOnly?: boolean; approveModerators?: boolean; restrictedTypes?: string[] };
+    rules?: { statusOwnerOnly?: boolean; approveModerators?: boolean; restrictedTypes?: string[]; editCreatorOnly?: boolean };
     versions?: { id: string; name: string; date?: number | null; status?: string }[];
     categories?: { id: string; name: string }[];
     webhooks?: { id: string; url: string; secret?: string; events?: string[]; active?: boolean }[];
@@ -96,6 +125,8 @@ export interface Ctx {
     project: Project | null;
     /** Задачи владельца пространства: для проверки родителя и связей. */
     task: (id: string) => Record<string, any> | undefined;
+    /** Потомки элемента: для проверки иерархии при смене типа. */
+    children?: (id: string) => Record<string, any>[];
     /** Участник пространства (для полей «пользователь»). */
     isMember: (id: string) => boolean;
 }
@@ -216,6 +247,7 @@ export function cleanProjectConfig(data: Record<string, any>, old?: Record<strin
     if (data.rules !== undefined) {
         const r = data.rules || {};
         data.rules = { statusOwnerOnly: !!r.statusOwnerOnly, approveModerators: !!r.approveModerators,
+            editCreatorOnly: !!r.editCreatorOnly,
             restrictedTypes: (Array.isArray(r.restrictedTypes) ? r.restrictedTypes : []).map(String).filter(isType) };
     }
     for (const key of ['versions', 'categories'] as const) {
@@ -269,6 +301,18 @@ export function checkWorkItem(old: Record<string, any> | undefined, next: Record
     next.type = type;
     if (!old && p?.rules?.restrictedTypes?.includes(type) && !ctx.manager) throw new HttpError(403, 'Элементы этого типа создают Архитектор и Модераторы');
 
+    // Смена типа: существующие потомки должны укладываться в иерархию нового типа.
+    if (old && old.type !== type && ctx.children) {
+        const err = ctx.children(ctx.id).map((k) => hierarchyError(type, String(k.type || 'task'))).find(Boolean);
+        if (err) throw new HttpError(400, err);
+    }
+
+    // Редактирование только автором: чужой элемент участник не меняет (Архитектор и Модераторы — могут).
+    if (old && p?.rules?.editCreatorOnly && !ctx.manager) {
+        const creator = old.creator || (Array.isArray(old.history) ? old.history.find((e: any) => e.type === 'created')?.by?.id : undefined);
+        if (creator && creator !== ctx.actor) throw new HttpError(403, 'Редактирует только автор элемента, Архитектор или Модератор');
+    }
+
     // Шаблон задачи: подставляет набор полей; удалённый шаблон у старых элементов не мешает.
     const templateId = next.templateId === undefined ? old?.templateId ?? null : next.templateId || null;
     if (templateId && templateId !== old?.templateId && !p?.templates?.some((t) => t.id === templateId)) throw new HttpError(400, 'Шаблон не найден в проекте');
@@ -294,14 +338,14 @@ export function checkWorkItem(old: Record<string, any> | undefined, next: Record
         else throw new HttpError(400, 'Такого статуса нет у этого типа');
     }
     if (old && status !== was && old.type === type) {
-        // У обычных задач путь мягкий (чек-листы в приложениях ставят «готово» сразу); у остальных — строго по стрелкам схемы.
+        // У обычных задач и подзадач путь мягкий (чек-листы в приложениях ставят «готово» сразу); у остальных — строго по стрелкам схемы.
         const fromStale = !allowed.includes(was!);
-        if (type !== 'task' && !fromStale && !wf.transitions[was!]?.includes(status) && !ctx.manager) throw new HttpError(403, 'Такой переход статуса не разрешён');
+        if (!['task', 'subtask'].includes(type) && !fromStale && !wf.transitions[was!]?.includes(status) && !ctx.manager) throw new HttpError(403, 'Такой переход статуса не разрешён');
         if (p?.rules?.statusOwnerOnly && !ctx.manager) {
             const holder = old.assignee || old.creator || null;
             if (holder && holder !== ctx.actor) throw new HttpError(403, 'Статус меняет только исполнитель элемента, Архитектор или Модератор');
         }
-        if (p?.rules?.approveModerators && !ctx.manager && ['done', 'closed'].includes(cat(status)) && type !== 'task')
+        if (p?.rules?.approveModerators && !ctx.manager && ['done', 'closed'].includes(cat(status)) && !['task', 'subtask'].includes(type))
             throw new HttpError(403, 'Подтверждают и закрывают элементы Архитектор и Модераторы');
     }
     next.status = status;
@@ -338,6 +382,8 @@ export function checkWorkItem(old: Record<string, any> | undefined, next: Record
             if (cur.id === id) throw new HttpError(400, 'Элемент нельзя вложить в собственного потомка');
             cur = cur.parentId ? ctx.task(String(cur.parentId)) : undefined;
         }
+        const mis = hierarchyError(parent.type, type);
+        if (mis) throw new HttpError(400, mis);
     }
     next.parentId = parentId;
 
