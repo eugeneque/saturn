@@ -114,3 +114,37 @@ test('лимит строк и пустой результат', async () => {
 test('без входа запрос не выполняется', async () => {
     await assert.rejects(call('/v1/w/query', { sql: 'SELECT 1' }, ''), { status: 401 });
 });
+
+test('SQL видит только изолированный снимок без исходной базы и служебных данных', async () => {
+    const databases = await query('SELECT name FROM pragma_database_list');
+    assert.ok(databases.rows.every((r: any) => ['main', 'temp'].includes(r.name)));
+    await assert.rejects(query('SELECT * FROM source.users'), /no such table/i);
+    const self = await query('SELECT * FROM users');
+    assert.deepEqual(self.columns, ['id', 'name', 'nickname', 'email']);
+    await assert.rejects(query('WITH x AS (SELECT 1) DELETE FROM tasks'), /SQL/i);
+});
+
+test('внешний лимит не меняет строки SQL и вложенные LIMIT', async () => {
+    const literal = await query("SELECT 'LIMIT 999; pragma' AS text");
+    assert.equal(literal.rows[0].text, 'LIMIT 999; pragma');
+    const numbers = 'WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<250)';
+    for (const ending of ['', ' LIMIT -1', ' LIMIT 0, 250']) {
+        const result = await query(`${numbers} SELECT x FROM n${ending}`);
+        assert.equal(result.rows.length, 200);
+        assert.equal(result.truncated, true);
+    }
+    const zero = await query('SELECT 1 LIMIT 0');
+    assert.deepEqual(zero.rows, []);
+    const exact = await query(`${numbers} SELECT x FROM n LIMIT 200`);
+    assert.equal(exact.truncated, false);
+    const nested = await query(`${numbers} SELECT (SELECT x FROM n LIMIT 1) AS first, x FROM n`);
+    assert.equal(nested.rows.length, 200);
+});
+
+test('долгий SQL прерывается, пока сервер обслуживает другие запросы', { timeout: 12_000 }, async () => {
+    const slow = assert.rejects(query('WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n) SELECT sum(x) FROM n'), /время выполнения/i);
+    const fast = await query('SELECT 42 AS answer');
+    assert.equal(fast.rows[0].answer, 42);
+    await slow;
+    assert.equal((await query('SELECT 7 AS answer')).rows[0].answer, 7);
+});

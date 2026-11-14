@@ -11,6 +11,8 @@ import * as S from '../store.js';
 import { highlighted, html, Icon, popover, relative, SaturnMascot, timeHM, toast, useInterval } from '../ui.js';
 import { open } from '../workspace.js';
 import { chooseWeather, degrees, locate, rates, RATES, searchPlaces, sky, system, tempColor, weather, weatherIcon, weatherPlace, weatherTitle } from './world.js';
+import { widgetConfig } from './kinds.js';
+import { buildSql, COLUMN_LABELS, metricOf, PRIORITY_LABELS, STATUS_LABELS, TYPE_LABELS } from './metrics.js';
 
 const Head = ({ icon, title, children }) => html`<div class="w-head"><${Icon} name=${icon} /><span class="grow ellipsis">${title}</span>${children}</div>`;
 const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? b : c; };
@@ -400,6 +402,100 @@ function WorldClock({ size }) {
       <div class="dim" style="font-size:11px">${new Date().toLocaleTimeString('ru', { timeZone: z, hour: '2-digit', minute: '2-digit' })}</div></div></div>`)}</div>`;
 }
 
+// MARK: - Своя метрика
+
+/** Данные по SQL: запрос при монтировании, после правок данных (debounce) и раз в 90 секунд. */
+export function useSqlQuery(sql, debounce = 120) {
+  const [result, setResult] = useState(null);
+  const [tick, setTick] = useState(0);
+  const ver = S.rev();
+  useEffect(() => {
+    if (!sql || !sql.trim()) return;
+    let dead = false;
+    const t = setTimeout(() => {
+      api('/v1/w/query', { sql })
+        .then((res) => { if (!dead) setResult({ sql, res, err: null }); })
+        .catch((err) => { if (!dead) setResult({ sql, res: null, err }); });
+    }, debounce);
+    return () => { dead = true; clearTimeout(t); };
+  }, [sql, ver, tick]);
+  useInterval(() => setTick((x) => x + 1), 90_000);
+  return result?.sql === sql ? result : { res: null, err: null };
+}
+
+const DATE_COLS = new Set(['due', 'start', 'end', 'updated', 'created', 'last_seen', 'joined', 'at']);
+const cell = (col, v) => {
+  if (v == null || v === '') return html`<span class="faint">—</span>`;
+  if (col === 'status') return STATUS_LABELS[v] || String(v);
+  if (col === 'type') return TYPE_LABELS[v] || String(v);
+  if (col === 'priority') return PRIORITY_LABELS[v] || String(v);
+  if (typeof v === 'number' && DATE_COLS.has(col)) return relative(v);
+  const s = String(v);
+  return s.length > 120 ? s.slice(0, 120) + '…' : s;
+};
+
+function MetricBody({ cfg, metric, size, sql }) {
+  const { res, err } = useSqlQuery(sql);
+  if (err) return html`<div class="w-body col" style="justify-content:center"><span class="sql-error small">${err.message}</span></div>`;
+  if (!res) return html`<div class="w-body col" style="justify-content:center"><span class="dim small">…</span></div>`;
+  const rows = res.rows || [];
+  if (!rows.length) return html`<div class="w-body col" style="justify-content:center"><span class="dim small">Данных нет</span></div>`;
+  const display = cfg.display || metric?.display || 'table';
+  if (display === 'counter') {
+    const v = Object.values(rows[0])[0];
+    return html`<div class="w-body" style="justify-content:center">
+      <div class="metric-num">${typeof v === 'number' ? v.toLocaleString('ru') : String(v ?? '—')}</div></div>`;
+  }
+  if (display === 'progress') {
+    const r = rows[0];
+    const value = Number(r.value ?? Object.values(r)[0] ?? 0);
+    const target = Number(r.target ?? r.total ?? cfg.target ?? 100);
+    const pct = target > 0 ? Math.max(0, Math.min(1, value / target)) : 0;
+    return html`<div class="w-body col" style="justify-content:center;gap:10px">
+      <div class="row" style="align-items:baseline;gap:8px"><span class="metric-num" style="font-size:40px">${value.toLocaleString('ru')}</span><span class="dim">/ ${target.toLocaleString('ru')}</span></div>
+      <div style="height:8px;border-radius:4px;background:rgba(255,255,255,.08);overflow:hidden"><div class="barx-fill" style=${{ width: pct * 100 + '%', height: '100%', borderRadius: '4px', background: 'var(--a)' }}></div></div></div>`;
+  }
+  if (display === 'bars') {
+    const cols = res.columns;
+    const labelCol = cols[0], valueCol = cols[1] ?? cols[0];
+    const max = Math.max(1, ...rows.map((r) => Number(r[valueCol]) || 0));
+    const top = rows.slice(0, size === 1 ? 4 : size === 2 ? 6 : 8);
+    return html`<div class="w-body"><div class="w-bars">${top.map((r) => {
+      const n = Number(r[valueCol]) || 0;
+      return html`<div class="w-bar-row">
+        <span class="ellipsis dim" style="max-width:110px">${String(r[labelCol] ?? '—')}</span>
+        <div class="w-bar-track"><div class="w-bar-fill" style=${{ width: n / max * 100 + '%' }}></div></div>
+        <b style="font-size:11.5px">${n}</b></div>`;
+    })}</div></div>`;
+  }
+  if (display === 'list') {
+    const cols = res.columns;
+    const limit = size === 1 ? 3 : size === 2 ? 5 : 8;
+    return html`<div class="w-body wlist">${rows.slice(0, limit).map((r) => html`<div class="witem" style="cursor:default">
+      <span class="grow ellipsis">${cell(cols[0], r[cols[0]])}</span><span class="faint" style="font-size:11px;white-space:nowrap">${cols[1] != null ? cell(cols[1], r[cols[1]]) : ''}</span></div>`)}
+      ${rows.length > limit ? html`<span class="faint small">и ещё ${rows.length - limit}</span>` : null}</div>`;
+  }
+  const cols = (cfg.columns || (cfg.mode !== 'sql' ? metric?.columns : null) || []).filter((c) => res.columns.includes(c));
+  const shown = cols.length ? cols : res.columns;
+  const limit = size === 1 ? 4 : size === 2 ? 7 : 11;
+  return html`<div class="w-body" style="overflow:auto"><table class="w-table"><thead><tr>${shown.map((c) => html`<th>${COLUMN_LABELS[c] || c}</th>`)}</tr></thead>
+    <tbody>${rows.slice(0, limit).map((r) => html`<tr>${shown.map((c) => html`<td class="ellipsis" style="max-width:220px">${cell(c, r[c])}</td>`)}</tr>`)}</tbody></table>
+    ${rows.length > limit ? html`<div class="faint small" style="margin-top:6px">показано ${Math.min(limit, rows.length)} из ${rows.length}</div>` : null}</div>`;
+}
+
+function Metric({ size, w }) {
+  const cfg = widgetConfig(w);
+  const sql = cfg.mode === 'sql' ? (cfg.sql || '').trim() : buildSql(cfg);
+  const metric = metricOf(cfg.metric);
+  const title = cfg.title || (cfg.mode === 'sql' ? 'SQL' : metric?.title) || 'Метрика';
+  if (!sql) {
+    return html`<${Head} icon="wand-sparkles" title=${title} /><div class="w-body col" style="justify-content:center;align-items:flex-start;gap:8px">
+      <span class="dim small">Виджет пока не настроен.</span>
+      <button class="wbtn" onClick=${async () => (await import('./metric-editor.js')).openMetricEditor(w)}>Настроить…</button></div>`;
+  }
+  return html`<${Head} icon="wand-sparkles" title=${title} /><${MetricBody} cfg=${cfg} metric=${metric} size=${size} sql=${sql} />`;
+}
+
 function SystemW({ size }) {
   const s = system.use().value;
   const gb = (b) => (b / 1024 ** 3).toFixed(b > 10 * 1024 ** 3 ? 0 : 1);
@@ -419,5 +515,5 @@ function SystemW({ size }) {
 export const RENDER = {
   greeting: Greeting, recent: Recent, quickNote: QuickNote, mail: MailW, spaces: Spaces, calendar: CalendarW, saturn: SaturnW, stats: Stats,
   tasks: Tasks, search: Search, dailyNote: DailyNote, focus: Focus, quickActions: QuickActions, discovery: Discovery, music: Music,
-  weather: Weather, rates: Rates, worldClock: WorldClock, system: SystemW,
+  weather: Weather, rates: Rates, worldClock: WorldClock, system: SystemW, metric: Metric,
 };

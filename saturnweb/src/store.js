@@ -16,6 +16,8 @@ export const db = {
 let version = 0;
 const listeners = new Set();
 export function changed() { version++; listeners.forEach((fn) => fn(version)); }
+/** Номер версии данных — чтобы перечитывать производные выборки (SQL-виджеты) после правок. */
+export const rev = () => version;
 /** Перерисовать компонент, когда данные поменялись. */
 export function useData() {
   const [, set] = useState(0);
@@ -375,13 +377,19 @@ export function setSetting(key, value) {
 }
 
 // Виджеты
-export function addWidget(kind, span, style = 'color') {
-  const w = { id: uid(), kind, span, config: style, sort: (db.widgets.at(-1)?.sort ?? 0) + 1 };
+export function addWidget(kind, span, config = 'color') {
+  const w = { id: uid(), kind, span, config, sort: (db.widgets.at(-1)?.sort ?? 0) + 1 };
   db.widgets.push(w); changed(); putRecord('widget', w, w.sort);
 }
 export function updateWidget(id, patch) {
   const w = db.widgets.find((x) => x.id === id); if (!w) return;
   Object.assign(w, patch); changed(); putRecord('widget', w, w.sort);
+}
+/** Цветной/монохромный: у «Своей метрики» стиль живёт внутри объектного конфигурации. */
+export function setWidgetStyle(id, style) {
+  const w = db.widgets.find((x) => x.id === id); if (!w) return;
+  w.config = typeof w.config === 'object' && w.config ? { ...w.config, style } : style;
+  changed(); putRecord('widget', w, w.sort);
 }
 export function removeWidget(id) { db.widgets = db.widgets.filter((w) => w.id !== id); changed(); deleteRecord('widget', id); }
 export function reorderWidgets(ids) {
@@ -392,7 +400,7 @@ export function reorderWidgets(ids) {
   send('/v1/w/batch', { ops: db.widgets.map((w) => { const { id, sort, updated, ...data } = w; return { kind: 'widget', id, data, sort }; }) });
 }
 export function setAllWidgetsStyle(style) {
-  db.widgets.forEach((w) => { w.config = style; }); changed();
+  db.widgets.forEach((w) => { w.config = typeof w.config === 'object' && w.config ? { ...w.config, style } : style; }); changed();
   send('/v1/w/batch', { ops: db.widgets.map((w) => { const { id, sort, updated, ...data } = w; return { kind: 'widget', id, data, sort }; }) });
 }
 

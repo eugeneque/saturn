@@ -9,7 +9,7 @@ import { RENDER } from './widgets/widgets.js';
 /** Внутренности виджета ловят ошибки сами — один сломанный не роняет весь дашборд. */
 function Body({ w }) {
   const R = RENDER[w.kind];
-  try { return R ? html`<${R} size=${clampSpan(w.span)} />` : null; } catch { return html`<div class="dim small">Виджет не загрузился</div>`; }
+  try { return R ? html`<${R} size=${clampSpan(w.span)} w=${w} />` : null; } catch { return html`<div class="dim small">Виджет не загрузился</div>`; }
 }
 
 export function WidgetCard({ w, editing, onDrag, dragging, onDropOn }) {
@@ -37,7 +37,8 @@ export function WidgetCard({ w, editing, onDrag, dragging, onDropOn }) {
       { header: info.title },
       { label: 'Размер', items: [1, 2, 3].map((s) => ({ label: (s === span ? '✓ ' : '') + SIZES[s].title, action: () => S.updateWidget(w.id, { span: s }) })) },
       { label: 'Цвет', items: [['theme','Цвет темы'],['60A5FA','Небесный'],['B6CB55','Лайм'],['A78BFA','Лавандовый'],['F2AE72','Тёплый']].map(([c,t]) => ({label:t, action:() => S.setSetting('home.tint.' + w.id,c)})) },
-      { label: 'Стиль', items: [['color', 'Цветной'], ['monochrome', 'Монохромный']].map(([k, t]) => ({ label: ((isMono(w) ? 'monochrome' : 'color') === k ? '✓ ' : '') + t, action: () => S.updateWidget(w.id, { config: k }) })) },
+      { label: 'Стиль', items: [['color', 'Цветной'], ['monochrome', 'Монохромный']].map(([k, t]) => ({ label: ((isMono(w) ? 'monochrome' : 'color') === k ? '✓ ' : '') + t, action: () => S.setWidgetStyle(w.id, k) })) },
+      ...(w.kind === 'metric' ? [{ label: 'Изменить…', action: async () => (await import('./widgets/metric-editor.js')).openMetricEditor(w) }] : []),
       { label: 'Переместить раньше', action: () => shift(w, -1) },
       { label: 'Переместить позже', action: () => shift(w, 1) }, '-',
       { label: 'Убрать с главной', danger: true, action: () => S.removeWidget(w.id) },
@@ -49,7 +50,8 @@ export function WidgetCard({ w, editing, onDrag, dragging, onDropOn }) {
     onDragOver=${(e) => { if (editing) { e.preventDefault(); onDropOn?.(w.id); } }} onContextMenu=${context}>
     <${Body} w=${w} />
     ${editing ? html`<div class="w-edit">
-      <button title="Цветной / монохромный" onClick=${() => S.updateWidget(w.id, { config: isMono(w) ? 'color' : 'monochrome' })}><${Icon} name="palette" /></button>
+      <button title="Цветной / монохромный" onClick=${() => S.setWidgetStyle(w.id, isMono(w) ? 'color' : 'monochrome')}><${Icon} name="palette" /></button>
+      ${w.kind === 'metric' ? html`<button title="Изменить" onClick=${async () => (await import('./widgets/metric-editor.js')).openMetricEditor(w)}><${Icon} name="pencil" /></button>` : null}
       <button title="Убрать" onClick=${() => S.removeWidget(w.id)}><${Icon} name="x" /></button></div>
       <div class="w-resize" title="Потяните, чтобы сменить размер" onPointerDown=${resize}></div>
       <div style="position:absolute;inset:0;z-index:2"></div>` : null}

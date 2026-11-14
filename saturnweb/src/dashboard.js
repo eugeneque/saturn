@@ -3,6 +3,7 @@ import { html, Icon, Mono, Serif } from './ui.js';
 import * as S from './store.js';
 import { WidgetCard } from './legacy-dashboard.js';
 import { KINDS as REGISTRY, defaultSize } from './widgets/kinds.js';
+import { openMetricEditor } from './widgets/metric-editor.js';
 import { open } from './workspace.js';
 const CURATED = ['weather', 'mail', 'calendar', 'rates'];
 const KINDS = Object.keys(REGISTRY);
@@ -26,7 +27,9 @@ export function DashboardView() {
     <div class="home-split"><section class="home-guide"><span class="home-eyebrow">ВАШЕ ПРОСТРАНСТВО</span><h1>Освободите место<br/><em>для важного.</em></h1><p>Соберите мысли, планы и знания в одном месте. Начните с небольшой записи — остальное сложится по ходу дня.</p>
       ${[['01','Запишите мысль','Создайте страницу для идеи, заметки или нового проекта.','file-text',() => { const id = db.spaces[0]?.id || S.createSpace('Личное','🪐'); open({type:'page',id:S.createPage(id)}); }],['02','Спланируйте день','Посмотрите встречи и оставьте время для себя.','calendar',() => open({type:'calendar'})],['03','Оставайтесь на связи','Откройте почту и ответьте на важные сообщения.','mail',() => open({type:'mail'})]].map(([n,t,d,i,action]) => html`<button class="home-guide-step" onClick=${action}><span>${n}</span><div><h2>${t}</h2><p>${d}</p></div><${Icon} name="arrow-up-right" /></button>`)}
     </section><aside class="home-instruments"><div class="home-section-title"><h2>Сегодня под рукой</h2><span class="muted">${widgets.length} / ${KINDS.length}</span></div>
-      ${editing ? html`<div class="home-add">${KINDS.filter(k => !widgets.some(w => w.kind === k)).map(k => html`<button class="btn" onClick=${() => S.addWidget(k, defaultSize(k), 'color')}>+ ${TITLES[k]}</button>`)}<p class="muted">Перетаскивайте карточки. Цвет, размер и удаление — в меню правой кнопки.</p></div>` : null}
+      ${editing ? html`<div class="home-add">${KINDS.filter(k => k !== 'metric' && !widgets.some(w => w.kind === k)).map(k => html`<button class="btn" onClick=${() => S.addWidget(k, defaultSize(k), 'color')}>+ ${TITLES[k]}</button>`)}
+        <button class="btn primary" onClick=${() => openMetricEditor()}><${Icon} name="wand-sparkles" /> Своя метрика</button>
+        <p class="muted">Перетаскивайте карточки. Цвет, размер и удаление — в меню правой кнопки.</p></div>` : null}
       <div class="wgrid home-widget-grid">${widgets.map(w => html`<div key=${w.id} class="home-widget-slot" style=${{gridColumn: w.span === 3 ? 'span 2' : 'span 1'}} draggable=${editing} onDragStart=${() => setDrag(w.id)} onDragEnd=${() => setDrag(null)} onDragOver=${e => { if(editing) e.preventDefault(); }} onDrop=${e => {e.preventDefault(); move(w.id);}}><${WidgetCard} w=${w} /></div>`)}</div>
       ${!widgets.length ? html`<p class="home-empty">Здесь спокойно. Добавьте нужные блоки через «Настроить».</p>` : null}
     </aside></div></main></div>`;

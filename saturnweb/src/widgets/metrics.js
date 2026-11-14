@@ -56,9 +56,9 @@ const extraTaskFilters = (p = {}) => {
   return f;
 };
 
-const DAYS = (since = "-13 days") => `WITH RECURSIVE days(d) AS (
+const DAYS = (count, since = "-13 days") => `WITH RECURSIVE days(d) AS (
   SELECT date('now','localtime','${since}') UNION ALL SELECT date(d,'+1 day') FROM days WHERE d < date('now','localtime'))
-  SELECT d AS day FROM days`;
+  SELECT d AS day, ${count} AS value FROM days`;
 
 /**
  * Метрики конструктора. sql(params) возвращает запрос: counter — одна ячейка, progress — value+target,
@@ -92,7 +92,7 @@ export const METRICS = [
     columns: ['key', 'title', 'type', 'status', 'assignee_name', 'due'],
     sql: (p) => `${TASK_SELECT} ${taskWhere(p, !p.status)} ORDER BY t.updated DESC` },
   { key: 'tasks.createdPerDay', title: 'Новые задачи за 14 дней', cat: 'productivity', display: 'bars', params: [],
-    sql: () => `${DAYS()} LEFT JOIN tasks t ON date(t.created/1000,'unixepoch','localtime') = days.d
+    sql: () => `${DAYS('count(t.id)')} LEFT JOIN tasks t ON date(t.created/1000,'unixepoch','localtime') = days.d
       GROUP BY days.d ORDER BY days.d` },
   { key: 'pages.count', title: 'Страниц в базе', cat: 'knowledge', display: 'counter',
     params: [{ key: 'spaceId', title: 'Пространство', kind: 'space' }],
@@ -103,7 +103,7 @@ export const METRICS = [
     sql: (p) => `SELECT p.title, COALESCE((SELECT s.name FROM spaces s WHERE s.id = p.space_id), '') AS space, p.updated
       FROM pages p ${p.spaceId ? `WHERE p.space_id = ${quote(p.spaceId)}` : ''} ORDER BY p.updated DESC` },
   { key: 'pages.editsPerDay', title: 'Правки страниц за 14 дней', cat: 'knowledge', display: 'bars', params: [],
-    sql: () => `${DAYS()} LEFT JOIN page_edits e ON date(e.at/1000,'unixepoch','localtime') = days.d
+    sql: () => `${DAYS('count(e.page_id)')} LEFT JOIN page_edits e ON date(e.at/1000,'unixepoch','localtime') = days.d
       GROUP BY days.d ORDER BY days.d` },
   { key: 'spaces.count', title: 'Пространств', cat: 'knowledge', display: 'counter', params: [],
     sql: () => 'SELECT count(*) AS n FROM spaces' },

@@ -10,6 +10,7 @@
     "dev": "node --env-file-if-exists=.env --watch src/server.ts",
     "test": "node --test test/*.test.ts",
     "check": "tsc --noEmit",
+    "test:metrics": "node --test test/query.test.ts test/metric-widget.e2e.ts",
     "test:collaboration": "node --test test/browser-collab.e2e.ts"
   },
   "dependencies": {

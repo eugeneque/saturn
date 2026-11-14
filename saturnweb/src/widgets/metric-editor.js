@@ -1,0 +1,145 @@
+// Редактор виджета «Своя метрика»: конструктор (источник → формат → фильтры → колонки) и продвинутый
+// режим с произвольным SQL. Запрос проверяется на лету, рядом живой предпросмотр карточки.
+import { useState } from '../../vendor/preact-htm.js';
+import * as S from '../store.js';
+import { html, Icon, modal, toast } from '../ui.js';
+import { WidgetCard } from '../legacy-dashboard.js';
+import { clampSpan, SIZES, widgetConfig } from './kinds.js';
+import { buildSql, COLUMN_LABELS, metricOf, METRICS } from './metrics.js';
+import { useSqlQuery } from './widgets.js';
+
+const DISPLAYS = [['counter', 'Счётчик'], ['progress', 'Прогресс'], ['bars', 'Столбики'], ['list', 'Список'], ['table', 'Таблица']];
+const CATS = { productivity: 'Задачи и календарь', knowledge: 'Страницы и база', team: 'Команда' };
+
+const SCHEMA_HINT = `Доступные представления (только ваши данные):
+tasks(id, number, type, title, status, done, priority, due, start, assignee, creator, project_id, parent_id, space_id, page_id, tags, created, updated, data)
+pages(id, space_id, folder_id, title, icon, chars, sort, created, updated, changed)
+spaces(id, name, icon, type, updated, data)
+folders(id, space_id, parent_id, name, type, code, updated, data)
+projects — папки с type = 'project'
+members(id, name, nickname, email, last_seen, joined)
+events(id, title, start, end, all_day, notes, page_id, created, updated, data)
+meetings(id, page_id, space_id, updated, data)
+widgets(id, kind, span, updated, data) · settings(id, value, updated) · page_edits(page_id, user_id, at)
+
+Свободные поля объектов: json_extract(data, '$.поле'). Ключ задачи:
+(SELECT f.code FROM folders f WHERE f.id = t.project_id) || '-' || t.number
+Только SELECT, одна инструкция, не более 200 строк.`;
+
+/** Точка входа: новый виджет или правка существующего (w). */
+export function openMetricEditor(w) {
+  return modal((close) => html`<${MetricEditor} close=${close} w=${w} />`, { size: 'wide' });
+}
+
+const memberOptions = () => {
+  const out = new Map();
+  for (const list of Object.values(S.db.members || {})) for (const m of list) out.set(m.id, m.name || m.email);
+  return [...out.entries()];
+};
+
+function MetricEditor({ close, w }) {
+  const base = w ? widgetConfig(w) : {};
+  const [title, setTitle] = useState(base.title || '');
+  const [mode, setMode] = useState(base.mode || 'builder');
+  const [metricKey, setMetricKey] = useState(base.metric || 'tasks.open');
+  const [display, setDisplay] = useState(base.display || metricOf(metricKey)?.display || 'counter');
+  const [params, setParams] = useState(base.params || {});
+  const [columns, setColumns] = useState(base.columns || null);
+  const [sql, setSql] = useState(base.sql || 'SELECT count(*) AS n FROM tasks');
+  const [size, setSize] = useState(clampSpan(w?.span || 2));
+  S.useData();
+
+  const metric = metricOf(metricKey);
+  const grouped = {};
+  for (const m of METRICS) (grouped[m.cat] ||= []).push(m);
+
+  const draft = () => ({
+    ...(w ? base : { style: 'color' }), mode, title: title.trim(), metric: metricKey, display, params,
+    columns: mode === 'builder' && columns?.length ? columns : undefined, sql: sql.trim(),
+  });
+  const built = mode === 'sql' ? sql.trim() : buildSql({ ...draft(), metric: metricKey });
+  // Предпросмотр трогает сервер реже, чем поле ввода: только когда запрос не менялся 0,8 с.
+  const { res, err } = useSqlQuery(built, 800);
+
+  const pickMetric = (k) => {
+    setMetricKey(k);
+    const m = metricOf(k);
+    if (m) { setDisplay(m.display); setParams({}); setColumns(null); }
+  };
+  const setParam = (k, v) => setParams({ ...params, [k]: v });
+
+  const save = () => {
+    if (!built.trim() || err || !res) return toast('Дождитесь успешной проверки запроса', true);
+    const cfg = draft();
+    if (cfg.mode === 'builder') delete cfg.sql;
+    if (w) S.updateWidget(w.id, { span: size, config: { ...base, ...cfg } });
+    else S.addWidget('metric', size, cfg);
+    close();
+  };
+
+  const field = (p) => {
+    const v = params[p.key] ?? '';
+    const change = (e) => setParam(p.key, e.target.value);
+    if (p.kind === 'select') return html`<label class="mfield"><span>${p.title}</span>
+      <select class="winput" value=${v} onChange=${change}>${p.options.map(([val, label]) => html`<option value=${val}>${label}</option>`)}</select></label>`;
+    if (p.kind === 'member') return html`<label class="mfield"><span>${p.title}</span>
+      <select class="winput" value=${v} onChange=${change}><option value="">Все</option><option value="me">Я</option>
+      ${memberOptions().map(([id, name]) => html`<option value=${id}>${name}</option>`)}</select></label>`;
+    if (p.kind === 'project') return html`<label class="mfield"><span>${p.title}</span>
+      <select class="winput" value=${v} onChange=${change}><option value="">Все проекты</option>
+      ${S.db.folders.filter((f) => f.type === 'project').map((f) => html`<option value=${f.id}>${f.name}</option>`)}</select></label>`;
+    return html`<label class="mfield"><span>${p.title}</span>
+      <select class="winput" value=${v} onChange=${change}><option value="">Все пространства</option>
+      ${S.db.spaces.map((s) => html`<option value=${s.id}>${s.icon} ${s.name}</option>`)}</select></label>`;
+  };
+
+  const colChips = metric?.columns && display === 'table' ? html`<div><span class="mlabel">Колонки</span>
+    <div class="row" style="gap:6px;flex-wrap:wrap">${metric.columns.map((c) => {
+      const eff = columns?.length ? columns : metric.columns;
+      const on = eff.includes(c);
+      return html`<button class=${'chip' + (on ? ' on' : '')} disabled=${on && eff.length === 1} onClick=${() => setColumns(on ? eff.filter((x) => x !== c) : [...eff, c])}>${COLUMN_LABELS[c] || c}</button>`;
+    })}</div></div>` : null;
+
+  return html`<div class="modal-head row"><div class="grow"><div style="font:700 22px var(--sans)">${w ? 'Своя метрика' : 'Новый виджет'}</div>
+      <div class="muted">Счётчики, таблицы и графики по данным вашего пространства</div></div>
+      <button class="icon-btn" onClick=${close} title="Закрыть"><${Icon} name="x" /></button></div>
+    <div class="modal-body col" style="gap:14px">
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <input class="winput" style=${{ width: '260px' }} placeholder="Название виджета" value=${title} onInput=${(e) => setTitle(e.target.value)} autofocus />
+        <span class="spacer"></span>
+        <div class="seg">${[['builder', 'Конструктор'], ['sql', 'SQL']].map(([k, t]) => html`<button class=${mode === k ? 'on' : ''} onClick=${() => setMode(k)}>${t}</button>`)}</div>
+        <div class="seg">${[1, 2, 3].map((s) => html`<button class=${size === s ? 'on' : ''} onClick=${() => setSize(s)}>${SIZES[s].title}</button>`)}</div>
+      </div>
+      ${mode === 'builder' ? html`<div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end">
+          <label class="mfield"><span>Данные</span>
+            <select class="winput" style=${{ minWidth: '240px' }} value=${metricKey} onChange=${(e) => pickMetric(e.target.value)}>
+              ${Object.entries(grouped).map(([cat, list]) => html`<optgroup label=${CATS[cat] || cat}>${list.map((m) => html`<option value=${m.key}>${m.title}</option>`)}</optgroup>`)}
+            </select></label>
+          <div><span class="mlabel">Формат</span>
+            <div class="seg">${DISPLAYS.map(([k, t]) => html`<button class=${display === k ? 'on' : ''} onClick=${() => setDisplay(k)}>${t}</button>`)}</div></div>
+        </div>
+        ${metric?.params?.length ? html`<div class="row" style="gap:10px;flex-wrap:wrap">${metric.params.map(field)}</div>` : null}
+        ${colChips}`
+      : html`<div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end">
+          <div><span class="mlabel">Формат</span>
+            <div class="seg">${DISPLAYS.map(([k, t]) => html`<button class=${display === k ? 'on' : ''} onClick=${() => setDisplay(k)}>${t}</button>`)}</div></div>
+          <span class="spacer"></span>
+        </div>
+        <div class="col" style="gap:8px">
+          <textarea class="code-input" rows="7" spellcheck="false" placeholder="SELECT status AS label, count(*) AS value FROM tasks WHERE done = 0 GROUP BY status"
+            value=${sql} onInput=${(e) => setSql(e.target.value)}></textarea>
+          <details class="sql-hint"><summary>Схема данных</summary>${SCHEMA_HINT}</details>
+        </div>`}
+      <div class="row" style="gap:8px">
+        ${err ? html`<span class="sql-error small grow">${err.message}</span>`
+        : res ? html`<span class="muted small grow">${res.rows.length} строк${res.truncated ? ' (лимит 200)' : ''} · ${res.ms} мс</span>`
+        : html`<span class="muted small grow">…</span>`}
+      </div>
+      <div><span class="mlabel">Так будет выглядеть на главной</span>
+        <div class="wgrid" style="grid-template-columns:repeat(${SIZES[size].cols},1fr);pointer-events:none"><${WidgetCard} w=${{ id: 'metric-preview', kind: 'metric', span: size, config: draft() }} /></div></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" onClick=${close}>Отмена</button>
+      <button class="btn primary" disabled=${!built.trim() || !!err || !res} onClick=${save}>Сохранить</button>
+    </div>`;
+}
