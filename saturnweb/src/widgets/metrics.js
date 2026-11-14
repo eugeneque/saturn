@@ -1,0 +1,127 @@
+// Источники данных виджета «Своя метрика»: конструктор собирает SQL из выбранного источника и параметров,
+// продвинутый режим пишет SQL сам. Выполнение — на сервере (saturnadmin/src/query.ts) поверх представлений
+// tasks, pages, spaces, folders, projects, members, events, meetings, widgets, settings, page_edits.
+import * as S from '../store.js';
+
+export const quote = (v) => `'${String(v ?? '').replace(/'/g, "''")}'`;
+
+export const TASK_TYPES = [['', 'Все типы'], ['epic', 'Сборник'], ['story', 'История'], ['task', 'Задача'], ['defect', 'Ошибка'], ['subtask', 'Подзадача'], ['requirement', 'Требование'], ['clarification', 'Уточнение'], ['testrun', 'Тестовый прогон'], ['release', 'Релиз']];
+export const TASK_STATUSES = [['', 'Любой статус'], ['todo', 'К выполнению'], ['progress', 'В работе'], ['done', 'Готово'], ['error', 'Проблема'], ['failed', 'Не удалось'], ['rejected', 'Отклонено'], ['new', 'Новая'], ['fixed', 'Исправлена'], ['verified', 'Проверена'], ['closed', 'Закрыта'], ['planned', 'Запланировано'], ['running', 'Идёт'], ['passed', 'Пройдено'], ['draft', 'Черновик'], ['review', 'На проверке'], ['approved', 'Согласовано'], ['implemented', 'Реализовано'], ['open', 'Открыт'], ['answered', 'Отвечен'], ['released', 'Выпущен']];
+export const TYPE_LABELS = Object.fromEntries(TASK_TYPES.filter(([k]) => k));
+export const STATUS_LABELS = Object.fromEntries(TASK_STATUSES.filter(([k]) => k));
+export const PRIORITY_LABELS = { high: 'Высокий', medium: 'Средний', low: 'Низкий', none: '—' };
+
+/** Подписи колонок таблиц: своих названий + типичных полей свободного SQL. */
+export const COLUMN_LABELS = {
+  key: 'Ключ', title: 'Название', type: 'Тип', status: 'Статус', priority: 'Приоритет', assignee_name: 'Исполнитель',
+  due: 'Дедлайн', project: 'Проект', space: 'Пространство', updated: 'Обновлено', created: 'Создано',
+  name: 'Имя', nickname: 'Ник', email: 'Почта', last_seen: 'Был(а)', joined: 'В команде с',
+  label: 'Период', day: 'День', value: 'Значение', n: 'Количество', chars: 'Символов',
+  start: 'Начало', end: 'Конец', all_day: 'Весь день', notes: 'Заметки', icon: 'Значок',
+};
+
+const TASK_PARAMS = [
+  { key: 'type', title: 'Тип', kind: 'select', options: TASK_TYPES },
+  { key: 'status', title: 'Статус', kind: 'select', options: TASK_STATUSES },
+  { key: 'assignee', title: 'Исполнитель', kind: 'member' },
+  { key: 'projectId', title: 'Проект', kind: 'project' },
+  { key: 'spaceId', title: 'Пространство', kind: 'space' },
+];
+
+const taskWhere = (p = {}, onlyOpen = false) => {
+  const f = [];
+  if (p.type) f.push(`t.type = ${quote(p.type)}`);
+  if (p.status) f.push(`t.status = ${quote(p.status)}`);
+  else if (onlyOpen) f.push('t.done = 0');
+  if (p.assignee === 'me') f.push(`t.assignee = ${quote(S.me()?.id || '')}`);
+  else if (p.assignee) f.push(`t.assignee = ${quote(p.assignee)}`);
+  if (p.projectId) f.push(`t.project_id = ${quote(p.projectId)}`);
+  if (p.spaceId) f.push(`t.space_id = ${quote(p.spaceId)}`);
+  return f.length ? 'WHERE ' + f.join(' AND ') : '';
+};
+
+const TASK_SELECT = `SELECT (SELECT f.code FROM folders f WHERE f.id = t.project_id) || '-' || t.number AS key, t.title,
+  (SELECT f.name FROM folders f WHERE f.id = t.project_id) AS project,
+  COALESCE((SELECT m.name FROM members m WHERE m.id = t.assignee), '') AS assignee_name,
+  t.type, t.status, t.priority, t.due, t.updated FROM tasks t`;
+
+/** Фильтры задач без статуса/типа — для метрик со своим условием по дедлайну. */
+const extraTaskFilters = (p = {}) => {
+  const f = [];
+  if (p.type) f.push(`t.type = ${quote(p.type)}`);
+  if (p.assignee === 'me') f.push(`t.assignee = ${quote(S.me()?.id || '')}`);
+  else if (p.assignee) f.push(`t.assignee = ${quote(p.assignee)}`);
+  if (p.projectId) f.push(`t.project_id = ${quote(p.projectId)}`);
+  if (p.spaceId) f.push(`t.space_id = ${quote(p.spaceId)}`);
+  return f;
+};
+
+const DAYS = (since = "-13 days") => `WITH RECURSIVE days(d) AS (
+  SELECT date('now','localtime','${since}') UNION ALL SELECT date(d,'+1 day') FROM days WHERE d < date('now','localtime'))
+  SELECT d AS day FROM days`;
+
+/**
+ * Метрики конструктора. sql(params) возвращает запрос: counter — одна ячейка, progress — value+target,
+ * bars — label+value, list/table — набор строк (колонки — columns).
+ */
+export const METRICS = [
+  { key: 'tasks.open', title: 'Открытые задачи', cat: 'productivity', display: 'counter', params: TASK_PARAMS,
+    sql: (p) => `SELECT count(*) AS n FROM tasks t ${taskWhere(p, !p.status)}` },
+  { key: 'tasks.progress', title: 'Доля выполненных задач', cat: 'productivity', display: 'progress',
+    params: TASK_PARAMS.filter((x) => ['assignee', 'projectId', 'spaceId'].includes(x.key)),
+    sql: (p) => `SELECT COALESCE(sum(t.done), 0) AS value, count(*) AS target FROM tasks t ${taskWhere(p)}` },
+  { key: 'tasks.byStatus', title: 'Задачи по статусам', cat: 'productivity', display: 'bars',
+    params: TASK_PARAMS.filter((x) => ['assignee', 'projectId', 'spaceId'].includes(x.key)),
+    sql: (p) => `SELECT t.status AS label, count(*) AS value FROM tasks t ${taskWhere(p, !p.status)} GROUP BY t.status ORDER BY value DESC` },
+  { key: 'tasks.byType', title: 'Открытые по типам', cat: 'productivity', display: 'bars',
+    params: TASK_PARAMS.filter((x) => ['assignee', 'projectId', 'spaceId'].includes(x.key)),
+    sql: (p) => `SELECT COALESCE(t.type, 'task') AS label, count(*) AS value FROM tasks t ${taskWhere(p, true)} GROUP BY t.type ORDER BY value DESC` },
+  { key: 'tasks.byAssignee', title: 'Открытые по исполнителям', cat: 'productivity', display: 'bars',
+    params: TASK_PARAMS.filter((x) => ['projectId', 'spaceId'].includes(x.key)),
+    sql: (p) => `SELECT COALESCE(m.name, 'Без исполнителя') AS label, count(*) AS value FROM tasks t
+      LEFT JOIN members m ON m.id = t.assignee ${taskWhere(p, true)} GROUP BY t.assignee ORDER BY value DESC` },
+  { key: 'tasks.overdue', title: 'Просроченные задачи', cat: 'productivity', display: 'table',
+    params: TASK_PARAMS.filter((x) => ['assignee', 'projectId', 'spaceId'].includes(x.key)),
+    columns: ['key', 'title', 'assignee_name', 'due'],
+    sql: (p) => `${TASK_SELECT} WHERE ${['t.done = 0', `t.due IS NOT NULL`, `t.due < ${Date.now()}`, ...extraTaskFilters(p)].join(' AND ')} ORDER BY t.due` },
+  { key: 'tasks.dueWeek', title: 'Дедлайн на неделе', cat: 'productivity', display: 'table',
+    params: TASK_PARAMS.filter((x) => ['assignee', 'projectId', 'spaceId'].includes(x.key)),
+    columns: ['key', 'title', 'assignee_name', 'due'],
+    sql: (p) => `${TASK_SELECT} WHERE ${['t.done = 0', `t.due IS NOT NULL`, `t.due < ${Date.now() + 7 * 86400000}`, ...extraTaskFilters(p)].join(' AND ')} ORDER BY t.due` },
+  { key: 'tasks.list', title: 'Задачи (таблица)', cat: 'productivity', display: 'table', params: TASK_PARAMS,
+    columns: ['key', 'title', 'type', 'status', 'assignee_name', 'due'],
+    sql: (p) => `${TASK_SELECT} ${taskWhere(p, !p.status)} ORDER BY t.updated DESC` },
+  { key: 'tasks.createdPerDay', title: 'Новые задачи за 14 дней', cat: 'productivity', display: 'bars', params: [],
+    sql: () => `${DAYS()} LEFT JOIN tasks t ON date(t.created/1000,'unixepoch','localtime') = days.d
+      GROUP BY days.d ORDER BY days.d` },
+  { key: 'pages.count', title: 'Страниц в базе', cat: 'knowledge', display: 'counter',
+    params: [{ key: 'spaceId', title: 'Пространство', kind: 'space' }],
+    sql: (p) => `SELECT count(*) AS n FROM pages p ${p.spaceId ? `WHERE p.space_id = ${quote(p.spaceId)}` : ''}` },
+  { key: 'pages.recent', title: 'Недавние страницы', cat: 'knowledge', display: 'table',
+    params: [{ key: 'spaceId', title: 'Пространство', kind: 'space' }],
+    columns: ['title', 'space', 'updated'],
+    sql: (p) => `SELECT p.title, COALESCE((SELECT s.name FROM spaces s WHERE s.id = p.space_id), '') AS space, p.updated
+      FROM pages p ${p.spaceId ? `WHERE p.space_id = ${quote(p.spaceId)}` : ''} ORDER BY p.updated DESC` },
+  { key: 'pages.editsPerDay', title: 'Правки страниц за 14 дней', cat: 'knowledge', display: 'bars', params: [],
+    sql: () => `${DAYS()} LEFT JOIN page_edits e ON date(e.at/1000,'unixepoch','localtime') = days.d
+      GROUP BY days.d ORDER BY days.d` },
+  { key: 'spaces.count', title: 'Пространств', cat: 'knowledge', display: 'counter', params: [],
+    sql: () => 'SELECT count(*) AS n FROM spaces' },
+  { key: 'members.list', title: 'Участники команды', cat: 'team', display: 'table', params: [],
+    columns: ['name', 'email', 'last_seen'],
+    sql: () => 'SELECT name, email, last_seen FROM members ORDER BY name' },
+  { key: 'events.today', title: 'События сегодня', cat: 'productivity', display: 'list', params: [],
+    columns: ['title', 'start'],
+    sql: () => `SELECT title, datetime(start/1000,'unixepoch','localtime') AS start FROM events
+      WHERE date(start/1000,'unixepoch','localtime') = date('now','localtime') ORDER BY start` },
+];
+
+export const metricOf = (key) => METRICS.find((m) => m.key === key);
+
+/** SQL для конфигурации виджета: конструктор собирает из метрики, продвинутый режим отдаёт как есть. */
+export function buildSql(cfg) {
+  if (!cfg) return '';
+  if (cfg.mode === 'sql') return (cfg.sql || '').trim();
+  const m = metricOf(cfg.metric);
+  return m ? m.sql(cfg.params || {}).trim() : '';
+}

@@ -24,7 +24,11 @@ export const KINDS = {
   rates: ['Курсы валют', 'Доллар, евро, юань по ЦБ и биткоин', 'russian-ruble', 'world', '#30D158', 2],
   worldClock: ['Мировое время', 'Москва, Нью-Йорк, Лондон и другие города', 'globe', 'world', '#FFD60A', 1],
   system: ['Система', 'Батарея, память, хранилище и нагрузка устройства', 'cpu', 'productivity', '#64D2FF', 2],
+  metric: ['Своя метрика', 'Счётчики, таблицы и графики по данным проекта — конструктор или SQL', 'wand-sparkles', 'saturn', '#0A84FF', 2],
 };
+
+/** Конфиг виджета: у старых — строка ('color' | 'monochrome'), у «Своей метрики» — объект настроек. */
+export const widgetConfig = (w) => (w && typeof w.config === 'object' && w.config ? w.config : { style: typeof w?.config === 'string' ? w.config : 'color' });
 
 export const kindInfo = (k) => {
   const [title, subtitle, icon, category, accent, size] = KINDS[k] || KINDS.recent;
@@ -32,4 +36,4 @@ export const kindInfo = (k) => {
 };
 export const defaultSize = (k) => kindInfo(k).size;
 export const clampSpan = (s) => Math.min(Math.max(+s || 2, 1), 3);
-export const isMono = (w) => w.config === 'monochrome' || w.config === 'midnight';
+export const isMono = (w) => ['monochrome', 'midnight'].includes(widgetConfig(w).style);
