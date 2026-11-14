@@ -1,6 +1,6 @@
 // Рабочие элементы проекта (по образцу OpenProject): типы со своим жизненным циклом, собственные поля,
 // иерархия и типизированные связи, версии, категории, сохранённые фильтры с группировкой, таблица с экспортом
-// (CSV, Excel, PDF) и диаграмма Ганта. Правила проверяет сервер (saturnadmin/src/workitems.ts) — здесь их зеркало для интерфейса.
+// (CSV, Excel, PDF). Диаграмма Ганта и прогноз — в src/planning.js. Правила проверяет сервер (saturnadmin/src/workitems.ts) — здесь их зеркало для интерфейса.
 import { useState } from '../vendor/preact-htm.js';
 import { api } from './api.js';
 import * as S from './store.js';
@@ -433,7 +433,7 @@ function groupLabel(key, by, project, space) {
 }
 
 /** Порядок «дерево»: родитель, под ним потомки (с уровнем вложенности). */
-function treeOrder(tasks) {
+export function treeOrder(tasks) {
   const ids = new Set(tasks.map((t) => t.id));
   const kids = new Map();
   for (const t of tasks) { const p = ids.has(t.parentId) ? t.parentId : ''; kids.set(p, [...(kids.get(p) || []), t]); }
@@ -583,59 +583,6 @@ export function TableView({ tasks, project, space, onOpen, readOnly }) {
       </tbody>`)}
     </table>
     ${!rows.length ? html`<div class="empty-state">Нет элементов по выбранным условиям</div>` : null}</div>
-  </div>`;
-}
-
-// MARK: - Диаграмма Ганта
-
-const DAY = 86400000;
-const dayOf = (ms) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
-
-export function GanttView({ tasks, project, onOpen }) {
-  const [scale, setScale] = useState('week'); // day | week | month — ширина дня
-  const px = { day: 34, week: 14, month: 5 }[scale];
-  const dated = treeOrder(tasks.filter((t) => t.start || t.due));
-  const undated = tasks.filter((t) => !t.start && !t.due).length;
-  const versions = (project.versions || []).filter((v) => v.date);
-  const points = [...dated.flatMap(({ t }) => [t.start, t.due]), ...versions.map((v) => v.date), Date.now()].filter(Boolean);
-  const from = dayOf(Math.min(...points)) - 7 * DAY;
-  const until = dayOf(Math.max(...points)) + 14 * DAY;
-  const days = Math.round((until - from) / DAY);
-  const x = (ms) => Math.round((dayOf(ms) - from) / DAY) * px;
-  const months = [];
-  for (let d = new Date(from); d.getTime() < until; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
-    const start = Math.max(d.getTime(), from);
-    months.push({ start, label: new Date(start).toLocaleDateString('ru', { month: scale === 'month' ? 'short' : 'long', year: 'numeric' }) });
-  }
-  const width = days * px;
-  return html`<div class="gantt">
-    <div class="row gantt-bar">
-      <span class="muted small grow">Полосы — от начала до срока элемента; ромбы — версии и вехи проекта.${undated ? ` Без дат: ${undated}.` : ''}</span>
-      <div class="seg" aria-label="Масштаб">${[['day', 'Дни'], ['week', 'Недели'], ['month', 'Месяцы']].map(([id, t]) => html`<button class=${'seg-btn' + (scale === id ? ' on' : '')} onClick=${() => setScale(id)}>${t}</button>`)}</div>
-    </div>
-    ${!dated.length && !versions.length ? html`<div class="empty-state">Задайте элементам даты начала и срока, а версиям — даты, чтобы увидеть их на диаграмме</div>` : html`
-    <div class="gantt-wrap">
-      <div class="gantt-names">
-        <div class="gantt-head-cell">Элемент</div>
-        ${versions.length ? html`<div class="gantt-row gantt-ms-row"><${Icon} name="bookmark" size=${12} /> Версии и вехи</div>` : null}
-        ${dated.map(({ t, depth }) => html`<button key=${t.id} class="gantt-row gantt-name" style=${{ paddingLeft: 8 + depth * 14 + 'px' }} onClick=${() => onOpen(t)} title=${t.title}>
-          <${TypeBadge} t=${t} /><span class="task-key">${S.taskKey(t)}</span><span class="ellipsis">${t.title}</span></button>`)}
-      </div>
-      <div class="gantt-scroll"><div class="gantt-canvas" style=${{ width: width + 'px' }}>
-        <div class="gantt-head-cell gantt-months">${months.map((m) => html`<span key=${m.start} style=${{ left: x(m.start) + 'px' }}>${m.label}</span>`)}</div>
-        <div class="gantt-today" style=${{ left: x(Date.now()) + px / 2 + 'px' }} title="Сегодня"></div>
-        ${versions.length ? html`<div class="gantt-row gantt-ms-row">${versions.map((v) => html`<span key=${v.id} class=${'gantt-ms' + (v.status === 'closed' ? ' closed' : '')} style=${{ left: x(v.date) + px / 2 + 'px' }} title=${`${v.name} · ${fmtDate(v.date)}`}><i></i><b>${v.name}</b></span>`)}</div>` : null}
-        ${dated.map(({ t }) => {
-          const a = t.start || t.due, b = t.due || t.start;
-          const left = x(Math.min(a, b)), w = Math.max(px, x(Math.max(a, b)) - left + px);
-          const late = t.due && isOpen(t) && dayOf(t.due) < dayOf(Date.now());
-          return html`<div key=${t.id} class="gantt-row"><button class=${'gantt-item' + (isOpen(t) ? '' : ' done') + (late ? ' late' : '')}
-            style=${{ left: left + 'px', width: w + 'px', '--tc': typeMeta(typeOf(t), project).color }} onClick=${() => onOpen(t)}
-            title=${`${S.taskKey(t)} ${t.title}\n${fmtDate(t.start) || '…'} — ${fmtDate(t.due) || '…'} · ${statusTitle(statusOf(t), typeOf(t), project)}${late ? ' · просрочено' : ''}`}>
-            <span class="ellipsis">${t.title}</span></button></div>`;
-        })}
-      </div></div>
-    </div>`}
   </div>`;
 }
 

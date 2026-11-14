@@ -171,7 +171,7 @@ const avatarColor = (id) => {
 const initialsOf = (u) => (u?.name || u?.email || '?').trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
 
 /** Аватар участника: инициалы из имени на цветной плашке; пустой — с иконкой пользователя. */
-const MemberAvatar = ({ user, size = 22 }) => user
+export const MemberAvatar = ({ user, size = 22 }) => user
   ? html`<span class="avatar" style=${{ width: size + 'px', height: size + 'px', background: avatarColor(user.id), fontSize: Math.round(size * 0.42) + 'px' }} title=${user.name || user.email}>${initialsOf(user)}</span>`
   : html`<span class="avatar none" style=${{ width: size + 'px', height: size + 'px' }} title="Исполнитель не назначен"><${Icon} name="user" size=${Math.round(size * 0.6)} /></span>`;
 
@@ -798,6 +798,18 @@ const createdLabel = (t) => {
   return new Date(t.created).toLocaleDateString('ru', { day: 'numeric', month: 'long', year: new Date(t.created).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 };
 
+/** Задача → страница: содержимое задачи становится страницей в этом пространстве, задача закрывается. */
+export function convertTask(t, space) {
+  const content = t.notes ? toJson(fromMarkdown(t.notes)) : '';
+  const id = S.createPage(t.spaceId || space.id, t.projectId || null, t.title, content);
+  S.deleteTask(t.id);
+  open({ type: 'page', id });
+  toast('Задача превращена в страницу');
+}
+
+/** Карточка задачи поверх другого раздела (например, «Планирования»). */
+export const TaskDrawer = (props) => html`<${Drawer} ...${props} />`;
+
 function Board({ space, project }) {
   const db = S.useData();
   const [openId, setOpenId] = useState(() => { const id = pendingOpen; pendingOpen = null; return id; });
@@ -807,7 +819,7 @@ function Board({ space, project }) {
     return () => removeEventListener('saturn:open-task', take);
   }, []);
   const [query] = useTaskQuery();
-  const [view, setViewState] = useState(() => { try { return localStorage.getItem('saturn.tasks.view') || 'standard'; } catch { return 'standard'; } });
+  const [view, setViewState] = useState(() => { try { return (localStorage.getItem('saturn.tasks.view') || 'standard').replace('gantt', 'standard'); } catch { return 'standard'; } });
   const setView = (v) => { setViewState(v); try { localStorage.setItem('saturn.tasks.view', v); } catch {} };
   const [filters, setFilters] = useTaskFilters();
   const { from, until, assignee } = filters;
@@ -849,14 +861,7 @@ function Board({ space, project }) {
   ]);
 
   /** Задача → страница: содержимое задачи становится страницей в этом пространстве, задача закрывается. */
-  const convert = (t) => {
-    const content = t.notes ? toJson(fromMarkdown(t.notes)) : '';
-    const id = S.createPage(t.spaceId || space.id, t.projectId || null, t.title, content);
-    S.deleteTask(t.id);
-    setOpenId(null);
-    open({ type: 'page', id });
-    toast('Задача превращена в страницу');
-  };
+  const convert = (t) => { setOpenId(null); convertTask(t, space); };
 
   const colTasks = (c) => tasks.filter((t) => inCol(c, t)).sort(byDue);
   const dropProps = (c) => ({
@@ -932,7 +937,8 @@ function Board({ space, project }) {
     </div>
     <${ProjectCover} project=${project} readOnly=${readOnly} />
     <div class="task-toolbar-wrap"><div class="task-toolbar">
-      <div class="seg" aria-label="Вид задач">${[['standard', 'Список', 'list-checks'], ['table', 'Таблица', 'table'], ['board', 'Доска', 'kanban'], ['calendar', 'Календарь', 'calendar'], ['gantt', 'Гант', 'chart-column']].map(([id, title, icon]) => html`<button class=${'seg-btn' + (view === id ? ' on' : '')} aria-pressed=${view === id} onClick=${() => { setView(id); setOpenId(null); }}><${Icon} name=${icon} size=${15} /> ${title}</button>`)}</div>
+      <div class="seg" aria-label="Вид задач">${[['standard', 'Список', 'list-checks'], ['table', 'Таблица', 'table'], ['board', 'Доска', 'kanban'], ['calendar', 'Календарь', 'calendar']].map(([id, title, icon]) => html`<button class=${'seg-btn' + (view === id ? ' on' : '')} aria-pressed=${view === id} onClick=${() => { setView(id); setOpenId(null); }}><${Icon} name=${icon} size=${15} /> ${title}</button>`)}</div>
+      <button class="btn" title="Диаграмма Ганта и прогноз закрытия задач" onClick=${() => open({ type: 'planning', id: project.id })}><${Icon} name="chart-gantt" size=${15} /> Планирование</button>
       <span class="grow"></span>
       <div class="task-toolbar-search"><${TaskSearch} /></div>
       <span class="task-toolbar-sep"></span>
@@ -951,7 +957,6 @@ function Board({ space, project }) {
     </div>${openTask ? html`<${Drawer} key=${openTask.id} t=${openTask} space=${space} readOnly=${readOnly} inline close=${() => setOpenId(false)} onConvert=${convert} onOpen=${goTo} />` : html`<div class="task-detail-empty"><${Icon} name="list-checks" size=${32} /><p>Выберите задачу, чтобы увидеть описание</p></div>`}</div>` : null}
     ${view === 'calendar' ? html`<${TaskCalendar} tasks=${tasks} onOpen=${setOpenId} />` : null}
     ${view === 'table' ? html`<${W.TableView} tasks=${tasks} project=${project} space=${space} readOnly=${readOnly} onOpen=${(x) => setOpenId(x.id)} />` : null}
-    ${view === 'gantt' ? html`<${W.GanttView} tasks=${tasks} project=${project} onOpen=${(x) => setOpenId(x.id)} />` : null}
     ${view === 'board' ? html`<div class="board">
         ${COLUMNS.map((c) => {
           const list = colTasks(c);

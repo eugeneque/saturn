@@ -322,7 +322,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
   }
 
   // Проект, в котором открыта страница или папка: сайдбар показывает только его.
-  const routeFolder = (route.type === 'folder' || route.type === 'tasks') ? route.id : route.type === 'page' ? S.page(route.id)?.folderId : null;
+  const routeFolder = (route.type === 'folder' || route.type === 'tasks' || route.type === 'planning') ? route.id : route.type === 'page' ? S.page(route.id)?.folderId : null;
   const project = routeFolder ? S.projectOf(routeFolder) : null;
 
   const soon = calendars.upcoming(3);
@@ -391,6 +391,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
       <div class="side-group static">Меню проекта</div>
       <button class=${'side-row pill-row' + (isOn(route, 'folder', p.id) ? ' on' : '')} onClick=${() => go({ type: 'folder', id: p.id })}><span class="ico"><${Icon} name="layout-grid" /></span><span class="grow">Обзор</span></button>
       <button class=${'side-row pill-row' + (isOn(route, 'tasks') ? ' on' : '')} onClick=${tasksOf}><span class="ico"><${Icon} name="list-checks" /></span><span class="grow">Задачи</span>${open ? html`<span class="nav-count">${open}</span>` : null}<${Icon} name="chevron-right" class="pill-chev" /></button>
+      <button class=${'side-row pill-row' + (isOn(route, 'planning') ? ' on' : '')} onClick=${() => go({ type: 'planning', id: p.id })}><span class="ico"><${Icon} name="chart-gantt" /></span><span class="grow">Планирование</span><${Icon} name="chevron-right" class="pill-chev" /></button>
       <div class="side-sep"></div>
       <div class="side-group static"><span class="grow">Структура</span>${plus(p.spaceId, p.id)}</div>
       <div class="proj-tree" ...${dropProps(p.id, p.spaceId, p.id)}>${children(p.spaceId, p.id, 0)}</div>`;
@@ -405,6 +406,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
             onContextMenu=${(e) => { e.preventDefault(); menu(e, [
               { label: 'Открыть', action: () => go({ type: 'folder', id: p.id }) },
               { label: 'Задачи проекта', action: () => go({ type: 'tasks', id: p.id }) },
+              { label: 'Планирование', action: () => go({ type: 'planning', id: p.id }) },
               '-', { label: 'Настройки проекта…', action: () => projectSettings(p.id) }, ...(owner ? [{ label: 'Удалить проект', danger: true, action: () => remove('folder', p) }] : [])]); }}
             ...${dropProps(p.id, act.id, p.id)}>
           <span class="grip" aria-hidden="true"><${Icon} name="grip-vertical" /></span>

@@ -123,11 +123,13 @@ test('рабочие элементы: типы, поля, связи, табл�
         assert.match(xls.suggestedFilename(), /^MTR-.*\.xls$/);
         assert.match(readFileSync(await xls.path(), 'utf8'), /<Worksheet ss:Name="Счётчик">/);
 
-        // Гант: полосы элементов с датами и вехи версий.
-        await page.getByRole('button', { name: 'Гант', exact: true }).click();
-        await expect(page.locator('.gantt-item')).toHaveCount(4);
-        await expect(page.locator('.gantt-ms')).toHaveCount(2);
-        await expect(page.locator('.gantt-item.late')).toHaveCount(1);
+        // Гант — в разделе «Планирование»: полосы элементов с датами, сводная полоса родителя и вехи версий.
+        await page.getByRole('button', { name: 'Планирование', exact: true }).first().click();
+        await expect(page).toHaveURL(/#\/planning\/mtr/);
+        await expect(page.locator('.plan-bar')).toHaveCount(3);
+        await expect(page.locator('.plan-sum')).toHaveCount(1);
+        await expect(page.locator('.plan-ver')).toHaveCount(2);
+        await expect(page.locator('.plan-bar.late')).toHaveCount(1);
         if (SHOTS) await page.screenshot({ path: join(SHOTS, '4-gantt.png') });
 
         // Настройки проекта: раздел «Рабочие элементы».
