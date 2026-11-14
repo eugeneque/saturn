@@ -27,8 +27,8 @@ widgets(id, kind, span, updated, data) · settings(id, value, updated) · page_e
 Только SELECT, одна инструкция, не более 200 строк.`;
 
 /** Точка входа: новый виджет или правка существующего (w). */
-export function openMetricEditor(w) {
-  return modal((close) => html`<${MetricEditor} close=${close} w=${w} />`, { size: 'wide' });
+export function openMetricEditor(w, options = {}) {
+  return modal((close) => html`<${MetricEditor} close=${close} w=${w} options=${options} />`, { onClose: options.onClose, size: 'wide' });
 }
 
 const memberOptions = () => {
@@ -37,7 +37,7 @@ const memberOptions = () => {
   return [...out.entries()];
 };
 
-function MetricEditor({ close, w }) {
+function MetricEditor({ close, w, options }) {
   const base = w ? widgetConfig(w) : {};
   const [title, setTitle] = useState(base.title || '');
   const [mode, setMode] = useState(base.mode || 'builder');
@@ -72,7 +72,8 @@ function MetricEditor({ close, w }) {
     if (!built.trim() || err || !res) return toast('Дождитесь успешной проверки запроса', true);
     const cfg = draft();
     if (cfg.mode === 'builder') delete cfg.sql;
-    if (w) S.updateWidget(w.id, { span: size, config: { ...base, ...cfg } });
+    if (options.onSave) options.onSave(cfg);
+    else if (w) S.updateWidget(w.id, { span: size, config: { ...base, ...cfg } });
     else S.addWidget('metric', size, cfg);
     close();
   };
@@ -108,7 +109,7 @@ function MetricEditor({ close, w }) {
         <input class="winput" style=${{ width: '260px' }} placeholder="Название виджета" value=${title} onInput=${(e) => setTitle(e.target.value)} autofocus />
         <span class="spacer"></span>
         <div class="seg">${[['builder', 'Конструктор'], ['sql', 'SQL']].map(([k, t]) => html`<button class=${mode === k ? 'on' : ''} onClick=${() => setMode(k)}>${t}</button>`)}</div>
-        <div class="seg">${[1, 2, 3].map((s) => html`<button class=${size === s ? 'on' : ''} onClick=${() => setSize(s)}>${SIZES[s].title}</button>`)}</div>
+        ${!options.polygon && html`<div class="seg">${[1, 2, 3].map((s) => html`<button class=${size === s ? 'on' : ''} onClick=${() => setSize(s)}>${SIZES[s].title}</button>`)}</div>`}
       </div>
       ${mode === 'builder' ? html`<div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end">
           <label class="mfield"><span>Данные</span>
@@ -135,7 +136,7 @@ function MetricEditor({ close, w }) {
         : res ? html`<span class="muted small grow">${res.rows.length} строк${res.truncated ? ' (лимит 200)' : ''} · ${res.ms} мс</span>`
         : html`<span class="muted small grow">…</span>`}
       </div>
-      <div><span class="mlabel">Так будет выглядеть на главной</span>
+      <div><span class="mlabel">Предпросмотр виджета</span>
         <div class="wgrid" style="grid-template-columns:repeat(${SIZES[size].cols},1fr);pointer-events:none"><${WidgetCard} w=${{ id: 'metric-preview', kind: 'metric', span: size, config: draft() }} /></div></div>
     </div>
     <div class="modal-foot">

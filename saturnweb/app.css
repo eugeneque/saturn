@@ -1827,3 +1827,7 @@ button.head-text:hover { background: var(--hover); }
   .cfg-savebar { padding: 10px 16px; }
 }
 @media (max-width: 760px) { .cfg-savebar .muted { display: none; } }
+
+/* Hide native scrollbars without disabling wheel, touch or keyboard scrolling. */
+* { scrollbar-width: none; }
+*::-webkit-scrollbar { display: none; width: 0; height: 0; }

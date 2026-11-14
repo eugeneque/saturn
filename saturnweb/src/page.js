@@ -1,4 +1,5 @@
 // Страница: редактор Editor.js во фрейме (editor/, общий код с macOS) и панель над ним — как UI/PageView.swift.
+import { installPolygonMetrics } from './widgets/polygon-metrics.js';
 import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
 import { ACTIONS, actionSystem, complete, defaultModel, modelTitle, permission, snippetSystem } from './ai.js';
 import { account } from './account.js';
@@ -101,6 +102,7 @@ export function PageView({ id }) {
     const doc = supplied || await S.loadPage(id).catch((e) => { toast(e.message, true); return null; });
     const info = S.page(id);
     if (!doc || !info) return;
+    installPolygonMetrics(frame.current.contentWindow);
     const index = pageIndex();
     sentIndex.current = JSON.stringify(index);
     await call(remote ? 'loadRemote' : 'load', {

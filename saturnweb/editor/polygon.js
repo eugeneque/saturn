@@ -611,6 +611,18 @@
         body.querySelectorAll('.wg-task').forEach((b) => b.addEventListener('click', () => openTask(b.dataset.key)));
       },
     },
+    custom: {
+      title: 'Кастомный виджет', desc: 'Своя метрика: данные, фильтры и формат в отдельном окне', w: 6, h: 4, min: [3, 2],
+      render(body, w, ctx) {
+        if (w.config && window.SaturnCustomWidgets) {
+          window.SaturnCustomWidgets.render(body, w);
+        } else {
+          body.innerHTML = `<button type="button" class="wg-pick">${ctx.readOnly ? 'Виджет не настроен' : 'Настроить виджет…'}</button>`;
+          if (!ctx.readOnly) body.querySelector('button').onclick = () => ctx.configure();
+        }
+      },
+      settings: (w, ctx) => [{ label: 'Настроить виджет…', onClick: () => ctx.configure() }],
+    },
     metric: {
       title: 'Показатель', desc: 'Крупное число с подписью — бюджет, срок, KPI', w: 3, h: 2, min: [2, 2],
       render(body, w, ctx) {
@@ -804,6 +816,7 @@
       this.layoutGrid();
       this.observers.forEach((o) => o.disconnect());
       this.observers = [];
+      this.items.querySelectorAll('.wg-k-custom .wg-body').forEach(body => window.SaturnCustomWidgets?.dispose(body));
       this.items.innerHTML = '';
       for (const w of this.widgets) this.items.appendChild(this.widgetEl(w));
       this.el.classList.toggle('empty', !this.widgets.length);
@@ -840,6 +853,13 @@
     ctx(w, node) {
       return {
         readOnly: this.readOnly,
+        configure: () => window.SaturnCustomWidgets?.edit(w, (config) => {
+          if (this.readOnly || !this.el.isConnected || !this.widgets.includes(w)) return;
+          w.config = config;
+          const current = this.items.querySelector(`[data-id="${w.id}"]`);
+          if (current) this.ctx(w, current).rerender();
+          this.changed();
+        }),
         el: node,
         changed: () => this.changed(),
         /** Пересчитать содержимое, когда виджет меняет размер. */
@@ -869,7 +889,7 @@
       const sub = w.project && w.project !== currentProject() ? projectName(w) : '';
       node.innerHTML = `
         <div class="wg-head">
-          <span class="wg-ic">${ICON[w.kind]}</span><span class="wg-title">${esc(kind.title)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}
+          <span class="wg-ic">${ICON[w.kind] || ICON.metric}</span><span class="wg-title">${esc(kind.title)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}
           ${this.readOnly ? '' : `<button type="button" class="wg-btn wg-more" title="Настройки">${ICON.more}</button>`}
         </div>
         <div class="wg-body"></div>
@@ -903,12 +923,17 @@
       return null;
     }
 
-    add(kindName, want) {
+    add(kindName, want, config) {
+      if (kindName === 'custom' && !config) {
+        window.SaturnCustomWidgets?.edit(null, cfg => { if (this.el.isConnected && !this.readOnly) this.add(kindName, want, cfg); });
+        return;
+      }
       const k = KINDS[kindName];
       const s = this.spot(k.w, k.h, want) || this.spot(k.min[0], k.min[1], want);
       if (!s) return;
       const size = this.spot(k.w, k.h, want) ? [k.w, k.h] : k.min;
       const w = { id: uid(), kind: kindName, x: s.x, y: s.y, w: size[0], h: size[1] };
+      if (config) w.config = config;
       this.widgets.push(w);
       this.rows = Math.min(MAX_ROWS, Math.max(this.rows, w.y + w.h));
       this.layout();
@@ -919,7 +944,7 @@
     addMenu(anchor, want) {
       // Обычные виджеты, затем отдельные типы (Smart Graph) — каждый своей группой.
       const item = ([name, k]) => ({ label: k.title, icon: ICON[name], hint: `${k.w}×${k.h}`, onClick: () => this.add(name, want) });
-      const kinds = Object.entries(KINDS), groups = [...new Set(kinds.map(([, k]) => k.group).filter(Boolean))];
+      const kinds = Object.entries(KINDS).filter(([name]) => name !== 'custom' || window.SaturnCustomWidgets), groups = [...new Set(kinds.map(([, k]) => k.group).filter(Boolean))];
       menu(anchor, [
         { header: 'Добавить виджет' },
         ...kinds.filter(([, k]) => !k.group).map(item),
@@ -1019,7 +1044,7 @@
 
     validate() { return true; }
 
-    destroy() { clearInterval(this.activityTimer); clearTimeout(this.timer); this.unsubscribe.forEach((u) => u()); this.observers.forEach((o) => o.disconnect()); }
+    destroy() { this.items?.querySelectorAll('.wg-k-custom .wg-body').forEach(body => window.SaturnCustomWidgets?.dispose(body)); clearInterval(this.activityTimer); clearTimeout(this.timer); this.unsubscribe.forEach((u) => u()); this.observers.forEach((o) => o.disconnect()); }
   }
 
   window.SaturnPolygon = { Polygon, ICON, Folders };

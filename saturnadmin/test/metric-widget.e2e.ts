@@ -97,6 +97,49 @@ test('своя метрика: конструктор и SQL на дашборд
         await page.locator('.modal input').first().fill('Обновлённая метрика');
         await page.getByRole('button', { name: 'Сохранить' }).click();
         await expect(page.locator('.widget', { hasText: 'Обновлённая метрика' }).locator('.w-bar-row')).toHaveCount(3);
+        // Polygon uses the same editor, but saves configuration in the page block.
+        await page.evaluate(async () => {
+            const iframe = document.createElement('iframe');
+            iframe.id = 'polygon-test'; iframe.src = '/app/editor/index.html';
+            iframe.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:10;background:white';
+            document.body.append(iframe);
+            await new Promise(resolve => iframe.onload = resolve);
+            const modulePath = '/app/src/widgets/polygon-metrics.js';
+            const { installPolygonMetrics } = await import(modulePath);
+            const win = iframe.contentWindow as any;
+            installPolygonMetrics(win);
+            win.poly = new win.SaturnPolygon.Polygon({data:{}, readOnly:false});
+            win.document.getElementById('editor').append(win.poly.render());
+        });
+        const polygon = page.frameLocator('#polygon-test');
+        await polygon.locator('.wp-cell').first().click();
+        await polygon.getByText('Кастомный виджет', {exact:true}).click();
+        await expect(page.locator('.modal')).toBeVisible();
+        await page.getByRole('button', {name:'Отмена', exact:true}).click();
+        await expect(polygon.locator('.wg-k-custom')).toHaveCount(0);
+        await polygon.locator('.wp-cell').first().click();
+        await polygon.getByText('Кастомный виджет', {exact:true}).click();
+        await page.locator('.modal input').first().fill('Метрика страницы');
+        await expect(page.locator('.modal .metric-num')).toHaveText('2');
+        await page.getByRole('button', {name:'Сохранить', exact:true}).click();
+        await expect(polygon.locator('.wg-k-custom .metric-num')).toHaveText('2');
+        await polygon.getByTitle('Настройки', {exact:true}).click();
+        await polygon.getByText('Настроить виджет…', {exact:true}).click();
+        await expect(page.locator('.modal input').first()).toHaveValue('Метрика страницы');
+        await page.locator('.modal select').first().selectOption('tasks.byType');
+        await page.getByRole('button', {name:'Сохранить', exact:true}).click();
+        await expect(polygon.locator('.w-bar-row')).toHaveCount(2);
+        await page.evaluate(() => {
+            const win = (document.getElementById('polygon-test') as HTMLIFrameElement).contentWindow as any;
+            const data = JSON.parse(JSON.stringify(win.poly.save()));
+            win.poly.destroy(); win.document.getElementById('editor').innerHTML = '';
+            win.poly = new win.SaturnPolygon.Polygon({data,readOnly:true});
+            win.document.getElementById('editor').append(win.poly.render());
+        });
+        await expect(polygon.locator('.w-bar-row')).toHaveCount(2);
+        await expect(polygon.locator('.wg-more')).toHaveCount(0);
+        assert.equal(await polygon.locator('.wg-body').evaluate(el => getComputedStyle(el).scrollbarWidth), 'none');
+        assert.equal(await page.locator('body').evaluate(el => getComputedStyle(el).scrollbarWidth), 'none');
         assert.deepEqual(errors, []);
     } finally {
         await browser.close();
