@@ -110,10 +110,11 @@ export function menu(anchor, items, opts = {}) {
       ${opts.search ? html`<input class="menu-search winput" autoFocus placeholder="Поиск действий…" aria-label="Поиск действий" value=${query} onInput=${e => setQuery(e.target.value)} />` : null}
       ${filtered.map((it) => it === '-' ? html`<div class="sep"></div>`
         : it.header ? html`<div class="mh">${it.header}</div>`
-        : html`<button class=${'mi' + (it.danger ? ' danger' : '')} disabled=${it.disabled} style=${it.disabled ? { opacity: .45 } : null}
+        : html`<button class=${'mi' + (it.danger ? ' danger' : '')} disabled=${it.disabled} title=${it.title} style=${it.disabled ? { opacity: .45 } : null}
             onClick=${() => { if (it.items) { setQuery(''); return setSub(it.items); } if (!it.keep) close(); Promise.resolve().then(() => it.action?.()).catch(e => toast(e.message, true)); }}>
             ${it.icon != null ? html`<span class="ico">${typeof it.icon === 'string' && ICONS[it.icon] ? html`<${Icon} name=${it.icon} />` : it.icon}</span>` : null}
             <span class="ellipsis">${it.label}</span>
+            ${it.note ? html`<span class="mi-note">${it.note}</span>` : null}
             ${it.items ? html`<span class="k">›</span>` : it.key ? html`<span class="k">${it.key}</span>` : null}
           </button>`)}
       ${query && !filtered.length ? html`<div class="mh">Ничего не найдено</div>` : null}

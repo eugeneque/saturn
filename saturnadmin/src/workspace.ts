@@ -506,6 +506,11 @@ function checkProject(owner: string, id: string, data: Record<string, unknown>, 
     if (data.type !== 'project') return;
     const saved = record(owner, 'folder', id);
     cleanProjectConfig(data, saved);
+    // В роли проекта входят только участники его пространства.
+    if (Array.isArray(data.roles) && data.spaceId) {
+        const users = new Set(spaceUsers(owner, String(data.spaceId)));
+        data.roles = (data.roles as any[]).map((r) => ({ ...r, members: r.members.filter((m: string) => users.has(m)) }));
+    }
     if (actor !== owner && configChanged(saved, data) && !isManager(owner, String(data.spaceId), actor))
         throw new HttpError(403, 'Типы, поля, версии и правила проекта меняют Архитектор и Модераторы');
     if (data.code == null || data.code === '') return;

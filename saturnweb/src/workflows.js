@@ -67,13 +67,14 @@ function edgePath(a, b, back) {
   const dx = ex - sx;
   if (dx > 30) {
     const c = Math.max(30, dx / 2);
-    return { d: `M${sx},${sy} C${sx + c},${sy} ${ex - c},${ey} ${ex},${ey}` };
+    return { d: `M${sx},${sy} C${sx + c},${sy} ${ex - c},${ey} ${ex},${ey}`, mid: { x: (sx + ex) / 2, y: (sy + ey) / 2 } };
   }
   // Обратный шаг: выходим вправо, уходим над (или под) блоками и заходим в цель слева.
   const c = 50 + Math.min(80, -dx / 4);
   const close = Math.abs(ey - sy) < NODE_H + 24;
   const lift = close ? (back ? NODE_H + 18 : -(NODE_H + 18)) : 0;
-  return { d: `M${sx},${sy} C${sx + c},${sy + lift} ${ex - c},${ey + lift} ${ex},${ey}` };
+  // Середина кубической кривой (t = 0.5) — место подписи ролей перехода.
+  return { d: `M${sx},${sy} C${sx + c},${sy + lift} ${ex - c},${ey + lift} ${ex},${ey}`, mid: { x: (sx + 3 * (sx + c) + 3 * (ex - c) + ex) / 8, y: (sy + 3 * (sy + lift) + 3 * (ey + lift) + ey) / 8 } };
 }
 
 /**
@@ -82,7 +83,11 @@ function edgePath(a, b, back) {
  * (embedded=false) и внутри раскрытой карточки на странице «Таскфлоу» (embedded=true).
  */
 function WorkflowEditor({ p, wf, onSave, close, embedded = false }) {
-  const [draft, setDraft] = useState(() => ({ ...wf, transitions: { ...wf.transitions }, statuses: [...wf.statuses], layout: autoLayout(wf) }));
+  const [draft, setDraft] = useState(() => ({ ...wf, transitions: { ...wf.transitions }, statuses: [...wf.statuses], layout: autoLayout(wf),
+    stageRoles: { ...(wf.stageRoles || {}) }, transitionRoles: Object.fromEntries(Object.entries(wf.transitionRoles || {}).map(([k, v]) => [k, { ...v }])) }));
+  const roles = list(p.roles);
+  const roleOf = (id) => roles.find((r) => r.id === id);
+  const namesOf = (ids) => list(ids).map(roleOf).filter(Boolean);
   const [own, setOwn] = useState(() => list(p.statuses).map((x) => ({ ...x })));
   const [sel, setSel] = useState(null); // { node } | { from, to }
   const [link, setLink] = useState(null); // тянется стрелка: { from, x, y }
@@ -115,7 +120,9 @@ function WorkflowEditor({ p, wf, onSave, close, embedded = false }) {
       const statuses = d.statuses.filter((x) => x !== s);
       const transitions = Object.fromEntries(Object.entries(d.transitions).filter(([k]) => k !== s).map(([k, v]) => [k, v.filter((x) => x !== s)]));
       const { [s]: _, ...layout } = d.layout;
-      return { ...d, statuses, transitions, layout, initial: d.initial === s ? statuses[0] : d.initial };
+      const { [s]: __, ...stageRoles } = d.stageRoles || {};
+      const transitionRoles = Object.fromEntries(Object.entries(d.transitionRoles || {}).filter(([k]) => k !== s).map(([k, v]) => { const { [s]: ___, ...rest } = v; return [k, rest]; }));
+      return { ...d, statuses, transitions, layout, stageRoles, transitionRoles, initial: d.initial === s ? statuses[0] : d.initial };
     });
     setSel(null);
   };
@@ -123,10 +130,28 @@ function WorkflowEditor({ p, wf, onSave, close, embedded = false }) {
     if (from === to) return;
     setDraft((d) => {
       const cur = list(d.transitions[from]);
-      return { ...d, transitions: { ...d.transitions, [from]: cur.includes(to) ? cur.filter((x) => x !== to) : [...cur, to] } };
+      const off = cur.includes(to);
+      const { [to]: _, ...restRoles } = d.transitionRoles?.[from] || {};
+      return { ...d, transitions: { ...d.transitions, [from]: off ? cur.filter((x) => x !== to) : [...cur, to] },
+        transitionRoles: off ? { ...d.transitionRoles, [from]: restRoles } : d.transitionRoles };
     });
     setSel({ from, to });
   };
+  const toggleStageRole = (s, rid) => setDraft((d) => {
+    const cur = list(d.stageRoles?.[s]);
+    return { ...d, stageRoles: { ...d.stageRoles, [s]: cur.includes(rid) ? cur.filter((x) => x !== rid) : [...cur, rid] } };
+  });
+  const toggleEdgeRole = (from, to, rid) => setDraft((d) => {
+    const cur = list(d.transitionRoles?.[from]?.[to]);
+    return { ...d, transitionRoles: { ...d.transitionRoles, [from]: { ...(d.transitionRoles?.[from] || {}), [to]: cur.includes(rid) ? cur.filter((x) => x !== rid) : [...cur, rid] } } };
+  });
+  /** Переключатели ролей: этап или переход. Пустой выбор — без ограничения. */
+  const RolePick = ({ on, onToggle, empty }) => roles.length
+    ? html`<div class="wf-roles">${roles.map((r) => html`<button key=${r.id} class=${'role-toggle' + (on.includes(r.id) ? ' on' : '')} style=${{ '--tc': r.color }}
+        aria-pressed=${on.includes(r.id)} onClick=${() => onToggle(r.id)}><span class="board-dot" style=${{ background: r.color }}></span>${r.name}
+        <span class="faint small">${list(r.members).length}</span></button>`)}</div>
+      <p class="muted small" style="margin:0">${on.filter(roleOf).length ? '' : empty}</p>`
+    : html`<p class="muted small" style="margin:0">Ролей в проекте пока нет — создайте их в разделе «Роли» настроек проекта.</p>`;
   const patchOwn = (id, patch) => setOwn((o) => o.map((x) => (x.id === id ? { ...x, ...patch } : x)));
 
   // Перетаскивание блока и протягивание стрелки — указателем (мышь, перо, палец).
@@ -170,7 +195,14 @@ function WorkflowEditor({ p, wf, onSave, close, embedded = false }) {
   const normalized = () => {
     const layout = Object.fromEntries(draft.statuses.map((s) => [s, draft.layout[s]]));
     const transitions = Object.fromEntries(draft.statuses.map((s) => [s, list(draft.transitions[s]).filter((x) => draft.statuses.includes(x))]).filter(([, v]) => v.length));
-    return { ...draft, name: draft.name.trim(), layout, transitions };
+    const known = (ids) => list(ids).filter(roleOf);
+    const stageRoles = Object.fromEntries(draft.statuses.map((s) => [s, known(draft.stageRoles?.[s])]).filter(([, v]) => v.length));
+    const transitionRoles = {};
+    for (const [from, tos] of Object.entries(transitions)) for (const to of tos) {
+      const r = known(draft.transitionRoles?.[from]?.[to]);
+      if (r.length) (transitionRoles[from] ||= {})[to] = r;
+    }
+    return { ...draft, name: draft.name.trim(), layout, transitions, stageRoles, transitionRoles };
   };
   // Встроенный редактор сразу пишет схему в черновик настроек: общая кнопка «Сохранить» страницы её не потеряет.
   const original = useRef(null);
@@ -219,11 +251,13 @@ function WorkflowEditor({ p, wf, onSave, close, embedded = false }) {
             </defs>
             ${edges.map(({ from, to }) => {
               const back = list(draft.transitions[to]).includes(from);
-              const { d } = edgePath(draft.layout[from], draft.layout[to], back);
+              const { d, mid } = edgePath(draft.layout[from], draft.layout[to], back);
               const on = sel?.from === from && sel?.to === to;
-              return html`<g key=${from + '>' + to} class=${'wf-edge' + (on ? ' on' : '')} onPointerDown=${(e) => { e.stopPropagation(); setSel({ from, to }); }}>
+              const who = namesOf(draft.transitionRoles?.[from]?.[to]).map((r) => r.name).join(', ');
+              return html`<g key=${from + '>' + to} class=${'wf-edge' + (on ? ' on' : '') + (who ? ' guarded' : '')} onPointerDown=${(e) => { e.stopPropagation(); setSel({ from, to }); }}>
                 <path d=${d} class="wf-hit" /><path d=${d} class="wf-line" marker-end=${on ? 'url(#wf-arrow-on)' : 'url(#wf-arrow)'} />
-                <title>${meta(from).title} → ${meta(to).title}</title></g>`;
+                ${who ? html`<text class="wf-edge-roles" x=${mid.x} y=${mid.y - 6} text-anchor="middle">${who.length > 28 ? who.slice(0, 27) + '…' : who}</text>` : null}
+                <title>${meta(from).title} → ${meta(to).title}${who ? ' · выполняют: ' + who : ''}</title></g>`;
             })}
             ${link ? (() => { const a = draft.layout[link.from]; return html`<line class="wf-line wf-draft" x1=${a.x + NODE_W} y1=${a.y + NODE_H / 2} x2=${link.x} y2=${link.y} marker-end="url(#wf-arrow-on)" />`; })() : null}
           </svg>
@@ -235,6 +269,7 @@ function WorkflowEditor({ p, wf, onSave, close, embedded = false }) {
               <span class="col wf-node-text"><b class="ellipsis">${m.title}</b><span class="faint small">${draft.initial === s ? 'Начальный · ' : ''}${W.CATEGORIES[m.cat]}</span></span>
               ${draft.initial === s ? html`<span class="wf-start" title="Начальный статус"><${Icon} name="play" size=${11} /></span>` : null}
               <span class="wf-port" title="Потяните к другому блоку, чтобы разрешить переход" onPointerDown=${(e) => dragLink(e, s)}></span>
+              ${namesOf(draft.stageRoles?.[s]).length ? html`<span class="wf-node-roles" title="Роли этапа">${namesOf(draft.stageRoles?.[s]).map((r) => html`<span key=${r.id} class="role-chip" style=${{ '--tc': r.color }}>${r.name}</span>`)}</span>` : null}
             </div>`;
           })}
         </div>
@@ -250,6 +285,9 @@ function WorkflowEditor({ p, wf, onSave, close, embedded = false }) {
               ${Object.entries(W.CATEGORIES).map(([k, v]) => html`<option value=${k}>${v}</option>`)}</select>
             <p class="muted small" style="margin:0">Категория задаёт колонку доски; «Готово» отмечает элемент выполненным.</p>`
           : html`<b>${selMeta.title}</b><p class="muted small" style="margin:0">Встроенный статус · ${W.CATEGORIES[selMeta.cat]}. Название меняется только у своих блоков.</p>`}
+          <span class="drawer-label">Роли этапа</span>
+          <${RolePick} on=${list(draft.stageRoles?.[sel.node])} onToggle=${(rid) => toggleStageRole(sel.node, rid)}
+            empty="Не выбрано — исполнитель любой. С ролями задача на этом этапе ждёт их участников: они берут её в работу." />
           <span class="drawer-label">Переходы отсюда</span>
           ${list(draft.transitions[sel.node]).length ? list(draft.transitions[sel.node]).map((to) => html`<div key=${to} class="row small" style="gap:6px">
             <${Icon} name="arrow-up-right" size=${12} /><span class="ellipsis grow">${meta(to).title}</span>
@@ -265,6 +303,9 @@ function WorkflowEditor({ p, wf, onSave, close, embedded = false }) {
           <span class="drawer-label">Переход</span>
           <div class="row small" style="gap:6px;flex-wrap:wrap"><b>${meta(sel.from).title}</b><${Icon} name="arrow-up-right" size=${12} /><b>${meta(sel.to).title}</b></div>
           <p class="muted small" style="margin:0">Первый переход из статуса — основная кнопка в карточке элемента.</p>
+          <span class="drawer-label">Кто выполняет переход</span>
+          <${RolePick} on=${list(draft.transitionRoles?.[sel.from]?.[sel.to])} onToggle=${(rid) => toggleEdgeRole(sel.from, sel.to, rid)}
+            empty="Не выбрано — любой участник с правом редактирования." />
           ${list(draft.transitions[sel.from]).includes(sel.to) ? html`<button class="btn small danger" onClick=${() => toggleEdge(sel.from, sel.to)}><${Icon} name="trash-2" size=${12} /> Удалить переход</button>` : null}`
         : html`<span class="drawer-label">Схема</span>
           <p class="muted small" style="margin:0">Блоков: ${draft.statuses.length} · переходов: ${edges.length}.</p>
@@ -382,6 +423,79 @@ export function WorkflowsSection({ p, can }) {
 
 const pluralStatus = (n) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? 'статус' : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? 'статуса' : 'статусов'; };
 const pluralEdge = (n) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? 'переход' : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? 'перехода' : 'переходов'; };
+
+// MARK: - Роли проекта
+
+const ROLE_PRESETS = ['Аналитики', 'Разработчики', 'Тестировщики', 'Метрологи', 'Конструкторы'];
+
+/** Где роль включена в таскфлоу: этапы и переходы. */
+function roleUsage(p, rid) {
+  const out = [];
+  for (const w of list(p.workflows)) {
+    for (const [st, ids] of Object.entries(w.stageRoles || {})) if (list(ids).includes(rid) && w.statuses.includes(st)) out.push(`этап «${W.statusMeta(st, p).title}» (${w.name})`);
+    for (const [from, m] of Object.entries(w.transitionRoles || {})) for (const [to, ids] of Object.entries(m || {}))
+      if (list(ids).includes(rid)) out.push(`переход «${W.statusMeta(from, p).title} → ${W.statusMeta(to, p).title}» (${w.name})`);
+  }
+  return out;
+}
+
+/**
+ * Раздел «Роли»: свои роли проекта (Тестировщики, Аналитики…) и их участники из пространства. Роли включаются
+ * в таскфлоу: этапу назначаются роли-исполнители, стрелке — роли, которым разрешён переход.
+ */
+export function RolesSection({ p, can }) {
+  const roles = list(p.roles);
+  const members = S.db.members[p.spaceId] || [];
+  const who = (id) => members.find((m) => m.id === id);
+  const save = (next) => D.updateFolder(p.id, { roles: next });
+  const patch = (id, d) => save(roles.map((r) => (r.id === id ? { ...r, ...d } : r)));
+  const add = (name) => {
+    const r = { id: uid('r'), name: name.slice(0, 60), color: W.COLORS[(roles.length + 1) % W.COLORS.length], members: [] };
+    save([...roles, r]);
+  };
+  const create = async () => {
+    const name = await promptBox('Новая роль', '', { ok: 'Создать', placeholder: 'Например, «Тестировщики»' });
+    if (name?.trim()) add(name.trim());
+  };
+  const remove = async (r) => {
+    const used = roleUsage(p, r.id);
+    if (!(await confirmBox('Удалить роль?', used.length ? `Роль «${r.name}» убирается из таскфлоу: ${used.join('; ')}. Эти этапы и переходы станут доступны всем.` : `Роль «${r.name}» будет удалена из проекта.`))) return;
+    const strip = (ids) => list(ids).filter((x) => x !== r.id);
+    D.updateFolder(p.id, { roles: roles.filter((x) => x.id !== r.id), workflows: list(p.workflows).map((w) => ({ ...w,
+      stageRoles: Object.fromEntries(Object.entries(w.stageRoles || {}).map(([k, v]) => [k, strip(v)])),
+      transitionRoles: Object.fromEntries(Object.entries(w.transitionRoles || {}).map(([k, m]) => [k, Object.fromEntries(Object.entries(m || {}).map(([t, v]) => [t, strip(v)]))])) })) });
+  };
+  const addMember = (anchor, r) => {
+    const free = members.filter((m) => !list(r.members).includes(m.id));
+    if (!free.length) return toast('Все участники пространства уже в этой роли');
+    menu(anchor, free.map((m) => ({ label: m.name || m.email, icon: 'user', action: () => patch(r.id, { members: [...list(r.members), m.id] }) })));
+  };
+  const unused = ROLE_PRESETS.filter((x) => !roles.some((r) => r.name === x));
+  return html`<${Section} title="Роли проекта" hint="Роль — группа участников со своей зоной работы: аналитики, разработчики, тестировщики. В разделе «Таскфлоу» роли назначаются этапам (кто берёт задачу в работу на этапе) и переходам (кто может перевести задачу дальше). Архитектор и Модераторы не ограничены ролями.">
+    ${roles.length ? html`<div class="role-cards">${roles.map((r) => {
+      const used = roleUsage(p, r.id);
+      return html`<div key=${r.id} class="role-card" style=${{ '--tc': r.color }}>
+        <div class="row" style="gap:8px">
+          <span class="role-mark"><${Icon} name="users" size=${15} /></span>
+          <input class="input grow" disabled=${!can} defaultValue=${r.name} key=${r.name} aria-label="Название роли" maxlength="60"
+            onBlur=${(e) => { const v = e.target.value.trim(); if (v && v !== r.name) patch(r.id, { name: v }); else e.target.value = r.name; }} onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); }} />
+          ${can ? html`<button class="icon-btn" title="Удалить роль" aria-label=${'Удалить роль ' + r.name} onClick=${() => remove(r)}><${Icon} name="trash-2" size=${14} /></button>` : null}
+        </div>
+        ${can ? html`<div class="wf-swatches">${W.COLORS.map((c) => html`<button key=${c} class=${'wf-swatch' + (r.color === c ? ' on' : '')} style=${{ background: c }} aria-label=${'Цвет ' + c} onClick=${() => patch(r.id, { color: c })}></button>`)}</div>` : null}
+        <span class="drawer-label">Участники · ${list(r.members).length}</span>
+        <div class="role-members">
+          ${list(r.members).map((id) => { const m = who(id); return html`<span key=${id} class="role-member">${m ? m.name || m.email : 'Участник покинул пространство'}
+            ${can ? html`<button class="icon-btn" title="Убрать из роли" aria-label=${'Убрать из роли: ' + (m?.name || m?.email || id)} onClick=${() => patch(r.id, { members: list(r.members).filter((x) => x !== id) })}><${Icon} name="x" size=${11} /></button>` : null}</span>`; })}
+          ${can ? html`<button class="btn small" onClick=${(e) => addMember(e.currentTarget, r)}><${Icon} name="user-plus" size=${12} /> Участник</button>` : null}
+          ${!list(r.members).length && !can ? html`<span class="faint small">Нет участников</span>` : null}
+        </div>
+        <span class="muted small">${used.length ? 'В таскфлоу: ' + used.join('; ') : 'Пока не включена в таскфлоу — назначьте её этапу или переходу в разделе «Таскфлоу».'}</span>
+      </div>`;
+    })}</div>` : html`<p class="muted small">Ролей пока нет — этапы таскфлоу доступны любому участнику.</p>`}
+    ${can ? html`<div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" onClick=${create}><${Icon} name="plus" size=${14} /> Новая роль</button>
+      ${unused.slice(0, 4).map((x) => html`<button key=${x} class="btn small" title="Создать роль" onClick=${() => add(x)}>+ ${x}</button>`)}</div>` : null}
+  <//>`;
+}
 
 // MARK: - Собственные типы
 

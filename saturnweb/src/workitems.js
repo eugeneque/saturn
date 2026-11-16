@@ -161,7 +161,7 @@ export function workflowOf(type, p) {
   const ref = p?.typeConfig?.[type]?.workflow || customType(p, type)?.workflow;
   const w = ref && (p?.workflows || []).find((x) => x.id === ref);
   if (!w) return WORKFLOWS[type] || WORKFLOWS.task;
-  return { custom: true, id: w.id, name: w.name, initial: w.initial, statuses: w.statuses,
+  return { custom: true, id: w.id, name: w.name, initial: w.initial, statuses: w.statuses, stageRoles: w.stageRoles || {}, transitionRoles: w.transitionRoles || {},
     transitions: Object.fromEntries(w.statuses.map((from) => [from, (w.transitions?.[from] || []).map((to, i) => T(to, statusTitle(to, type, p), CAT_ICON[statusMeta(to, p).cat], i === 0))])) };
 }
 export const initialOf = (type, p) => workflowOf(type, p).initial;
@@ -172,6 +172,43 @@ export function transitionsOf(t) {
   return w.transitions[s] || [];
 }
 export const canMove = (t, to) => transitionsOf(t).some((x) => x.to === to);
+
+// MARK: - Роли проекта
+
+/** Роли проекта (Тестировщики, Аналитики…) с участниками; удалённые роли в таскфлоу пропускаются. */
+export const rolesOf = (p) => p?.roles || [];
+export const rolesBy = (p, ids) => rolesOf(p).filter((r) => (ids || []).includes(r.id));
+export const inRoles = (roles, id) => !!id && roles.some((r) => (r.members || []).includes(id));
+export const roleNames = (roles) => roles.map((r) => `«${r.name}»`).join(', ');
+/** Роли, которые работают на этапе: берут задачу в работу и бывают её исполнителями. */
+export const stageRolesFor = (p, type, status) => rolesBy(p, workflowOf(type, p).stageRoles?.[status]);
+export const stageRoles = (t) => stageRolesFor(projOf(t), typeOf(t), statusOf(t));
+/** Мои роли в проекте. */
+export const myRoles = (p) => rolesOf(p).filter((r) => (r.members || []).includes(S.me()?.id));
+/** Роли, которым разрешён переход задачи в статус to (как проверяет сервер: стрелка или мягкий путь задач). */
+export function transitionRoles(t, to) {
+  const p = projOf(t), w = workflowOf(typeOf(t), p), s = statusOf(t);
+  if (!w.custom || !w.statuses.includes(s)) return [];
+  if ((w.transitions[s] || []).some((x) => x.to === to)) return rolesBy(p, w.transitionRoles?.[s]?.[to]);
+  return rolesBy(p, [...new Set(Object.values(w.transitionRoles || {}).flatMap((m) => m[to] || []))]);
+}
+/** Почему мне нельзя перевести задачу в статус to (пустая строка — можно). Архитектор и Модераторы не ограничены. */
+export function moveBlock(t, to) {
+  const roles = transitionRoles(t, to);
+  if (!roles.length || inRoles(roles, S.me()?.id) || isManager(S.space(t.spaceId))) return '';
+  return `Этот переход выполняют роли: ${roleNames(roles)}`;
+}
+/** Перевод задачи: на этапе с ролями исполнитель не из роли снимается — задача попадает в очередь роли. */
+export function moveTask(t, to) {
+  const why = moveBlock(t, to);
+  if (why) return toast(why, true);
+  const roles = stageRolesFor(projOf(t), typeOf(t), to);
+  S.updateTask(t.id, { status: to, ...(roles.length && t.assignee && !inRoles(roles, t.assignee) ? { assignee: null } : {}) });
+}
+/** Могу ли я взять задачу в работу на текущем этапе: я в роли этапа и ещё не исполнитель. */
+export const canTake = (t) => { const roles = stageRoles(t); return roles.length > 0 && inRoles(roles, S.me()?.id) && t.assignee !== S.me()?.id; };
+/** Задача ждёт мою роль: открыта, этап с моей ролью и исполнителя нет (или это я). */
+export const forMyRoles = (t) => isOpen(t) && inRoles(stageRoles(t), S.me()?.id) && (!t.assignee || t.assignee === S.me()?.id);
 export const statusesOfType = (type, p) => {
   const w = workflowOf(type, p);
   return w.custom ? w.statuses : [...new Set([w.initial, ...Object.keys(w.transitions)])];
@@ -787,7 +824,7 @@ export function configFrom(src) {
   if (!src) return {};
   const fresh = (xs) => list(xs).map((x) => ({ ...x, id: x.id }));
   return {
-    statuses: fresh(src.statuses), workflows: fresh(src.workflows), customTypes: fresh(src.customTypes), templates: fresh(src.templates),
+    roles: list(src.roles).map((r) => ({ ...r, members: [...list(r.members)] })), statuses: fresh(src.statuses), workflows: fresh(src.workflows), customTypes: fresh(src.customTypes), templates: fresh(src.templates),
     types: list(src.types), fields: fresh(src.fields), typeConfig: src.typeConfig || {}, rules: src.rules || {},
     categories: fresh(src.categories), attributes: src.attributes ? { ...src.attributes } : undefined, views: fresh(src.views),
     versions: list(src.versions).map((v) => ({ id: v.id, name: v.name, date: null, status: 'open' })),

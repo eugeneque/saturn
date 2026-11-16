@@ -271,3 +271,53 @@ test('иерархия типов: сборник → история → зад�
     assert.equal(converted.type, 'task');
     assert.equal((await task('sb3')).parentId, 'ow1');
 });
+
+test('роли проекта: этапы таскфлоу с ролями, переходы по ролям и «взять в работу»', async () => {
+    const tester = signup('tester', 'petr@saturn.test', 'Пётр Тестировщик');
+    await call('/v1/w/invites', { spaceId: 'team', email: 'petr@saturn.test' });
+    const inv = (await call('/v1/w/invites', undefined, tester)).invitations[0];
+    await call(`/v1/w/invites/${inv.id}/respond`, { action: 'accept' }, tester);
+    const flow = {
+        id: 'wdev', name: 'Разработка', initial: 'todo', statuses: ['todo', 'progress', 'qa_test', 'done'],
+        transitions: { todo: ['progress'], progress: ['qa_test'], qa_test: ['done', 'progress'] },
+        stageRoles: { progress: ['devs'], qa_test: ['qa', 'ghost'] },
+        transitionRoles: { progress: { qa_test: ['devs'] }, qa_test: { done: ['qa'], progress: ['qa'] }, todo: { done: ['qa'] } },
+    };
+    const project = { spaceId: 'team', parentId: null, name: 'Прошивка', type: 'project', code: 'FW',
+        roles: [{ id: 'devs', name: 'Разработчики', color: '#4D7CDB', members: ['dev', 'stranger'] }, { id: 'qa', name: 'Тестировщики', members: ['tester'] }],
+        statuses: [{ id: 'qa_test', name: 'Тестирование', color: '#8F80FF', cat: 'active' }],
+        workflows: [flow], typeConfig: { task: { required: [], workflow: 'wdev' } } };
+    await call('/v1/w/records', { kind: 'folder', id: 'fw', data: { spaceId: 'team', parentId: null, name: 'Прошивка', type: 'project', code: 'FW' } });
+    // Роли меняют только Архитектор и Модераторы.
+    await assert.rejects(call('/v1/w/records', { kind: 'folder', id: 'fw', data: project }, dev), { status: 403 });
+    const saved = await call('/v1/w/records', { kind: 'folder', id: 'fw', data: project }, mod);
+    assert.deepEqual(saved.roles.map((r: any) => r.members), [['dev'], ['tester']], 'в роль входят только участники пространства');
+    assert.deepEqual(saved.workflows[0].stageRoles, { progress: ['devs'], qa_test: ['qa'] }, 'несуществующая роль отброшена');
+    assert.deepEqual(saved.workflows[0].transitionRoles, { progress: { qa_test: ['devs'] }, qa_test: { done: ['qa'], progress: ['qa'] } }, 'роли без стрелки отброшены');
+
+    const putFw = (id: string, data: object, auth: string) => call('/v1/w/records', { kind: 'task', id, data: { spaceId: 'team', projectId: 'fw', ...data } }, auth);
+    let t = await putFw('fw1', { title: 'Протокол обмена', type: 'task', assignee: 'dev' }, dev);
+    t = await putFw('fw1', { ...t, status: 'progress' }, dev);
+    // Тестировщик не отправляет задачу разработчиков на тест: стрелку выполняют разработчики.
+    await assert.rejects(putFw('fw1', { ...t, status: 'qa_test' }, tester), /Разработчики/);
+    // На этапе разработки исполнитель — только из роли этапа.
+    await assert.rejects(putFw('fw1', { ...t, assignee: 'tester' }, dev), /исполнителя выбирают из ролей/);
+    // Задача падает на этап «Тестирование» — исполнитель-разработчик снимается, задача в очереди тестировщиков.
+    t = await putFw('fw1', { ...t, status: 'qa_test' }, dev);
+    assert.equal(t.status, 'qa_test');
+    assert.equal(t.assignee, null);
+    // Разработчик тест не закрывает и сам на этап тестирования не назначается.
+    await assert.rejects(putFw('fw1', { ...t, status: 'done' }, dev), /Тестировщики/);
+    await assert.rejects(putFw('fw1', { ...t, assignee: 'dev' }, dev), /Тестировщики/);
+    // Мягкий путь задачи (без стрелки) в этап, куда ведут стрелки с ролями, тоже требует роль.
+    const t3 = await putFw('fw3', { title: 'Без стрелки', type: 'task' }, dev);
+    await assert.rejects(putFw('fw3', { ...t3, status: 'qa_test' }, tester), /Разработчики/);
+    // Тестировщик берёт задачу в работу и закрывает её.
+    t = await putFw('fw1', { ...t, assignee: 'tester' }, tester);
+    assert.equal(t.assignee, 'tester');
+    t = await putFw('fw1', { ...t, status: 'done' }, tester);
+    assert.equal(t.done, true);
+    // Модератор вправе обойти ограничения ролей.
+    const t2 = await putFw('fw2', { title: 'Срочно', type: 'task', assignee: 'mod', status: 'progress' }, mod);
+    assert.equal(t2.assignee, 'mod');
+});

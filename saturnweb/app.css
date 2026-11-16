@@ -1859,6 +1859,25 @@ button.head-text:hover { background: var(--hover); }
 .wf-tpl-fields { gap: 8px; }
 .wf-tpl-field { display: grid; grid-template-columns: 1fr 180px; gap: 6px 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
 .wf-tpl-field .wf-span { grid-column: 1 / -1; }
+/* Роли проекта: карточки ролей, отметки ролей на этапах и стрелках таскфлоу, роли этапа в карточке задачи */
+.role-chip { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 7px; border-radius: 9px; font-size: 10.5px; font-weight: 600; white-space: nowrap;
+  color: color-mix(in srgb, var(--tc) 75%, var(--text)); background: color-mix(in srgb, var(--tc) 14%, transparent); }
+.wf-node-roles { position: absolute; left: 6px; top: calc(100% + 4px); display: flex; gap: 4px; max-width: 220px; overflow: hidden; pointer-events: none; }
+.wf-edge-roles { font-size: 10.5px; font-weight: 600; fill: var(--accent); paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; pointer-events: none; }
+.wf-edge.guarded .wf-line { stroke-dasharray: 6 3; }
+.wf-roles { display: flex; flex-wrap: wrap; gap: 5px; }
+.role-toggle { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.role-toggle:hover { border-color: var(--tc); }
+.role-toggle.on { border-color: var(--tc); background: color-mix(in srgb, var(--tc) 14%, transparent); font-weight: 600; }
+.role-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.role-card { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-left: 4px solid var(--tc); border-radius: 12px; min-width: 0; }
+.role-mark { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; color: var(--tc); background: color-mix(in srgb, var(--tc) 14%, transparent); }
+.role-members { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.role-member { display: inline-flex; align-items: center; gap: 2px; height: 26px; padding: 0 4px 0 10px; border-radius: 13px; background: var(--hover, color-mix(in srgb, var(--muted) 12%, transparent)); font-size: 12.5px; }
+.role-member .icon-btn { width: 20px; height: 20px; }
+.tp-stage-roles { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.tp-stage-roles .role-chip { height: 22px; font-size: 11.5px; }
+.pop .mi .mi-note { margin-left: auto; padding-left: 10px; font-size: 11px; color: var(--muted); }
 @media (max-width: 760px) {
   .wf-body { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; }
   .wf-palette, .wf-inspector { border: 0; max-height: 160px; }

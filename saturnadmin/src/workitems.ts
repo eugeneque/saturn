@@ -19,7 +19,10 @@ export const STATUSES: Record<string, StatusCategory> = {
     released: 'done',
 };
 
-interface Workflow { initial: string; transitions: Record<string, string[]>; statuses?: string[] }
+interface Workflow {
+    initial: string; transitions: Record<string, string[]>; statuses?: string[];
+    stageRoles?: Record<string, string[]>; transitionRoles?: Record<string, Record<string, string[]>>;
+}
 
 /** Жизненный цикл каждого типа: из какого статуса в какие можно перейти. */
 export const WORKFLOWS: Record<string, Workflow> = {
@@ -90,12 +93,21 @@ export function workflowOf(p: Project | null, type: string): Workflow {
     return custom || WORKFLOWS[type] || WORKFLOWS.task;
 }
 
+/** Роли проекта по списку id (удалённые роли пропускаются — ограничение с ними снимается). */
+export const rolesById = (p: Project | null, ids: string[] | undefined) => (p?.roles || []).filter((r) => ids?.includes(r.id));
+/** Роли, которые работают на этапе (статусе) пути. */
+export const stageRolesOf = (p: Project | null, wf: Workflow, status: string) => rolesById(p, wf.stageRoles?.[status]);
+/** Роли, которым разрешён переход. */
+export const transitionRolesOf = (p: Project | null, wf: Workflow, from: string, to: string) => rolesById(p, wf.transitionRoles?.[from]?.[to]);
+export const inRoles = (roles: RoleDef[], user: string | null | undefined) => !!user && roles.some((r) => r.members.includes(user));
+const roleNames = (roles: RoleDef[]) => roles.map((r) => `«${r.name}»`).join(', ');
+
 export const RELATIONS = ['relates', 'blocks', 'follows', 'duplicates'];
 export const FIELD_KINDS = ['text', 'number', 'date', 'list', 'multi', 'user'];
 /** Встроенные поля, которые можно сделать обязательными для типа. */
 export const BUILTIN_REQUIRED = ['notes', 'assignee', 'due', 'start', 'priority', 'versionId', 'categoryId', 'parentId'];
 /** Ключи настроек проекта, которые меняют только Архитектор и Модераторы. */
-export const CONFIG_KEYS = ['types', 'fields', 'typeConfig', 'rules', 'webhooks', 'versions', 'categories', 'attributes', 'template', 'statuses', 'workflows', 'customTypes', 'templates'];
+export const CONFIG_KEYS = ['roles', 'types', 'fields', 'typeConfig', 'rules', 'webhooks', 'versions', 'categories', 'attributes', 'template', 'statuses', 'workflows', 'customTypes', 'templates'];
 /** Значки собственных типов. */
 export const TYPE_ICONS = ['square-check', 'bug', 'circle-check', 'flag', 'star', 'zap', 'bookmark', 'code', 'cpu', 'database', 'shield', 'puzzle', 'sparkles', 'triangle-alert', 'scroll', 'package-open', 'user', 'timer', 'layers', 'palette', 'list-checks', 'wand-sparkles', 'blocks'];
 const CATEGORIES = ['queue', 'active', 'done', 'closed'];
@@ -104,11 +116,20 @@ const COLOR = /^#[0-9a-fA-F]{6}$/;
 
 export interface FieldDef { id: string; name: string; kind: string; options?: string[]; types?: string[]; templates?: string[]; required?: boolean }
 export interface StatusDef { id: string; name: string; color: string; cat: StatusCategory }
-export interface WorkflowDef extends Workflow { id: string; name: string; statuses: string[]; layout?: Record<string, { x: number; y: number }> }
+/**
+ * Таскфлоу проекта. stageRoles — роли, которые работают на этапе (берут задачу в работу и становятся исполнителями);
+ * transitionRoles — роли, которым разрешён переход «из → в». Пустой список — без ограничения.
+ */
+export interface WorkflowDef extends Workflow {
+    id: string; name: string; statuses: string[]; layout?: Record<string, { x: number; y: number }>;
+    stageRoles?: Record<string, string[]>; transitionRoles?: Record<string, Record<string, string[]>>;
+}
+/** Роль проекта (Тестировщик, Аналитик…): участники пространства, которых проект включает в таскфлоу. */
+export interface RoleDef { id: string; name: string; color: string; members: string[] }
 export interface TypeDef { id: string; name: string; icon: string; color: string; workflow: string }
 export interface TemplateDef { id: string; name: string; type: string; title: string; notes: string; priority: string; tags: string[]; values: Record<string, unknown> }
 export interface Project {
-    id: string; spaceId?: string; types?: string[]; fields?: FieldDef[];
+    id: string; spaceId?: string; types?: string[]; fields?: FieldDef[]; roles?: RoleDef[];
     typeConfig?: Record<string, { required?: string[]; workflow?: string }>;
     statuses?: StatusDef[]; workflows?: WorkflowDef[]; customTypes?: TypeDef[]; templates?: TemplateDef[];
     rules?: { statusOwnerOnly?: boolean; approveModerators?: boolean; restrictedTypes?: string[]; editCreatorOnly?: boolean };
@@ -149,6 +170,20 @@ export function cleanProjectConfig(data: Record<string, any>, old?: Record<strin
         if (!ID.test(id) || ids.has(id)) throw new HttpError(400, `${label}: нужен уникальный латинский идентификатор`);
         ids.add(id);
     }; };
+    // Роли проекта: название, цвет и участники. Участники пространства проверяются в workspace.ts.
+    if (data.roles !== undefined) {
+        if (!Array.isArray(data.roles)) throw new HttpError(400, 'Роли — список');
+        const check = uniq('Роль');
+        data.roles = data.roles.slice(0, 40).map((r: any) => {
+            const id = s(r?.id, 40), name = s(r?.name, 60);
+            if (!name) throw new HttpError(400, 'У роли нужно название');
+            check(id);
+            const members = [...new Set<string>((Array.isArray(r.members) ? r.members : []).map((x: unknown) => s(x, 80)).filter(Boolean))].slice(0, 500);
+            return { id, name, color: COLOR.test(r.color) ? r.color : '#4D7CDB', members };
+        });
+    }
+    const roleIds = new Set((pick('roles') || []).map((r: RoleDef) => r.id));
+    const roleList = (v: unknown) => [...new Set<string>((Array.isArray(v) ? v : []).map(String))].filter((x) => roleIds.has(x));
     // Собственные статусы — блоки путей со своим названием, цветом и категорией.
     if (data.statuses !== undefined) {
         if (!Array.isArray(data.statuses)) throw new HttpError(400, 'Статусы — список');
@@ -184,7 +219,15 @@ export function cleanProjectConfig(data: Record<string, any>, old?: Record<strin
                 if (pos && Number.isFinite(Number(pos.x)) && Number.isFinite(Number(pos.y)))
                     layout[st] = { x: Math.max(0, Math.min(4000, Math.round(Number(pos.x)))), y: Math.max(0, Math.min(4000, Math.round(Number(pos.y)))) };
             }
-            return { id, name, initial, statuses, transitions, layout };
+            // Роли этапов и переходов — только существующие роли проекта и только для блоков и стрелок схемы.
+            const stageRoles: Record<string, string[]> = {};
+            for (const st of statuses) { const r = roleList(w.stageRoles?.[st]); if (r.length) stageRoles[st] = r; }
+            const transitionRoles: Record<string, Record<string, string[]>> = {};
+            for (const [from, tos] of Object.entries(transitions)) for (const to of tos) {
+                const r = roleList(w.transitionRoles?.[from]?.[to]);
+                if (r.length) (transitionRoles[from] ||= {})[to] = r;
+            }
+            return { id, name, initial, statuses, transitions, layout, stageRoles, transitionRoles };
         });
     }
     const workflowIds = new Set((pick('workflows') || []).map((w: WorkflowDef) => w.id));
@@ -310,7 +353,9 @@ export function checkWorkItem(old: Record<string, any> | undefined, next: Record
     // Редактирование только автором: чужой элемент участник не меняет (Архитектор и Модераторы — могут).
     if (old && p?.rules?.editCreatorOnly && !ctx.manager) {
         const creator = old.creator || (Array.isArray(old.history) ? old.history.find((e: any) => e.type === 'created')?.by?.id : undefined);
-        if (creator && creator !== ctx.actor) throw new HttpError(403, 'Редактирует только автор элемента, Архитектор или Модератор');
+        // Исполнитель и участники ролей текущего этапа работают с элементом, даже если автор — другой.
+        const worker = old.assignee === ctx.actor || inRoles(stageRolesOf(p, workflowOf(p, String(old.type || 'task')), String(old.status)), ctx.actor);
+        if (creator && creator !== ctx.actor && !worker) throw new HttpError(403, 'Редактирует только автор элемента, Архитектор или Модератор');
     }
 
     // Шаблон задачи: подставляет набор полей; удалённый шаблон у старых элементов не мешает.
@@ -347,6 +392,26 @@ export function checkWorkItem(old: Record<string, any> | undefined, next: Record
         }
         if (p?.rules?.approveModerators && !ctx.manager && ['done', 'closed'].includes(cat(status)) && !['task', 'subtask'].includes(type))
             throw new HttpError(403, 'Подтверждают и закрывают элементы Архитектор и Модераторы');
+        // Переход по ролям: стрелку схемы выполняют только участники назначенных ей ролей.
+        // Мягкий путь задач и подзадач (переход без стрелки) в этап, куда ведут только стрелки с ролями, тоже требует роль.
+        const arrow = !!wf.transitions[was!]?.includes(status);
+        const movers = fromStale ? [] : arrow ? transitionRolesOf(p, wf, was!, status)
+            : rolesById(p, [...new Set(Object.values(wf.transitionRoles || {}).flatMap((m) => m[status] || []))]);
+        if (movers.length && !ctx.manager && !inRoles(movers, ctx.actor))
+            throw new HttpError(403, `Переход «${statusName(was!, p)} → ${statusName(status, p)}» выполняют роли: ${roleNames(movers)}`);
+    }
+    // Этап с ролями: исполнителем становится участник роли этапа. Задача, попавшая на такой этап, уходит
+    // в очередь роли (исполнитель снимается), если прежний исполнитель в роль не входит; взять её может любой участник роли.
+    const workers = stageRolesOf(p, wf, status);
+    if (workers.length) {
+        const moved = !old || status !== was;
+        const assigneeSent = next.assignee !== undefined;
+        const assignee = assigneeSent ? next.assignee || null : old?.assignee || null;
+        if (assignee && !inRoles(workers, assignee)) {
+            if (assigneeSent && assignee !== (old?.assignee || null) && !ctx.manager)
+                throw new HttpError(403, `На этапе «${statusName(status, p)}» исполнителя выбирают из ролей: ${roleNames(workers)}`);
+            if (moved && (!assigneeSent || assignee === (old?.assignee || null))) next.assignee = null;
+        }
     }
     next.status = status;
     next.done = cat(status) === 'done';
@@ -431,6 +496,14 @@ export function checkWorkItem(old: Record<string, any> | undefined, next: Record
     });
     if (missing.length) throw new HttpError(400, `Заполните обязательные поля: ${missing.map((m) => m.label).join(', ')}`);
 }
+
+const STATUS_NAMES: Record<string, string> = {
+    todo: 'К выполнению', progress: 'В работе', done: 'Выполнено', error: 'Ошибки', failed: 'Не выполнено', rejected: 'Отклонено',
+    draft: 'Черновик', review: 'На согласовании', approved: 'Утверждено', implemented: 'Реализовано', verified: 'Проверено',
+    open: 'Открыт', answered: 'Ответ дан', closed: 'Закрыт', new: 'Новый', fixed: 'Исправлен', planned: 'Запланирован',
+    running: 'Выполняется', passed: 'Пройден', released: 'Выпущен',
+};
+const statusName = (id: string, p: Project | null) => p?.statuses?.find((x) => x.id === id)?.name || STATUS_NAMES[id] || id;
 
 export const BUILTIN_LABELS: Record<string, string> = {
     notes: 'Описание', assignee: 'Исполнитель', due: 'Срок', start: 'Начало', priority: 'Приоритет',

@@ -212,13 +212,22 @@ const pickPriority = (anchor, current, onPick) => menu(anchor, [
   current !== 'none' ? { label: 'Без приоритета', icon: 'dot', action: () => onPick('none') } : null,
 ]);
 
-/** Меню выбора исполнителя: участники пространства + «Никто». */
-const pickAssignee = (anchor, space, current, onPick) => {
+/** Меню выбора исполнителя: участники пространства + «Никто». На этапе с ролями — только участники ролей этапа
+ *  (Архитектор и Модераторы назначают кого угодно, остальным прочие участники видны выключенными с подсказкой). */
+const pickAssignee = (anchor, space, current, onPick, t) => {
   const members = S.db.members[space.id] || [];
+  const roles = t ? W.stageRoles(t) : [];
+  const free = !roles.length || W.isManager(space);
+  const why = roles.length ? `На этом этапе исполнитель — из ролей: ${W.roleNames(roles)}` : '';
+  const sorted = roles.length ? [...members].sort((a, b) => W.inRoles(roles, b.id) - W.inRoles(roles, a.id)) : members;
   menu(anchor, [
     { label: 'Никто', icon: 'user', action: () => onPick(null) },
     ...(members.length ? ['-'] : []),
-    ...members.map((m) => ({ label: m.name || m.email, icon: html`<${MemberAvatar} user=${m} size=${18} />`, action: () => onPick(m.id) })),
+    ...sorted.map((m) => {
+      const ok = !roles.length || W.inRoles(roles, m.id);
+      return { label: (m.name || m.email) + (roles.length && ok ? ' · ' + roles.filter((r) => r.members.includes(m.id)).map((r) => r.name).join(', ') : ''),
+        icon: html`<${MemberAvatar} user=${m} size=${18} />`, disabled: !ok && !free, title: ok ? undefined : why, action: () => onPick(m.id) };
+    }),
   ]);
 };
 
@@ -298,12 +307,29 @@ function TaskRow({ t, members, selected, onOpen }) {
 const StatusBadge = ({ t }) => { const p = S.folder(t.projectId), c = W.statusColor(statusOf(t), p); return html`<span class="task-status-badge" style=${{ '--tc': c }}>
   <span class="board-dot" style=${{ background: c }}></span>${W.statusTitle(statusOf(t), W.typeOf(t), p)}</span>`; };
 
+/** Меню переходов: недоступные моим ролям переходы видны, но выключены — с подсказкой, какая роль их выполняет. */
+const statusMenu = (anchor, t) => menu(anchor, W.transitionsOf(t).map((m) => {
+  const why = W.moveBlock(t, m.to);
+  return { label: m.label, icon: m.icon, disabled: !!why, title: why || undefined, note: why ? W.transitionRoles(t, m.to).map((r) => r.name).join(', ') : '', action: () => W.moveTask(t, m.to) };
+}));
+
+/** Роли этапа и «Взять в работу»: задача на этапе с ролями ждёт любого участника этих ролей. */
+function StageRoles({ t, readOnly }) {
+  const roles = W.stageRoles(t);
+  if (!roles.length) return null;
+  return html`<div class="tp-stage-roles">
+    ${roles.map((r) => html`<span key=${r.id} class="role-chip" style=${{ '--tc': r.color }}><${Icon} name="users" size=${11} />${r.name}</span>`)}
+    ${!readOnly && W.canTake(t) ? html`<button class="btn small primary" title="Стать исполнителем на этом этапе" onClick=${() => S.updateTask(t.id, { assignee: S.me()?.id })}>
+      <${Icon} name="hand" size=${12} /> Взять в работу</button>` : null}
+  </div>`;
+}
+
 /** Статус — одной кнопкой: по нажатию выпадает меню с разрешёнными переходами. */
 function StatusMenu({ t }) {
   const s = statusOf(t), p = S.folder(t.projectId), color = W.statusColor(s, p);
   return html`<div class="task-status">
     <button class="btn task-status-btn" style=${{ '--tc': color }} aria-haspopup="menu" title="Сменить статус"
-      onClick=${(e) => menu(e.currentTarget, W.transitionsOf(t).map((m) => ({ label: m.label, icon: m.icon, action: () => S.updateTask(t.id, { status: m.to }) })))}>
+      onClick=${(e) => statusMenu(e.currentTarget, t)}>
       <span class="board-dot" style=${{ background: color }}></span>${W.statusTitle(s, W.typeOf(t), p)}<${Icon} name="chevron-down" size=${13} /></button>
   </div>`;
 }
@@ -512,6 +538,7 @@ function Drawer({ t, space, close, onConvert, readOnly, inline = false, onOpen }
         <${Prop} icon="circle-dot" label="Статус">
           ${readOnly ? html`<${StatusBadge} t=${t} />` : html`<${StatusMenu} t=${t} />`}
         <//>
+        ${W.stageRoles(t).length ? html`<${Prop} icon="users" label="Роли этапа"><${StageRoles} t=${t} readOnly=${readOnly} /><//>` : null}
         <${Prop} icon="calendar" label="Срок выполнения">
           ${readOnly
             ? (t.due ? html`<span class="task-chip" style=${{ '--tc': due.color }}><${Icon} name="calendar" size=${11} /> ${due.label}</span>` : html`<span class="faint">Не установлен</span>`)
@@ -522,7 +549,7 @@ function Drawer({ t, space, close, onConvert, readOnly, inline = false, onOpen }
         <${Prop} icon="user" label="Исполнитель">
           ${readOnly
             ? html`<span class="tp-who"><${MemberAvatar} user=${assignee} size=${22} /><span class="ellipsis">${assignee ? (assignee.name || assignee.email) : 'Никто'}</span></span>`
-            : html`<${PropBtn} onClick=${(e) => pickAssignee(e.currentTarget, space, t.assignee, (id) => patch({ assignee: id }))}>
+            : html`<${PropBtn} onClick=${(e) => pickAssignee(e.currentTarget, space, t.assignee, (id) => patch({ assignee: id }), t)}>
                 <span class="tp-who"><${MemberAvatar} user=${assignee} size=${22} /><span class="ellipsis">${assignee ? (assignee.name || assignee.email) : 'Никто'}</span></span>
               </${PropBtn}>`}
         <//>
@@ -844,19 +871,22 @@ function Board({ space, project }) {
   const mineOnly = !!activeRoute().mine;
   const meId = S.me()?.id;
   const tasks = allTasks.filter(t => matchesTask(t, query) && (!mineOnly || t.assignee === meId)
-    && (assignee === null || (assignee === 'none' ? !t.assignee : t.assignee === assignee))
+    && (assignee === null || (assignee === 'none' ? !t.assignee : assignee === 'roles' ? W.forMyRoles(t) : t.assignee === assignee))
     && (!from || t.created >= new Date(from + 'T00:00:00').getTime())
     && (!until || t.created < new Date(new Date(until + 'T00:00:00').setDate(new Date(until + 'T00:00:00').getDate() + 1)).getTime()))
     .sort((a, b) => (oldest ? 1 : -1) * ((a.created || 0) - (b.created || 0)) || a.id.localeCompare(b.id));
   const members = db.members[space.id] || [];
   const myCount = tasks.filter((t) => !t.done && t.assignee === meId).length;
   const assigneeWho = assignee && assignee !== 'none' ? members.find((m) => m.id === assignee) : null;
-  const assigneeLabel = assignee === 'none' ? 'Без исполнителя' : assigneeWho ? (assigneeWho.name || assigneeWho.email) : '';
+  const myRoles = W.myRoles(project);
+  const roleQueue = myRoles.length ? allTasks.filter(W.forMyRoles).length : 0;
+  const assigneeLabel = assignee === 'none' ? 'Без исполнителя' : assignee === 'roles' ? 'Моя роль' : assigneeWho ? (assigneeWho.name || assigneeWho.email) : '';
   const dateLabel = from && until ? `${shortDate(from)} – ${shortDate(until)}` : from ? `от ${shortDate(from)}` : until ? `до ${shortDate(until)}` : '';
   const pickAssigneeFilter = (anchor) => menu(anchor, [
     { label: 'Все исполнители', icon: 'users', action: () => setFilters({ assignee: null }) },
     '-',
     { label: 'Без исполнителя', icon: 'user', action: () => setFilters({ assignee: 'none' }) },
+    ...(myRoles.length ? [{ label: `Ждут мою роль (${myRoles.map((r) => r.name).join(', ')})${roleQueue ? ' · ' + roleQueue : ''}`, icon: 'users', action: () => setFilters({ assignee: 'roles' }) }] : []),
     ...(members.length ? ['-'] : []),
     ...members.map((m) => ({ label: m.name || m.email, icon: html`<${MemberAvatar} user=${m} size=${18} />`, action: () => setFilters({ assignee: m.id }) })),
   ]);
@@ -875,7 +905,7 @@ function Board({ space, project }) {
       if (readOnly || !t || inCol(c, t)) return;
       const p = S.folder(t.projectId);
       const to = W.transitionsOf(t).find((x) => colOf(x.to, p) === c.id)?.to;
-      if (to) S.updateTask(id, { status: to });
+      if (to) W.moveTask(t, to);
       else toast(W.categoryOf(t) === 'queue' ? 'Сначала возьмите задачу в работу' : `Из статуса «${W.statusTitle(statusOf(t), W.typeOf(t), p)}» сюда перенести нельзя`);
     },
   });

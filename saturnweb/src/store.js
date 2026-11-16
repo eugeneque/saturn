@@ -423,7 +423,7 @@ function saveTask(t) {
   taskSeq.set(t.id, seq);
   return putRecord('task', t, t.sort).then((r) => {
     if (!r || taskSeq.get(t.id) !== seq) return;
-    for (const k of ['number', 'history', 'comments', 'files', 'status', 'done', 'type', 'fields', 'relations', 'parentId', 'versionId', 'categoryId', 'start']) t[k] = r[k];
+    for (const k of ['number', 'history', 'comments', 'files', 'status', 'done', 'assignee', 'type', 'fields', 'relations', 'parentId', 'versionId', 'categoryId', 'start']) t[k] = r[k];
     changed();
   });
 }
