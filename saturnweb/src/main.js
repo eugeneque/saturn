@@ -9,6 +9,7 @@ import { db, flushPages, pullChanges, reload, remotePage, requestReload, seed, s
 import { connectLive } from './live.js';
 import { accentFor, html, Moment, render, SaturnMascot, toast } from './ui.js';
 import { loadTabs } from './workspace.js';
+import { applyJoined, JoinPage, joinToken } from './invite.js';
 
 // Редактор во фрейме грузит файлы через приложение — у него тот же токен.
 window.saturnApp = { upload, token: () => token.get() };
@@ -25,9 +26,11 @@ function applyTheme() {
 function App() {
   const a = useAccount();
   const [loginPage, setLoginPage] = useState(location.hash === '#/login');
+  // Ссылка-приглашение (#/join/<token>) открывается поверх всего: и без входа, и до загрузки данных.
+  const [join, setJoin] = useState(joinToken);
   const continueToApp = () => { location.hash = '/'; setLoginPage(false); };
   useEffect(() => {
-    const update = () => setLoginPage(location.hash === '#/login');
+    const update = () => { setLoginPage(location.hash === '#/login'); setJoin(joinToken()); };
     window.addEventListener('hashchange', update);
     return () => window.removeEventListener('hashchange', update);
   }, []);
@@ -38,11 +41,12 @@ function App() {
   useEffect(() => { if (token.get()) refresh(); }, []);
 
   useEffect(() => {
-    if (state !== 'granted' || loginPage) { setPhase('loading'); return; }
+    if (state !== 'granted' || loginPage || join) { setPhase('loading'); return; }
     let alive = true;
     (async () => {
       try {
         await reload();
+        applyJoined();
         loadTabs(a.me.user.id);
         applyTheme();
         if (!a.me.user.onboarded) { if (alive) setPhase('onboarding'); return; }
@@ -54,7 +58,7 @@ function App() {
       }
     })();
     return () => { alive = false; };
-  }, [state, a.me?.user?.id, loginPage]);
+  }, [state, a.me?.user?.id, loginPage, join]);
 
   // Раз в день — свежий статус беты и подписки, как в macOS.
   useEffect(() => { const t = setInterval(refresh, 6 * 3600_000); return () => clearInterval(t); }, []);
@@ -82,6 +86,7 @@ function App() {
     return () => { stop(); clearInterval(t); };
   }, [phase]);
 
+  if (join) return html`<${JoinPage} token=${join} onDone=${() => setJoin(null)} />`;
   if (state !== 'granted' || loginPage) return html`<${Gate} onContinue=${continueToApp} />`;
   if (phase === 'onboarding') return html`<${Onboarding} onDone=${() => { applyTheme(); setPhase('ready'); }} />`;
   if (phase === 'error') return html`<${Moment} style="height:100%"><div style="height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center">

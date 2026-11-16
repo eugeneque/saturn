@@ -1,9 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import { member } from './api.ts';
+import { appUser, member } from './api.ts';
+import { isAdminEmail } from './config.ts';
+import { betaRequest, ensureUser, setBetaStatus } from './store.ts';
 import { blocks, fromMarkdown, plain, toJson } from './blocks.ts';
 import { bearer, findSession } from './auth.ts';
 import { addColumn, all, db, one, run, tx } from './db.ts';
-import { HttpError, json, Router, str, type Ctx } from './http.ts';
+import { email as emailOf, HttpError, json, limit, Router, str, type Ctx } from './http.ts';
 import { open, seal } from './vault.ts';
 import { mergePage } from './merge.ts';
 import { emit, openStream } from './events.ts';
@@ -676,7 +678,8 @@ function shared(userId: string) {
 /** Командные пространства (Teamspaces в сайдбаре): свои, куда кого-то пригласили, и чужие, куда пригласили нас. Остальные — личные. */
 function teamSpaces(userId: string) {
     const own = all<{ space_id: string }>(`SELECT space_id FROM w_space_members WHERE owner_id=?
-        UNION SELECT space_id FROM w_space_email_invites WHERE owner_id=? AND status IN ('pending', 'accepted')`, userId, userId).map(r => r.space_id);
+        UNION SELECT space_id FROM w_space_email_invites WHERE owner_id=? AND status IN ('pending', 'accepted')
+        UNION SELECT space_id FROM w_invite_links WHERE owner_id=? AND revoked_at IS NULL`, userId, userId, userId).map(r => r.space_id);
     return [...new Set([...own, ...shared(userId).map(m => m.space_id)])];
 }
 function pendingInvites(email: string) {
@@ -963,7 +966,7 @@ ws.on('POST', '/v1/w/records/delete', (c) => {
         if (f?.type === 'project') throw new HttpError(403, 'Удалить проект может только владелец пространства');
         assertWritable(owner, String(f?.spaceId), user.id, id);
     }
-    tx(() => { removeRecord(owner, kind, id, user.id); if (kind === 'space') { run('DELETE FROM w_space_members WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_space_invites WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_space_email_invites WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_page_grants WHERE space_owner=? AND space_id=?', owner, id); } });
+    tx(() => { removeRecord(owner, kind, id, user.id); if (kind === 'space') { run('DELETE FROM w_space_members WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_space_invites WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_space_email_invites WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_invite_links WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_page_grants WHERE space_owner=? AND space_id=?', owner, id); } });
     json(c.res, 200, { ok: true });
 });
 
@@ -1372,7 +1375,7 @@ ws.on('POST', '/v1/w/sync', (c) => {
             }
             if (op.deleted) {
                 removeRecord(owner, kind, id, user.id);
-                if (kind === 'space') { run('DELETE FROM w_space_members WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_space_invites WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_space_email_invites WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_page_grants WHERE space_owner=? AND space_id=?', owner, id); }
+                if (kind === 'space') { run('DELETE FROM w_space_members WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_space_invites WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_space_email_invites WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_invite_links WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_page_grants WHERE space_owner=? AND space_id=?', owner, id); }
                 continue;
             }
             putRecord(owner, kind, id, { ...record(owner, kind, id), ...data }, typeof op.sort === 'number' ? op.sort : undefined, user.id);
@@ -1596,9 +1599,188 @@ ws.on('POST', '/v1/w/spaces/:id/transfer', c => {
         }
         run("INSERT OR IGNORE INTO w_space_members(owner_id, space_id, user_id) VALUES(?,?,?)", owner, spaceId, owner);
         run("UPDATE w_space_members SET role='member', projects=NULL, permissions='{}' WHERE owner_id=? AND space_id=? AND user_id IN (?,?)", owner, spaceId, owner, target);
-        for (const table of ['w_space_members', 'w_space_invites', 'w_space_email_invites']) run(`UPDATE ${table} SET owner_id=? WHERE owner_id=? AND space_id=?`, target, owner, spaceId);
+        for (const table of ['w_space_members', 'w_space_invites', 'w_space_email_invites', 'w_invite_links']) run(`UPDATE ${table} SET owner_id=? WHERE owner_id=? AND space_id=?`, target, owner, spaceId);
         run('UPDATE w_page_grants SET space_owner=? WHERE space_owner=? AND space_id=?', target, owner, spaceId);
     });
     touch(spaceUsers(target, spaceId));
     json(c.res, 200, { ok: true });
+});
+
+// MARK: - Приглашения по ссылке
+
+/**
+ * Ссылка-приглашение в пространство или в один его проект. Создают Архитектор и Модераторы; срок — от часа до
+ * бессрочной, бессрочных ссылок может быть сколько угодно. Каждый, кто открыл ссылку, попадает в w_invite_link_uses:
+ * opened → accepted / declined, — создатель и управляющие видят ответы в настройках.
+ */
+db.exec(`CREATE TABLE IF NOT EXISTS w_invite_links (
+    id TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE,
+    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, space_id TEXT NOT NULL, project_id TEXT,
+    creator_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL, expires_at INTEGER, revoked_at INTEGER);
+CREATE INDEX IF NOT EXISTS w_invite_links_space ON w_invite_links(owner_id, space_id);
+CREATE TABLE IF NOT EXISTS w_invite_link_uses (
+    link_id TEXT NOT NULL REFERENCES w_invite_links(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'opened', opened_at INTEGER NOT NULL, decided_at INTEGER,
+    PRIMARY KEY(link_id, user_id));`);
+
+export const INVITE_TTL: Record<string, number | null> = { '1h': 3600_000, '1d': 86400_000, '3d': 3 * 86400_000, '7d': 7 * 86400_000, '30d': 30 * 86400_000, never: null };
+interface LinkRow { id: string; token: string; owner_id: string; space_id: string; project_id: string | null; creator_id: string; created_at: number; expires_at: number | null; revoked_at: number | null }
+
+/** Кто может приглашать: Архитектор и Модераторы; в проект — если у Модератора есть к нему доступ. */
+function canInvite(owner: string, spaceId: string, userId: string, projectId: string | null) {
+    const role = memberRole(owner, spaceId, userId);
+    if (role === 'architect') return true;
+    return role === 'moderator' && projectPermission(owner, spaceId, userId, projectId) !== 'none';
+}
+function inviteScope(userId: string, spaceId: string, projectId: string | null) {
+    const owner = spaceOwner(userId, spaceId);
+    if (projectId) {
+        const p = record(owner, 'folder', projectId);
+        if (p?.type !== 'project' || p.spaceId !== spaceId) throw new HttpError(404, 'Проект не найден');
+    }
+    if (!canInvite(owner, spaceId, userId, projectId)) throw new HttpError(403, 'Приглашать могут Архитектор и Модераторы');
+    return owner;
+}
+const linkState = (l: LinkRow, now = Date.now()) => (l.revoked_at ? 'revoked' : l.expires_at && l.expires_at <= now ? 'expired' : 'active');
+
+ws.on('POST', '/v1/w/invite-links', c => {
+    const user = member(c), spaceId = idOf(c.body.spaceId), projectId = c.body.projectId ? idOf(c.body.projectId) : null;
+    const ttl = str(c.body.ttl, 10);
+    if (!(ttl in INVITE_TTL)) throw new HttpError(400, 'Выберите срок действия ссылки');
+    const owner = inviteScope(user.id, spaceId, projectId);
+    const now = Date.now(), id = newId(), token = randomBytes(18).toString('base64url');
+    const expires = INVITE_TTL[ttl] === null ? null : now + INVITE_TTL[ttl]!;
+    run('INSERT INTO w_invite_links (id, token, owner_id, space_id, project_id, creator_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, token, owner, spaceId, projectId, user.id, now, expires);
+    touch([owner, user.id]);
+    json(c.res, 201, { id, token, expiresAt: expires, createdAt: now });
+});
+
+/** Ссылки пространства (или одного проекта) с откликами — для настроек. Видят Архитектор и Модераторы. */
+ws.on('GET', '/v1/w/invite-links', c => {
+    const user = member(c), spaceId = idOf(c.url.searchParams.get('spaceId')), projectId = c.url.searchParams.get('projectId') || null;
+    const owner = inviteScope(user.id, spaceId, projectId);
+    const rows = all<LinkRow & { creator_name: string | null; creator_email: string }>(`SELECT l.*, u.name AS creator_name, u.email AS creator_email FROM w_invite_links l JOIN users u ON u.id=l.creator_id
+        WHERE l.owner_id=? AND l.space_id=? ${projectId ? 'AND l.project_id=?' : ''} ORDER BY l.created_at DESC LIMIT 200`, ...(projectId ? [owner, spaceId, projectId] : [owner, spaceId]));
+    const now = Date.now();
+    const links = rows.map(l => ({
+        id: l.id, token: l.token, projectId: l.project_id, createdAt: l.created_at, expiresAt: l.expires_at, revokedAt: l.revoked_at, state: linkState(l, now),
+        creator: { id: l.creator_id, name: l.creator_name || '', email: l.creator_email },
+        uses: all<{ user_id: string; status: string; opened_at: number; decided_at: number | null; name: string | null; email: string }>(
+            'SELECT x.user_id, x.status, x.opened_at, x.decided_at, u.name, u.email FROM w_invite_link_uses x JOIN users u ON u.id=x.user_id WHERE x.link_id=? ORDER BY COALESCE(x.decided_at, x.opened_at) DESC', l.id)
+            .map(x => ({ id: x.user_id, name: x.name || '', email: x.email, status: x.status, openedAt: x.opened_at, decidedAt: x.decided_at })),
+    }));
+    json(c.res, 200, { links });
+});
+
+ws.on('POST', '/v1/w/invite-links/:id/revoke', c => {
+    const user = member(c);
+    const l = one<LinkRow>('SELECT * FROM w_invite_links WHERE id=?', idOf(c.params.id));
+    if (!l) throw new HttpError(404, 'Ссылка не найдена');
+    inviteScope(user.id, l.space_id, l.project_id);
+    run('UPDATE w_invite_links SET revoked_at=? WHERE id=? AND revoked_at IS NULL', Date.now(), l.id);
+    touch([l.owner_id, user.id]);
+    json(c.res, 200, { ok: true });
+});
+
+/** Действующая ссылка по токену: не отозвана, не истекла, пространство и проект на месте. */
+function liveLink(token: string) {
+    const l = /^[A-Za-z0-9_-]{16,64}$/.test(token) ? one<LinkRow>('SELECT * FROM w_invite_links WHERE token=?', token) : undefined;
+    if (!l) throw new HttpError(404, 'Приглашение не найдено. Проверьте ссылку или попросите новую.', 'invite_missing');
+    const state = linkState(l);
+    if (state === 'revoked') throw new HttpError(410, 'Это приглашение отозвали. Попросите новую ссылку.', 'invite_revoked');
+    if (state === 'expired') throw new HttpError(410, 'Срок действия приглашения истёк. Попросите новую ссылку.', 'invite_expired');
+    const space = record(l.owner_id, 'space', l.space_id);
+    const project = l.project_id ? record(l.owner_id, 'folder', l.project_id) : undefined;
+    if (!space || (l.project_id && project?.type !== 'project')) throw new HttpError(410, 'Пространство или проект из приглашения удалены.', 'invite_gone');
+    return { l, space, project };
+}
+
+/** Уже ли человек внутри того, куда зовут. */
+function joinedAlready(l: LinkRow, userId: string) {
+    if (l.owner_id === userId) return true;
+    if (!membership(l.owner_id, l.space_id, userId)) return false;
+    if (!l.project_id) return true;
+    return projectPermission(l.owner_id, l.space_id, userId, l.project_id) !== 'none';
+}
+
+function noteOpened(l: LinkRow, userId: string) {
+    if (userId === l.creator_id) return;
+    run('INSERT OR IGNORE INTO w_invite_link_uses (link_id, user_id, status, opened_at) VALUES (?, ?, ?, ?)', l.id, userId, 'opened', Date.now());
+}
+
+/** Страница приглашения: что за пространство или проект и кто зовёт. Без входа — тоже, чтобы показать регистрацию. */
+ws.on('GET', '/v1/w/join/:token', c => {
+    limit(`join:ip:${c.ip}`, 120, 10 * 60_000);
+    const { l, space, project } = liveLink(c.params.token);
+    const inviter = one<{ name: string | null; email: string }>('SELECT name, email FROM users WHERE id=?', l.creator_id)!;
+    const session = findSession(bearer(c.req.headers.authorization), 'app');
+    let me: Record<string, unknown> | null = null;
+    if (session) {
+        noteOpened(l, session.subject);
+        const use = one<{ status: string }>('SELECT status FROM w_invite_link_uses WHERE link_id=? AND user_id=?', l.id, session.subject);
+        me = { joined: joinedAlready(l, session.subject), status: use?.status || null, self: session.subject === l.creator_id };
+        touch([l.owner_id, l.creator_id]);
+    }
+    json(c.res, 200, {
+        kind: l.project_id ? 'project' : 'space',
+        space: { id: l.space_id, name: String(space.name || 'Пространство'), icon: String(space.icon || ''), iconImage: String(space.iconImage || '') },
+        project: project ? { id: l.project_id, name: String(project.name || 'Проект'), icon: String(project.icon || ''), iconImage: String(project.iconImage || ''), code: String(project.code || '') } : null,
+        inviter: { name: inviter.name || inviter.email.split('@')[0], avatar: setting(l.creator_id, 'profile.avatar') || '', color: setting(l.creator_id, 'profile.color') || '' },
+        expiresAt: l.expires_at,
+        me,
+    });
+});
+
+/** Пришёл по приглашению — значит, допущен в Saturn: заявку в бету одобряем сразу. */
+function admitByInvite(userId: string, userEmail: string, linkId: string) {
+    if (isAdminEmail(userEmail) || betaRequest(userId)?.status === 'approved') return;
+    setBetaStatus(userId, 'approved', 'invite:' + linkId);
+}
+
+/** Регистрация по приглашению: аккаунт и допуск. Войти человек дальше по обычному письму с кодом. */
+ws.on('POST', '/v1/w/join/:token/register', c => {
+    limit(`join-register:ip:${c.ip}`, 10, 10 * 60_000);
+    const { l } = liveLink(c.params.token);
+    const e = emailOf(c.body.email);
+    const name = str(c.body.name, 100);
+    const existing = one<{ id: string }>('SELECT id FROM users WHERE lower(email)=?', e);
+    if (!existing && !name) throw new HttpError(400, 'Как к вам обращаться?');
+    if (!existing && !(c.body.consent === true)) throw new HttpError(400, 'Нужно согласие на обработку персональных данных');
+    const user = ensureUser(e, name);
+    if (user.blocked) throw new HttpError(403, 'Аккаунт заблокирован', 'blocked');
+    admitByInvite(user.id, user.email, l.id);
+    noteOpened(l, user.id);
+    touch([l.owner_id, l.creator_id]);
+    json(c.res, 200, { ok: true, existing: !!existing });
+});
+
+/** Ответ на приглашение. Вход нужен, допуск в бету — нет: приглашение его и даёт. */
+ws.on('POST', '/v1/w/join/:token', c => {
+    const { user } = appUser(c);
+    const action = str(c.body.action, 20);
+    if (action !== 'accept' && action !== 'decline') throw new HttpError(400, 'Выберите действие');
+    const { l } = liveLink(c.params.token);
+    if (user.id === l.creator_id) throw new HttpError(400, 'Это ваше приглашение — отправьте ссылку тому, кого зовёте');
+    const now = Date.now();
+    tx(() => {
+        if (action === 'accept') {
+            admitByInvite(user.id, user.email, l.id);
+            const m = membership(l.owner_id, l.space_id, user.id);
+            if (l.owner_id !== user.id) {
+                if (!m) run('INSERT INTO w_space_members (owner_id, space_id, user_id, projects) VALUES (?, ?, ?, ?)', l.owner_id, l.space_id, user.id, l.project_id ? JSON.stringify([l.project_id]) : null);
+                else if (l.project_id && !joinedAlready(l, user.id)) {
+                    const projects = allowedProjects(l.owner_id, l.space_id, user.id) || [];
+                    const permissions = JSON.parse(m.permissions || '{}');
+                    delete permissions[l.project_id];
+                    run('UPDATE w_space_members SET projects=?, permissions=? WHERE owner_id=? AND space_id=? AND user_id=?', JSON.stringify([...new Set([...projects, l.project_id])]), JSON.stringify(permissions), l.owner_id, l.space_id, user.id);
+                }
+            }
+        }
+        run(`INSERT INTO w_invite_link_uses (link_id, user_id, status, opened_at, decided_at) VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(link_id, user_id) DO UPDATE SET status=excluded.status, decided_at=excluded.decided_at`, l.id, user.id, action === 'accept' ? 'accepted' : 'declined', now, now);
+    });
+    touch([...spaceUsers(l.owner_id, l.space_id), l.creator_id, user.id]);
+    json(c.res, 200, { ok: true, spaceId: l.space_id, projectId: l.project_id });
 });

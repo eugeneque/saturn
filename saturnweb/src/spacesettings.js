@@ -10,6 +10,7 @@ import { ProjectTile } from './project-tile.js';
 import { open, prune } from './workspace.js';
 import * as W from './workitems.js';
 import * as WF from './workflows.js';
+import { canInvite, InviteLinks, openInviteDialog } from './invite.js';
 const { configFrom } = W;
 
 const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? b : c; };
@@ -208,6 +209,8 @@ function Members({ s, owner, close }) {
       <div class="row" style="gap:8px"><input class="input grow" type="email" value=${email} onInput=${(e) => setEmail(e.target.value)} placeholder="Почта коллеги" />
         <button class="btn primary" disabled=${busy || !email.trim() || (access && !access.length)}>Пригласить</button></div>
       <${AccessPicker} spaceId=${s.id} value=${access} onChange=${setAccess} />
+      <div class="row" style="gap:8px;margin-top:10px"><span class="grow muted small">Или отправьте ссылку-приглашение — её можно передать в любом мессенджере.</span>
+        <button type="button" class="btn" onClick=${() => openInviteDialog({ spaceId: s.id })}><${Icon} name="link" /> Пригласить по ссылке</button></div>
     </form>
     ${!data ? html`<div class="muted">Загрузка…</div>` : html`
       <div class="set-group">
@@ -402,6 +405,7 @@ const PROJECT_SECTIONS = [
   { id: 'versions', title: 'Версии и категории', icon: 'bookmark', keys: ['versions', 'categories'] },
   { id: 'attributes', title: 'Атрибуты', icon: 'scroll', keys: ['attributes'] },
   { id: 'webhooks', title: 'Вебхуки', icon: 'send', keys: ['webhooks'], manager: true },
+  { id: 'invites', title: 'Приглашения по ссылке', icon: 'link', inviter: true, hint: 'Ссылки-приглашения в этот проект: кто открыл и что ответил.' },
 ];
 
 export function ProjectSettingsPage({ id, tab }) {
@@ -409,7 +413,7 @@ export function ProjectSettingsPage({ id, tab }) {
   const p = D.folder(id);
   if (!p || p.type !== 'project') return html`<div class="empty-state">Проект удалён</div>`;
   const s = S.space(p.spaceId), owner = S.isSpaceOwner(s), can = W.isManager(s);
-  const sections = PROJECT_SECTIONS.filter((x) => !x.manager || can);
+  const sections = PROJECT_SECTIONS.filter((x) => (!x.manager || can) && (!x.inviter || canInvite(s)));
   const beforeSave = async () => {
     const saved = S.folder(id), next = D.folder(id);
     if (!String(next.name || '').trim()) { toast('Укажите название проекта', true); return false; }
@@ -434,6 +438,7 @@ export function ProjectSettingsPage({ id, tab }) {
       versions: () => html`<${W.Versions} p=${p} can=${can} /><${W.Categories} p=${p} can=${can} />`,
       attributes: () => html`<${W.Attributes} p=${p} can=${can} />`,
       webhooks: () => html`<${W.Webhooks} p=${p} can=${can} />`,
+      invites: () => html`<${InviteLinks} spaceId=${p.spaceId} projectId=${p.id} />`,
     })[t]()}
   <//>`;
 }
@@ -481,6 +486,7 @@ function Mcp({ s, owner }) {
 const SPACE_SECTIONS = [
   { id: 'general', title: 'Общие', icon: 'settings', keys: ['name', 'icon', 'iconImage', 'type'], hint: 'Название, иконка и тип пространства.' },
   { id: 'members', title: 'Участники', icon: 'users', hint: 'Приглашения, роли и доступ к проектам применяются сразу.' },
+  { id: 'invites', title: 'Приглашения по ссылке', icon: 'link', inviter: true, hint: 'Ссылки-приглашения в пространство и его проекты: кто открыл и что ответил.' },
   { id: 'projects', title: 'Проекты', icon: 'kanban', hint: 'Откройте проект, чтобы настроить его типы, таскфлоу и шаблоны.' },
   { id: 'mcp', title: 'Saturn MCP', icon: 'waypoints', keys: ['mcp'], hint: 'Что видят ИИ-агенты участников.' },
 ];
@@ -492,10 +498,11 @@ export function SpaceSettingsPage({ id, tab }) {
   const owner = S.isSpaceOwner(s);
   const back = () => open({ type: 'space', id });
   const beforeSave = async () => { if (!String(D.space(id).name || '').trim()) { toast('Укажите название пространства', true); return false; } D.updateSpace(id, { name: D.space(id).name.trim() }); return true; };
-  return html`<${SettingsLayout} kind="space" id=${id} tab=${tab} sections=${SPACE_SECTIONS} readOnly=${!owner} beforeSave=${beforeSave}
+  const sections = SPACE_SECTIONS.filter((x) => !x.inviter || canInvite(s));
+  return html`<${SettingsLayout} kind="space" id=${id} tab=${tab} sections=${sections} readOnly=${!owner} beforeSave=${beforeSave}
     icon=${html`<${SpaceIcon} s=${s} size=${32} />`} title=${owner ? 'Настройки пространства' : 'О пространстве'} subtitle=${s.name}
     go=${(t) => open({ type: 'spaceSettings', id, tab: t })} onBack=${back}>
-    ${(t) => { const View = { general: General, members: Members, projects: Projects, mcp: Mcp }[t]; return html`<${View} s=${s} owner=${owner} close=${back} />`; }}
+    ${(t) => { if (t === 'invites') return html`<${InviteLinks} spaceId=${s.id} />`; const View = { general: General, members: Members, projects: Projects, mcp: Mcp }[t]; return html`<${View} s=${s} owner=${owner} close=${back} />`; }}
   <//>`;
 }
 export const spaceSettings = (id, tab) => open({ type: 'spaceSettings', id, ...(tab ? { tab } : {}) });

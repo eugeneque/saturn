@@ -110,7 +110,7 @@ function syncHash() {
 }
 function fromHash() {
   const [, type, id, mine] = location.hash.split('/');
-  if (!type) return;
+  if (!type || type === 'join' || type === 'login') return;
   applyingHash = true;
   open(id ? { type, id, ...(mine === 'mine' ? { mine: true } : mine ? { tab: mine } : {}) } : { type });
   applyingHash = false;

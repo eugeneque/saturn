@@ -11,6 +11,7 @@ import { tileColor, ProjectTile } from './project-tile.js';
 import { activeRoute, open, replace, useWorkspace } from './workspace.js';
 import * as W from './workitems.js';
 import * as WF from './workflows.js';
+import { canInvite, openInviteDialog } from './invite.js';
 
 // MARK: - Модель
 
@@ -903,7 +904,8 @@ function Board({ space, project }) {
   const doneCount = allTasks.filter((t) => t.done).length;
   const [coverFile, pickCover, coverItems] = useCoverMenu(project);
   const shareMenu = (e) => menu(e.currentTarget, [
-    readOnly ? null : { label: 'Пригласить участников', icon: 'user-plus', action: () => spaceSettings(space.id, 'members') },
+    canInvite(space) ? { label: 'Пригласить по ссылке', icon: 'user-plus', action: () => openInviteDialog({ spaceId: space.id, projectId: project.id }) } : null,
+    readOnly ? null : { label: 'Участники пространства', icon: 'users', action: () => spaceSettings(space.id, 'members') },
     { label: 'Скопировать ссылку', icon: 'link', action: async () => { await navigator.clipboard.writeText(location.href); toast('Ссылка скопирована'); } },
   ].filter(Boolean), { align: 'end', width: 220 });
   const moreMenu = (e) => menu(e.currentTarget, [
@@ -928,7 +930,7 @@ function Board({ space, project }) {
           ${members.slice(0, 3).map((m) => html`<${MemberAvatar} key=${m.id} user=${m} size=${32} />`)}
           ${members.length > 3 ? html`<span class="avatar more">+${members.length - 3}</span>` : null}
         </button>` : null}
-        ${readOnly ? null : html`<button class="tasks-invite" title="Пригласить участников" aria-label="Пригласить участников" onClick=${() => spaceSettings(space.id, 'members')}><${Icon} name="plus" size=${16} /></button>`}
+        ${readOnly ? null : html`<button class="tasks-invite" title="Пригласить участников" aria-label="Пригласить участников" onClick=${() => (canInvite(space) ? openInviteDialog({ spaceId: space.id, projectId: project.id }) : spaceSettings(space.id, 'members'))}><${Icon} name="plus" size=${16} /></button>`}
       </div>
       <button class="btn" onClick=${shareMenu}><${Icon} name="forward" size=${16} /> Поделиться</button>
       <button class="btn tasks-more" title="Ещё" aria-label="Ещё" onClick=${moreMenu}><${Icon} name="ellipsis-vertical" size=${16} /></button>
