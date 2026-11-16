@@ -34,7 +34,8 @@ const QUOTA = 2 * 1024 * 1024 * 1024;
 const INLINE = /^(image\/(png|jpe?g|gif|webp|avif)|video\/(mp4|webm|quicktime)|audio\/[\w.+-]+|application\/pdf)$/;
 
 export function storeFile(userId: string, name: string, mime: string, body: Buffer, requestedId?: string) {
-    const id = requestedId || randomBytes(18).toString('base64url');
+    // base64url может начаться с «-» или «_», а идентификатор должен начинаться с буквы или цифры.
+    const id = requestedId || randomBytes(18).toString('base64url').replace(/^[-_]/, 'f');
     if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,199}(?:\.[A-Za-z0-9]{1,12})?$/.test(id)) throw new HttpError(400, 'Неверный идентификатор файла');
     const existing = one<{ user_id: string; name: string; mime: string; size: number }>('SELECT user_id, name, mime, size FROM w_files WHERE id=?', id);
     if (existing) {
