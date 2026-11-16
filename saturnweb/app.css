@@ -1802,7 +1802,9 @@ button.head-text:hover { background: var(--hover); }
 .wf-chev { flex: none; color: var(--muted); transition: transform .18s var(--ease); }
 .wf-card.open .wf-chev, .wi-req-toggle[aria-expanded="true"] .wf-chev { transform: rotate(180deg); }
 /* Встроенный в карточку редактор схемы. */
-.wf-embedded { height: min(600px, calc(100dvh - 320px)); min-height: 420px; }
+.wf-embedded { height: calc(100dvh - 300px); min-height: 520px; }
+/* Открытый редактор схемы занимает всю ширину страницы настроек, а не колонку 1040px. */
+.cfg-content:has(.wf-card.open), .cfg-section-head:has(+ .cfg-content .wf-card.open) { max-width: none; }
 .wf-head-emb { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); flex: none; }
 .wf-foot-emb { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); flex: none; }
 .wf-collapse { transform: rotate(180deg); }

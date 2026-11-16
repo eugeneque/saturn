@@ -1,7 +1,7 @@
 // Настройка процесса проекта: таскфлоу (схемы статусов) с графическим редактором, собственные типы элементов
 // со значком и таскфлоу, шаблоны задач с набором полей. Данные лежат в записи проекта (statuses, workflows,
 // customTypes, templates, fields); правила и проверку повторяет сервер (saturnadmin/src/workitems.ts).
-import { useRef, useState } from '../vendor/preact-htm.js';
+import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
 import * as S from './store.js';
 import * as D from './settingsdraft.js';
 import { confirmBox, html, Icon, menu, modal, popover, promptBox, toast } from './ui.js';
@@ -55,22 +55,25 @@ const reachable = (w) => {
   return seen;
 };
 
-/** Точка на границе прямоугольника блока по направлению к (dx, dy) — чтобы стрелка упиралась в край. */
-function edgePoint(cx, cy, dx, dy) {
-  const hw = NODE_W / 2 + 3, hh = NODE_H / 2 + 3;
-  const k = Math.min(hw / Math.abs(dx || 1e-9), hh / Math.abs(dy || 1e-9));
-  return [cx + dx * k, cy + dy * k];
-}
-
-/** Стрелка перехода: прямая, а при встречном переходе — дуга, чтобы пары не накладывались. */
-function edgePath(a, b, bend) {
-  const ax = a.x + NODE_W / 2, ay = a.y + NODE_H / 2, bx = b.x + NODE_W / 2, by = b.y + NODE_H / 2;
-  const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1;
-  const nx = -dy / len, ny = dx / len;
-  const mx = (ax + bx) / 2 + nx * bend, my = (ay + by) / 2 + ny * bend;
-  const [sx, sy] = edgePoint(ax, ay, mx - ax, my - ay);
-  const [ex, ey] = edgePoint(bx, by, mx - bx, my - by);
-  return { d: `M${sx},${sy} Q${mx},${my} ${ex},${ey}`, mid: [(sx + 2 * mx + ex) / 4, (sy + 2 * my + ey) / 4] };
+/**
+ * Стрелка перехода: плавная кривая из точки-порта справа на блоке-источнике в левый край блока-цели. Прямой шаг
+ * (цель правее) — S-образная кривая; обратный шаг (цель левее или в том же столбце) огибает блоки дугой сверху
+ * или снизу. Встречный переход пары входит чуть ниже центра, чтобы стрелки не сливались.
+ */
+function edgePath(a, b, back) {
+  const PORT = 7;
+  const sx = a.x + NODE_W + PORT, sy = a.y + NODE_H / 2;
+  const ex = b.x, ey = b.y + NODE_H / 2 + (back && b.x < a.x ? 8 : 0);
+  const dx = ex - sx;
+  if (dx > 30) {
+    const c = Math.max(30, dx / 2);
+    return { d: `M${sx},${sy} C${sx + c},${sy} ${ex - c},${ey} ${ex},${ey}` };
+  }
+  // Обратный шаг: выходим вправо, уходим над (или под) блоками и заходим в цель слева.
+  const c = 50 + Math.min(80, -dx / 4);
+  const close = Math.abs(ey - sy) < NODE_H + 24;
+  const lift = close ? (back ? NODE_H + 18 : -(NODE_H + 18)) : 0;
+  return { d: `M${sx},${sy} C${sx + c},${sy + lift} ${ex - c},${ey + lift} ${ex},${ey}` };
 }
 
 /**
@@ -164,11 +167,26 @@ function WorkflowEditor({ p, wf, onSave, close, embedded = false }) {
   const used = (s) => S.db.tasks.some((t) => t.projectId === p.id && t.status === s);
   const unused = own.filter((x) => !draft.statuses.includes(x.id) && !list(p.workflows).some((w) => w.id !== draft.id && w.statuses.includes(x.id)) && !used(x.id));
 
-  const save = () => {
-    if (!draft.name.trim()) return toast('Назовите таскфлоу', true);
+  const normalized = () => {
     const layout = Object.fromEntries(draft.statuses.map((s) => [s, draft.layout[s]]));
     const transitions = Object.fromEntries(draft.statuses.map((s) => [s, list(draft.transitions[s]).filter((x) => draft.statuses.includes(x))]).filter(([, v]) => v.length));
-    onSave({ ...draft, name: draft.name.trim(), layout, transitions }, own);
+    return { ...draft, name: draft.name.trim(), layout, transitions };
+  };
+  // Встроенный редактор сразу пишет схему в черновик настроек: общая кнопка «Сохранить» страницы её не потеряет.
+  const original = useRef(null);
+  useEffect(() => {
+    if (!embedded) return;
+    const f = D.folder(p.id);
+    if (!original.current) { original.current = { patch: D.snapshot(), data: { workflows: f.workflows, statuses: f.statuses } }; return; }
+    if (draft.name.trim()) D.updateFolder(p.id, { workflows: list(f.workflows).map((w) => (w.id === draft.id ? normalized() : w)), statuses: own });
+  }, [draft, own]);
+  const cancel = () => {
+    if (embedded && original.current) original.current.patch ? D.restore(original.current.patch) : D.updateFolder(p.id, original.current.data);
+    close();
+  };
+  const save = () => {
+    if (!draft.name.trim()) return toast('Назовите таскфлоу', true);
+    onSave(normalized(), own);
     close();
   };
 
@@ -201,7 +219,7 @@ function WorkflowEditor({ p, wf, onSave, close, embedded = false }) {
             </defs>
             ${edges.map(({ from, to }) => {
               const back = list(draft.transitions[to]).includes(from);
-              const { d } = edgePath(draft.layout[from], draft.layout[to], back ? 22 : 0);
+              const { d } = edgePath(draft.layout[from], draft.layout[to], back);
               const on = sel?.from === from && sel?.to === to;
               return html`<g key=${from + '>' + to} class=${'wf-edge' + (on ? ' on' : '')} onPointerDown=${(e) => { e.stopPropagation(); setSel({ from, to }); }}>
                 <path d=${d} class="wf-hit" /><path d=${d} class="wf-line" marker-end=${on ? 'url(#wf-arrow-on)' : 'url(#wf-arrow)'} />
@@ -255,18 +273,18 @@ function WorkflowEditor({ p, wf, onSave, close, embedded = false }) {
           <button class="btn small" onClick=${() => set({ layout: autoLayout({ ...draft, layout: {} }) })}><${Icon} name="layout-grid" size=${12} /> Расставить автоматически</button>`}
       </aside>
     </div>
-    <div class=${embedded ? 'wf-foot-emb' : 'modal-foot'}><button class="btn" onClick=${close}>Отмена</button><button class="btn primary" onClick=${save}>Сохранить таскфлоу</button></div>
+    <div class=${embedded ? 'wf-foot-emb' : 'modal-foot'}><button class="btn" onClick=${cancel}>Отмена</button><button class="btn primary" onClick=${save}>Сохранить таскфлоу</button></div>
   </div>`;
 }
 
 /** Сохранение таскфлоу в черновик настроек проекта; свои блоки сохраняются вместе с ним, если переданы. */
-export function saveWorkflow(p, next, statuses) {
+export function saveWorkflow(p, next, statuses, quiet = false) {
   const p2 = D.folder(p.id);
   const exists = list(p2.workflows).some((w) => w.id === next.id);
   const patch = { workflows: exists ? list(p2.workflows).map((w) => (w.id === next.id ? next : w)) : [...list(p2.workflows), next] };
   if (statuses) patch.statuses = statuses;
   D.updateFolder(p.id, patch);
-  toast(D.dirty() ? 'Таскфлоу изменён — сохраните настройки проекта' : 'Таскфлоу сохранён');
+  if (!quiet) toast(D.dirty() ? 'Таскфлоу изменён — сохраните настройки проекта' : 'Таскфлоу сохранён');
 }
 
 export function editWorkflow(p, wf) {
@@ -286,6 +304,10 @@ export function WorkflowsSection({ p, can }) {
   const flows = list(p.workflows);
   const [openId, setOpenId] = useState(null);
   const close = () => setOpenId(null);
+  // После сохранения или отмены настроек страницы раскрытая схема сворачивается к общему списку.
+  const wasDirty = useRef(D.dirty());
+  const dirtyNow = D.dirty();
+  useEffect(() => { if (wasDirty.current && !dirtyNow) setOpenId(null); wasDirty.current = dirtyNow; }, [dirtyNow]);
   const add = (w) => { saveWorkflow(p, w); setOpenId(w.id); };
   const create = (e) => menu(e.currentTarget, [
     { label: 'Пустой таскфлоу', icon: 'plus', action: async () => {
@@ -308,8 +330,31 @@ export function WorkflowsSection({ p, can }) {
       if (openId === w.id) setOpenId(null);
     }
   };
+  // «Сохранить таскфлоу» во встроенном редакторе сразу записывает настройки проекта на сервер.
+  const saveNow = async (next, statuses) => {
+    saveWorkflow(p, next, statuses, true);
+    try { await D.commit(); toast('Таскфлоу сохранён'); } catch (e) { toast(e.message || 'Не удалось сохранить таскфлоу', true); }
+  };
+  // Назначение типам: задачи типа идут по статусам и стрелкам этого таскфлоу. Свой тип всегда с таскфлоу.
+  const assign = (anchor, w) => {
+    const f = D.folder(p.id);
+    const ref = (t) => W.customType(f, t)?.workflow || f.typeConfig?.[t]?.workflow || '';
+    const toggle = (t) => {
+      const on = ref(t) === w.id;
+      if (W.customType(f, t)) {
+        if (on) return toast('У пользовательского типа всегда есть таскфлоу — назначьте ему другой', true);
+        return D.updateFolder(p.id, { customTypes: list(f.customTypes).map((x) => (x.id === t ? { ...x, workflow: w.id } : x)) });
+      }
+      const cfg = f.typeConfig || {};
+      D.updateFolder(p.id, { typeConfig: { ...cfg, [t]: { required: list(cfg[t]?.required), ...(on ? {} : { workflow: w.id }) } } });
+    };
+    menu(anchor, W.allTypes(f).map((t) => {
+      const cur = ref(t), other = cur && cur !== w.id ? list(f.workflows).find((x) => x.id === cur)?.name : '';
+      return { label: (cur === w.id ? '✓ ' : '') + W.typeMeta(t, f).title + (other ? ` (сейчас «${other}»)` : ''), icon: W.typeMeta(t, f).icon, action: () => toggle(t) };
+    }));
+  };
   const countEdges = (w) => w.statuses.reduce((n, s) => n + list(w.transitions?.[s]).filter((x) => w.statuses.includes(x)).length, 0);
-  return html`<${Section} title="Таскфлоу" hint="Таскфлоу — схема из блоков статусов и стрелок разрешённых переходов. Один таскфлоу можно назначить нескольким типам. Раскройте карточку, чтобы менять схему прямо здесь.">
+  return html`<${Section} title="Таскфлоу" hint="Таскфлоу — схема из блоков статусов и стрелок разрешённых переходов. Один таскфлоу можно назначить нескольким типам. Раскройте карточку, чтобы менять схему прямо здесь. Чтобы задачи шли по таскфлоу, назначьте его типам кнопкой «Назначить типам» — тип выбирается при создании задачи.">
     ${flows.length ? html`<div class="wf-cards">${flows.map((w) => {
       const users = usersOf(p, w.id);
       const open = openId === w.id;
@@ -321,12 +366,13 @@ export function WorkflowsSection({ p, can }) {
               <span class="muted small">${users.length ? 'Используют: ' + users.join(', ') : 'Не назначен ни одному типу'}</span></span>
             <span class="wf-card-meta">${w.statuses.length} ${pluralStatus(w.statuses.length)} · ${countEdges(w)} ${pluralEdge(countEdges(w))}</span>
           </button>
+          ${can ? html`<button class="btn small" title="Задачи выбранных типов пойдут по этому таскфлоу" onClick=${(e) => assign(e.currentTarget, w)}><${Icon} name="tag" size=${12} /> Назначить типам</button>` : null}
           ${can ? html`<button class="icon-btn" title="Ещё" aria-label="Действия с таскфлоу" onClick=${(e) => menu(e.currentTarget, [
             { label: 'Дублировать', icon: 'copy', action: () => duplicate(w) },
             { label: 'Удалить', icon: 'trash-2', action: () => remove(w) },
           ])}><${Icon} name="ellipsis" size=${14} /></button>` : null}
         </div>
-        ${open ? html`<div class="wf-card-body"><${WorkflowEditor} embedded p=${p} wf=${w} close=${close} onSave=${(next, statuses) => saveWorkflow(p, next, statuses)} /></div>`
+        ${open ? html`<div class="wf-card-body"><${WorkflowEditor} embedded p=${p} wf=${w} close=${close} onSave=${saveNow} /></div>`
         : html`<div class="wf-card-preview"><${FlowPreview} w=${w} p=${p} /></div>`}
       </div>`;
     })}</div>` : html`<p class="muted small">Своих таскфлоу пока нет — типы идут по встроенным циклам.</p>`}

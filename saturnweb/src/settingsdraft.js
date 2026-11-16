@@ -38,6 +38,9 @@ export function updateSpace(id, patch) {
 }
 
 export function discard() { if (draft) { draft.patch = {}; emit(); } }
+/** Снимок несохранённых правок и возврат к нему (отмена правок встроенного редактора без ложной «грязи»). */
+export const snapshot = () => (draft ? { ...draft.patch } : null);
+export function restore(patch) { if (draft && patch) { draft.patch = { ...patch }; emit(); } }
 
 /** Сохранение одной записью. Ошибка сервера (например, неверный путь статусов) оставляет черновик как есть. */
 export async function commit() {
