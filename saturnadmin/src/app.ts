@@ -17,6 +17,7 @@ import { ws } from './workspace.ts';
 import { origin } from './events.ts';
 import './discussion.ts';
 import './query.ts';
+import { openApiSpec } from './openapi.ts';
 
 const ASSETS: Record<string, [string, string]> = {
     'admin.css': ['text/css; charset=utf-8', readFileSync(new URL('../public/admin.css', import.meta.url), 'utf8')],
@@ -82,6 +83,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 
     try {
         if (path === '/healthz') return json(res, 200, { ok: true });
+        if (path === '/v1/openapi.json') return json(res, 200, openApiSpec([files, ws, mcp, api]));
         if (path === '/') return redirect(res, '/admin');
         const asset = path.startsWith('/admin/assets/') && ASSETS[path.slice('/admin/assets/'.length)];
         if (asset) {

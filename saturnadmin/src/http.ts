@@ -24,7 +24,7 @@ export interface Ctx {
 }
 
 type Handler = (c: Ctx) => unknown | Promise<unknown>;
-interface Route { method: string; re: RegExp; keys: string[]; handler: Handler }
+export interface Route { method: string; path: string; re: RegExp; keys: string[]; handler: Handler }
 
 export class Router {
     routes: Route[] = [];
@@ -32,7 +32,7 @@ export class Router {
     on(method: string, path: string, handler: Handler) {
         const keys: string[] = [];
         const re = new RegExp('^' + path.replace(/:(\w+)/g, (_, k) => (keys.push(k), '([^/]+)')) + '/?$');
-        this.routes.push({ method, re, keys, handler });
+        this.routes.push({ method, path, re, keys, handler });
         return this;
     }
 
