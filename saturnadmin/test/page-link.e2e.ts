@@ -34,6 +34,7 @@ test('ссылка на чужую страницу: без доступа — �
 
         const context = await browser.newContext();
         const me = await api('guest', '/v1/me');
+        await context.addInitScript(() => { document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = 'html{zoom:1 !important}'; document.head.appendChild(s); }); }); // Playwright не умеет кликать внутри iframe при CSS zoom
         await context.addInitScript(({ token, me }) => { localStorage.setItem('saturn.token', JSON.stringify(token)); localStorage.setItem('saturn.me', JSON.stringify(me)); }, { token: tokens.guest, me });
         const page = await context.newPage();
         const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));

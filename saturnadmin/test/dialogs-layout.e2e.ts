@@ -31,6 +31,7 @@ test('creation and editing keep text and actions visible in narrow and short win
         await api('/v1/w/records', { kind: 'folder', id: 'project', data: { name: 'Проект', type: 'project', code: 'TEST', spaceId: 'team' } });
         const me = await api('/v1/me');
         const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark', reducedMotion: 'reduce' });
+        await page.addInitScript(() => { document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = 'html{zoom:1 !important}'; document.head.appendChild(s); }); }); // Playwright не умеет кликать внутри iframe при CSS zoom
         await page.addInitScript(({ token, me }) => {
             localStorage.setItem('saturn.token', JSON.stringify(token));
             localStorage.setItem('saturn.me', JSON.stringify(me));
