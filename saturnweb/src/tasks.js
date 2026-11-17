@@ -95,7 +95,7 @@ function useTaskQuery() {
 
 // Фильтры задач: поповер календаря открывается один раз, поэтому состояние живёт вне компонента
 // доски — и доска, и календарь подписаны на него и видят актуальные значения (как useTaskQuery).
-let taskFilters = { from: '', until: '', assignee: null, types: [], statuses: [], priorities: [], tag: '' }; // assignee: null — все, 'none' — без исполнителя, иначе id
+let taskFilters = { from: '', until: '', assignee: null, types: [], statuses: [], priorities: [], tag: '', shown: [], extra: {} }; // assignee: null — все, 'none' — без исполнителя, иначе id
 const taskFilterListeners = new Set();
 function useTaskFilters() {
   const [filters, setFilters] = useState(taskFilters);
@@ -274,9 +274,9 @@ const StatusBadge = ({ t }) => { const p = S.folder(t.projectId), c = W.statusCo
   <span class="board-dot" style=${{ background: c }}></span>${W.statusTitle(statusOf(t), W.typeOf(t), p)}</span>`; };
 
 /** Меню переходов: недоступные моим ролям переходы видны, но выключены — с подсказкой, какая роль их выполняет. */
-const statusMenu = (anchor, t) => menu(anchor, W.transitionsOf(t).map((m) => {
+const statusMenu = (anchor, t, onMoved) => menu(anchor, W.transitionsOf(t).map((m) => {
   const why = W.moveBlock(t, m.to);
-  return { label: m.label, icon: m.icon, disabled: !!why, title: why || undefined, note: why ? W.transitionRoles(t, m.to).map((r) => r.name).join(', ') : '', action: () => W.moveTask(t, m.to) };
+  return { label: m.label, icon: m.icon, disabled: !!why, title: why || undefined, note: why ? W.transitionRoles(t, m.to).map((r) => r.name).join(', ') : '', action: () => { W.moveTask(t, m.to); onMoved?.(); } };
 }));
 
 /** Роли этапа и «Взять в работу»: задача на этапе с ролями ждёт любого участника этих ролей. */
@@ -834,7 +834,7 @@ const PAGE_SIZE = 30;
 const fullDate = (at) => (at ? new Date(at).toLocaleDateString('ru', { day: 'numeric', month: 'long', year: 'numeric' }) + 'г.' : '—');
 
 /** Фильтры вида «Список», которых нет в других представлениях: тип, статус, приоритет, тег. */
-const EMPTY_FILTERS = { from: '', until: '', assignee: null, types: [], statuses: [], priorities: [], tag: '' };
+const EMPTY_FILTERS = { from: '', until: '', assignee: null, types: [], statuses: [], priorities: [], tag: '', shown: [], extra: {} };
 
 /** Кнопка фильтра: подпись и краткое значение выбора. */
 const FilterBtn = ({ label, summary, active, onClick }) => html`
@@ -855,20 +855,68 @@ function MultiPick({ options, selected, onChange }) {
   </div>`;
 }
 
-/** «Больше»: приоритет, теги и период создания. */
-function MoreFilters({ allTasks }) {
-  const [f, setF] = useTaskFilters();
-  const tags = [...new Set(allTasks.flatMap((t) => (t.tags || []).map((x) => x.replace(/^#/, ''))))].sort((a, b) => a.localeCompare(b, 'ru'));
-  const togglePri = (p) => setF({ priorities: f.priorities.includes(p) ? f.priorities.filter((x) => x !== p) : [...f.priorities, p] });
-  return html`<div class="more-f">
-    <div class="drawer-label">Приоритет</div>
-    <div class="more-chips">${[...PRIORITY_ORDER, 'none'].map((p) => html`<button key=${p} class=${'if-chip' + (f.priorities.includes(p) ? ' on' : '')} onClick=${() => togglePri(p)}>
-      ${p === 'none' ? 'Без приоритета' : html`<${PriorityIcon} p=${p} size=${13} />${PRIORITY[p].title}`}</button>`)}</div>
-    ${tags.length ? html`<div class="drawer-label">Тег</div>
-      <div class="more-chips">${tags.slice(0, 24).map((tag) => html`<button key=${tag} class=${'if-chip' + (f.tag === tag ? ' on' : '')} onClick=${() => setF({ tag: f.tag === tag ? '' : tag })}>#${tag}</button>`)}</div>` : null}
-    <div class="drawer-label">Дата создания</div>
-    <${DateRangePicker} />
-  </div>`;
+// MARK: - «Больше»: любое поле задачи как отдельный фильтр
+
+const hasVal = (v) => v != null && v !== '' && !(Array.isArray(v) && !v.length) && !(typeof v === 'object' && !Array.isArray(v) && !v.from && !v.until);
+const inRange = (ms, r) => {
+  if (!ms) return false;
+  const f = r.from ? parseDay(r.from) : null, u = r.until ? parseDay(r.until) + DAY : null;
+  return (f == null || ms >= f) && (u == null || ms < u);
+};
+const has = (s, q) => String(s ?? '').toLocaleLowerCase().includes(String(q).toLocaleLowerCase().trim());
+const taskCreator = (t) => t.creator || (t.history || []).find((e) => e.type === 'created')?.by?.id || null;
+
+/**
+ * Поля, доступные в «Больше»: у каждого вид элемента (select — выпадающий список, text — поле ввода,
+ * date — период, multi — несколько значений) и проверка задачи. legacy — значение хранится в прежних ключах фильтра.
+ */
+function moreFields(project, allTasks, members) {
+  const people = [{ id: 'none', label: 'Не указан' }, ...members.map((m) => ({ id: m.id, label: m.name || m.email }))];
+  const tags = [...new Set(allTasks.flatMap((t) => (t.tags || []).map((x) => x.replace(/^#/, ''))))].sort((a, b) => a.localeCompare(b, 'ru')).map((x) => ({ id: x, label: '#' + x }));
+  const none = (list) => [{ id: 'none', label: 'Не указано' }, ...list];
+  const pick = (get) => (t, v) => (v === 'none' ? !get(t) : get(t) === v);
+  const list = [
+    { id: 'priority', label: 'Приоритет', icon: 'flag', kind: 'multi', legacy: true,
+      options: [...PRIORITY_ORDER, 'none'].map((p) => ({ id: p, label: p === 'none' ? 'Без приоритета' : PRIORITY[p].title, icon: p === 'none' ? null : html`<${PriorityIcon} p=${p} size=${13} />`, count: allTasks.filter((t) => priorityKey(t) === p).length })) },
+    { id: 'creator', label: 'Автор', icon: 'user', kind: 'select', options: people, test: pick(taskCreator) },
+    { id: 'tag', label: 'Тег', icon: 'tag', kind: 'select', options: tags, legacy: true },
+    { id: 'created', label: 'Дата создания', icon: 'calendar', kind: 'date', legacy: true },
+    { id: 'due', label: 'Срок выполнения', icon: 'calendar', kind: 'date', test: (t, v) => inRange(t.due, v) },
+    { id: 'start', label: 'Дата начала', icon: 'calendar', kind: 'date', test: (t, v) => inRange(t.start, v) },
+    { id: 'updated', label: 'Дата изменения', icon: 'history', kind: 'date', test: (t, v) => inRange(updatedAt(t), v) },
+    { id: 'title', label: 'Название', icon: 'file-text', kind: 'text', test: (t, v) => has(t.title, v) },
+    { id: 'notes', label: 'Описание', icon: 'file-text', kind: 'text', test: (t, v) => has(t.notes, v) },
+    { id: 'parent', label: 'Родитель', icon: 'link', kind: 'text', test: (t, v) => { const p = S.db.tasks.find((x) => x.id === t.parentId); return !!p && has(`${S.taskKey(p) || ''} ${p.title}`, v); } },
+    { id: 'done', label: 'Готовность', icon: 'check', kind: 'select', options: [{ id: 'open', label: 'Не завершены' }, { id: 'closed', label: 'Завершены' }], test: (t, v) => (v === 'closed' ? !!t.done : !t.done) },
+    ...(project.versions?.length ? [{ id: 'version', label: 'Версия', icon: 'bookmark', kind: 'select', options: none(project.versions.map((x) => ({ id: x.id, label: x.name }))), test: pick((t) => t.versionId) }] : []),
+    ...(project.categories?.length ? [{ id: 'category', label: 'Категория', icon: 'folder', kind: 'select', options: none(project.categories.map((x) => ({ id: x.id, label: x.name }))), test: pick((t) => t.categoryId) }] : []),
+    ...(project.fields || []).map((f) => {
+      const id = 'fields.' + f.id, val = (t) => (t.fields || {})[f.id];
+      if (f.kind === 'date') return { id, label: f.name, icon: 'calendar', kind: 'date', test: (t, v) => inRange(Number(val(t)), v) };
+      if (f.kind === 'user') return { id, label: f.name, icon: 'user', kind: 'select', options: people, test: pick(val) };
+      if (f.kind === 'list' || f.kind === 'multi') return { id, label: f.name, icon: 'list-filter', kind: 'select', options: (f.options || []).map((o) => ({ id: o, label: o })), test: (t, v) => [].concat(val(t) ?? []).includes(v) };
+      return { id, label: f.name, icon: 'file-text', kind: 'text', test: (t, v) => has(val(t), v) };
+    }),
+  ];
+  return list;
+}
+
+/** Фильтр-поле перед «Больше»: выпадающий список, поле ввода, период или выбор нескольких значений — по типу данных. */
+function FieldChip({ f, value, onChange, onRemove }) {
+  const set = (patch) => onChange({ ...(typeof value === 'object' && !Array.isArray(value) && value ? value : {}), ...patch });
+  const body = f.kind === 'select'
+    ? html`<select class="if-input" value=${value ?? ''} aria-label=${f.label} onChange=${(e) => onChange(e.target.value)}>
+        <option value="">Любое</option>${f.options.map((o) => html`<option key=${o.id} value=${o.id}>${o.label}</option>`)}</select>`
+    : f.kind === 'text'
+      ? html`<input class="if-input" value=${value ?? ''} placeholder="Содержит…" aria-label=${f.label} onInput=${(e) => onChange(e.target.value)} />`
+      : f.kind === 'date'
+        ? html`<input type="date" class="if-input" value=${value?.from || ''} aria-label=${f.label + ': с'} onChange=${(e) => set({ from: e.target.value })} /><span class="muted">–</span>
+          <input type="date" class="if-input" value=${value?.until || ''} aria-label=${f.label + ': по'} onChange=${(e) => set({ until: e.target.value })} />`
+        : html`<button class="if-input as-btn" aria-haspopup="true" onClick=${(e) => popover(e.currentTarget, () => html`<${MultiPick} selected=${value || []} onChange=${onChange} options=${f.options} />`, { width: 250 })}>
+            ${(value || []).length ? (value || []).map((id) => f.options.find((o) => o.id === id)?.label).filter(Boolean).join(', ') : 'Выбрать'}</button>`;
+  return html`<div class=${'if-field' + (hasVal(value) ? ' on' : '')} role="group" aria-label=${f.label}>
+    <span class="if-field-l">${f.label}</span>${body}
+    <button class="if-x" title="Убрать фильтр" aria-label=${'Убрать фильтр «' + f.label + '»'} onClick=${onRemove}><${Icon} name="x" size=${12} /></button></div>`;
 }
 
 /** Строка списка: тип и ключ, название, приоритет; справа — прогресс подзадач или исполнитель. */
@@ -979,6 +1027,7 @@ function IssueDetail({ t, space, readOnly, onConvert, onOpen, onDeleted }) {
   const project = S.folder(t.projectId);
   const [editing, setEditing] = useState(false);
   const [tab, setTab] = useState('comments');
+  const [movedId, setMovedId] = useState(null); // после выбора этапа кнопка «Сделать» показывает его название
   const patch = (x) => S.updateTask(t.id, x);
   const ro = readOnly || !editing;
   const pri = PRIORITY[t.priority];
@@ -998,7 +1047,7 @@ function IssueDetail({ t, space, readOnly, onConvert, onOpen, onDeleted }) {
 
   return html`<div class="issue-detail" role="region" aria-label="Детали задачи">
     <header class="is-head">
-      <span class="is-thumb" style=${{ '--tc': type.color }} title=${type.title}><${Icon} name=${type.icon} size=${30} /></span>
+      <span class="is-logo" title=${project?.name || 'Без проекта'}><${ProjectTile} p=${project || { id: '', name: '?' }} size=${64} /></span>
       <div class="is-heading">
         ${ro
           ? html`<h2 class="is-title">${t.title}</h2>`
@@ -1014,8 +1063,10 @@ function IssueDetail({ t, space, readOnly, onConvert, onOpen, onDeleted }) {
       ${readOnly ? html`<${StatusBadge} t=${t} /><span class="muted small">Только чтение</span>` : html`
         <button class=${'btn' + (editing ? ' primary' : '')} onClick=${() => setEditing(!editing)}><${Icon} name=${editing ? 'check' : 'pencil'} size=${14} /> ${editing ? 'Готово' : 'Редактировать'}</button>
         <button class="btn" onClick=${comment}>Добавить комментарий</button>
-        <button class="btn" disabled=${!transitions.length} title=${transitions.length ? 'Перевести задачу на другой этап' : 'Из этого этапа переходов нет'} aria-haspopup="menu"
-          onClick=${(e) => statusMenu(e.currentTarget, t)}>Сделать <${Icon} name="chevron-down" size=${13} /></button>
+        <button class=${'btn' + (movedId === t.id ? ' task-status-btn' : '')} style=${movedId === t.id ? { '--tc': W.statusColor(statusOf(t), project) } : null} disabled=${!transitions.length}
+          title=${transitions.length ? 'Перевести задачу на другой этап' : 'Из этого этапа переходов нет'} aria-haspopup="menu"
+          onClick=${(e) => statusMenu(e.currentTarget, t, () => setMovedId(t.id))}>
+          ${movedId === t.id ? html`<span class="board-dot" style=${{ background: W.statusColor(statusOf(t), project) }}></span>${W.statusTitle(statusOf(t), W.typeOf(t), project)}` : 'Сделать'} <${Icon} name="chevron-down" size=${13} /></button>
         <button class="btn icon-only" title="Ещё" aria-label="Ещё" aria-haspopup="menu" onClick=${(e) => menu(e.currentTarget, [
           { label: 'Превратить в страницу', icon: 'file-plus', action: () => onConvert(t) },
           { label: 'Удалить задачу', icon: 'trash-2', danger: true, action: async () => {
@@ -1129,14 +1180,16 @@ function Board({ space, project }) {
   const allTasks = db.tasks.filter((t) => t.spaceId === space.id && t.projectId === filter);
   const mineOnly = !!activeRoute().mine;
   const meId = S.me()?.id;
+  const members = db.members[space.id] || [];
+  const fields = moreFields(project, allTasks, members);
   const tasks = allTasks.filter(t => matchesTask(t, query) && (!mineOnly || t.assignee === meId)
     && (assignee === null || (assignee === 'none' ? !t.assignee : assignee === 'roles' ? W.forMyRoles(t) : t.assignee === assignee))
     && (!from || t.created >= new Date(from + 'T00:00:00').getTime())
     && (!until || t.created < new Date(new Date(until + 'T00:00:00').setDate(new Date(until + 'T00:00:00').getDate() + 1)).getTime())
     && (view !== 'standard' || ((!filters.types.length || filters.types.includes(W.typeOf(t))) && (!filters.statuses.length || filters.statuses.includes(statusOf(t)))
-      && (!filters.priorities.length || filters.priorities.includes(priorityKey(t))) && (!filters.tag || (t.tags || []).some((x) => x.replace(/^#/, '') === filters.tag)))))
+      && (!filters.priorities.length || filters.priorities.includes(priorityKey(t))) && (!filters.tag || (t.tags || []).some((x) => x.replace(/^#/, '') === filters.tag))
+      && fields.every((f) => f.legacy || !hasVal(filters.extra[f.id]) || f.test(t, filters.extra[f.id])))))
     .sort((a, b) => SORT_FNS[sort](a, b) || (b.created || 0) - (a.created || 0) || a.id.localeCompare(b.id));
-  const members = db.members[space.id] || [];
   const myCount = tasks.filter((t) => !t.done && t.assignee === meId).length;
   const assigneeWho = assignee && assignee !== 'none' ? members.find((m) => m.id === assignee) : null;
   const myRoles = W.myRoles(project);
@@ -1215,7 +1268,20 @@ function Board({ space, project }) {
   const statusIds = [...new Set([...allTasks.map(statusOf), ...filters.statuses])]; // только статусы, которые есть у задач проекта
   const countBy = (fn) => (id) => allTasks.filter((t) => fn(t) === id).length;
   const summary = (ids, label) => (ids.length ? label(ids[0]) + (ids.length > 1 ? ` +${ids.length - 1}` : '') : '');
-  const moreCount = filters.priorities.length + (filters.tag ? 1 : 0) + (from || until ? 1 : 0);
+  const getVal = (f) => (f.id === 'priority' ? filters.priorities : f.id === 'tag' ? filters.tag : f.id === 'created' ? { from, until } : filters.extra[f.id]);
+  const emptyVal = (f) => (f.id === 'priority' ? { priorities: [] } : f.id === 'tag' ? { tag: '' } : f.id === 'created' ? { from: '', until: '' } : null);
+  const setVal = (f, v) => {
+    if (f.id === 'priority') setFilters({ priorities: v });
+    else if (f.id === 'tag') setFilters({ tag: v });
+    else if (f.id === 'created') setFilters({ from: v.from || '', until: v.until || '' });
+    else setFilters({ extra: { ...filters.extra, [f.id]: v } });
+  };
+  const visibleFields = fields.filter((f) => filters.shown.includes(f.id) || hasVal(getVal(f)));
+  const removeField = (f) => {
+    const patch = emptyVal(f) || { extra: Object.fromEntries(Object.entries(filters.extra).filter(([k]) => k !== f.id)) };
+    setFilters({ ...patch, shown: filters.shown.filter((x) => x !== f.id) });
+  };
+  const moreCount = fields.filter((f) => hasVal(getVal(f))).length;
   const anyFilter = !!(filters.types.length || filters.statuses.length || assignee !== null || moreCount || query.trim());
   const commitSearch = () => setQuery(draft.trim());
   const resetFilters = () => { setFilters({ ...EMPTY_FILTERS }); setQuery(''); setDraft(''); };
@@ -1223,9 +1289,12 @@ function Board({ space, project }) {
     options=${typeIds.map((id) => ({ id, label: W.typeMeta(id, project).title, icon: html`<${W.TypeBadge} type=${id} p=${project} />`, count: allTasks.filter((t) => W.typeOf(t) === id).length }))} />`, { width: 250 });
   const pickStatuses = (e) => popover(e.currentTarget, () => html`<${MultiPick} selected=${filters.statuses} onChange=${(statuses) => setFilters({ statuses })}
     options=${statusIds.map((id) => ({ id, label: W.statusMeta(id, project).title, icon: html`<span class="board-dot" style=${{ background: W.statusColor(id, project) }}></span>`, count: allTasks.filter((t) => statusOf(t) === id).length }))} />`, { width: 250 });
-  const pickMore = (e) => popover(e.currentTarget, () => html`<${MoreFilters} allTasks=${allTasks} />`, { width: 320 });
+  const pickMore = (e) => menu(e.currentTarget, fields.map((f) => {
+    const on = visibleFields.includes(f);
+    return { label: (on ? '✓ ' : '') + f.label, icon: f.icon, action: () => (on ? removeField(f) : setFilters({ shown: [...filters.shown, f.id] })) };
+  }), { width: 260 });
   const currentCond = () => ({ sort, query: query.trim(),
-    filters: { types: filters.types, statuses: filters.statuses, priorities: filters.priorities, tag: filters.tag, assignee, from, until } });
+    filters: { types: filters.types, statuses: filters.statuses, priorities: filters.priorities, tag: filters.tag, assignee, from, until, extra: filters.extra, shown: visibleFields.map((f) => f.id) } });
   const writeViews = (next) => S.updateFolder(project.id, { listViews: next });
   // Фильтр по умолчанию у проекта один: назначение нового снимает флаг с остальных.
   const withDefault = (list, id) => list.map((x) => ({ ...x, isDefault: !!id && x.id === id }));
@@ -1318,6 +1387,7 @@ function Board({ space, project }) {
       <${FilterBtn} label="Тип" active=${!!filters.types.length} summary=${summary(filters.types, (id) => W.typeMeta(id, project).title)} onClick=${pickTypes} />
       <${FilterBtn} label="Статус" active=${!!filters.statuses.length} summary=${summary(filters.statuses, (id) => W.statusMeta(id, project).title)} onClick=${pickStatuses} />
       <${FilterBtn} label="Исполнитель" active=${assignee !== null} summary=${assigneeLabel} onClick=${(e) => pickAssigneeFilter(e.currentTarget)} />
+      ${visibleFields.map((f) => html`<${FieldChip} key=${f.id} f=${f} value=${getVal(f)} onChange=${(v) => setVal(f, v)} onRemove=${() => removeField(f)} />`)}
       <${FilterBtn} label="Больше" active=${!!moreCount} summary=${moreCount ? String(moreCount) : ''} onClick=${pickMore} />
       <label class="if-search"><${Icon} name="search" size=${14} /><input value=${draft} placeholder="Название, ключ или #тег" aria-label="Поиск задач"
         onInput=${(e) => setDraft(e.target.value)} onKeyDown=${(e) => { if (e.key === 'Enter') commitSearch(); }} /></label>

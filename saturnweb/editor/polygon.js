@@ -612,7 +612,7 @@
       },
     },
     custom: {
-      title: 'Кастомный виджет', desc: 'Своя метрика: данные, фильтры и формат в отдельном окне', w: 6, h: 4, min: [3, 2],
+      title: 'Пользовательская схема', desc: 'Свои данные, фильтры и вид — счётчик, таблица, график', w: 6, h: 4, min: [3, 2],
       render(body, w, ctx) {
         if (w.config && window.SaturnCustomWidgets) {
           window.SaturnCustomWidgets.render(body, w);

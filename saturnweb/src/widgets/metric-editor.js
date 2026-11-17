@@ -1,15 +1,40 @@
-// Редактор виджета «Своя метрика»: конструктор (источник → формат → фильтры → колонки) и продвинутый
+// Редактор виджета «Пользовательская схема» (на дашборде — «Своя метрика»): конструктор (источник → формат → фильтры → колонки) и продвинутый
 // режим с произвольным SQL. Запрос проверяется на лету, рядом живой предпросмотр карточки.
 import { useState } from '../../vendor/preact-htm.js';
 import * as S from '../store.js';
 import { html, Icon, modal, toast } from '../ui.js';
 import { WidgetCard } from '../legacy-dashboard.js';
 import { clampSpan, SIZES, widgetConfig } from './kinds.js';
-import { buildSql, COLUMN_LABELS, metricOf, METRICS } from './metrics.js';
+import { buildSql, COLUMN_LABELS, formatsOf, metricOf, METRICS, ROW_LIMITS, tableColumns } from './metrics.js';
 import { useSqlQuery } from './widgets.js';
 import { allSavedFilters } from '../savedfilters.js';
 
 const DISPLAYS = [['counter', 'Счётчик'], ['progress', 'Прогресс'], ['bars', 'Столбики'], ['list', 'Список'], ['table', 'Таблица']];
+/** Виды виджета для первого шага: миниатюра, название, описание и метрика, с которой удобно начать. */
+const FORMATS = [
+  { id: 'counter', title: 'Счётчик', text: 'Одно крупное число', metric: 'tasks.open' },
+  { id: 'progress', title: 'Прогресс', text: 'Доля выполненного', metric: 'tasks.progress' },
+  { id: 'bars', title: 'Столбики', text: 'Сравнение по группам', metric: 'tasks.byStatus' },
+  { id: 'list', title: 'Список', text: 'Короткие строки', metric: 'tasks.list' },
+  { id: 'table', title: 'Таблица', text: 'Задачи со столбцами данных', metric: 'tasks.list' },
+];
+
+/** Миниатюра вида виджета: схематичный рисунок. */
+const Thumb = ({ id }) => {
+  const line = (x, y, w, o = 0.25) => html`<rect x=${x} y=${y} width=${w} height="5" rx="2.5" fill="currentColor" opacity=${o} />`;
+  const art = {
+    counter: html`<text x="70" y="52" text-anchor="middle" font-size="34" font-weight="700" fill="var(--accent)">24</text>${line(46, 64, 48)}`,
+    progress: html`<text x="22" y="40" font-size="22" font-weight="700" fill="var(--accent)">68</text><text x="52" y="40" font-size="11" fill="currentColor" opacity=".5">/ 100</text>
+      <rect x="22" y="52" width="96" height="9" rx="4.5" fill="currentColor" opacity=".12" /><rect x="22" y="52" width="65" height="9" rx="4.5" fill="var(--accent)" />`,
+    bars: html`${[[14, 90], [30, 66], [46, 44], [62, 26]].map(([y, w]) => html`${line(20, y, 18, 0.22)}<rect x="44" y=${y} width=${w} height="6" rx="3" fill="var(--accent)" opacity=${0.35 + w / 160} />`)}`,
+    list: html`${[14, 30, 46, 62].map((y, i) => html`<circle cx="24" cy=${y + 3} r="3.5" fill="var(--accent)" opacity=".7" />${line(34, y, 52 + (i % 3) * 14)}${line(106, y, 16, 0.14)}`)}`,
+    table: html`<rect x="14" y="10" width="112" height="14" rx="4" fill="var(--accent)" opacity=".2" />
+      ${[0, 1, 2].map((i) => html`<rect x="14" y=${30 + i * 16} width="112" height="12" rx="3" fill="currentColor" opacity=${i % 2 ? 0.05 : 0.1} />`)}
+      ${[22, 56, 90].map((x) => line(x, 15, 20, 0.5))}${[0, 1, 2].map((i) => [22, 56, 90].map((x, j) => line(x, 33 + i * 16, 14 + ((i + j) % 3) * 6, 0.3)))}`,
+  }[id];
+  return html`<svg viewBox="0 0 140 84" class="fmt-thumb" aria-hidden="true">${art}</svg>`;
+};
+
 const CATS = { productivity: 'Задачи и календарь', knowledge: 'Страницы и база', team: 'Команда' };
 
 const SCHEMA_HINT = `Доступные представления (только ваши данные):
@@ -48,6 +73,8 @@ function MetricEditor({ close, w, options }) {
   const [columns, setColumns] = useState(base.columns || null);
   const [sql, setSql] = useState(base.sql || 'SELECT count(*) AS n FROM tasks');
   const [size, setSize] = useState(clampSpan(w?.span || 2));
+  const [rowLimit, setRowLimit] = useState(base.rowLimit || 10);
+  const [step, setStep] = useState(w ? 'config' : 'format'); // новый виджет начинается с выбора вида
   S.useData();
 
   const metric = metricOf(metricKey);
@@ -57,6 +84,7 @@ function MetricEditor({ close, w, options }) {
   const draft = () => ({
     ...(w ? base : { style: 'color' }), mode, title: title.trim(), metric: metricKey, display, params,
     columns: mode === 'builder' && columns?.length ? columns : undefined, sql: sql.trim(),
+    rowLimit: display === 'table' || display === 'list' ? rowLimit : undefined,
   });
   const built = mode === 'sql' ? sql.trim() : buildSql({ ...draft(), metric: metricKey });
   // Предпросмотр трогает сервер реже, чем поле ввода: только когда запрос не менялся 0,8 с.
@@ -65,7 +93,12 @@ function MetricEditor({ close, w, options }) {
   const pickMetric = (k) => {
     setMetricKey(k);
     const m = metricOf(k);
-    if (m) { setDisplay(m.display); setParams({}); setColumns(null); }
+    if (m) { setDisplay(formatsOf(m).includes(display) ? display : m.display); setParams({}); setColumns(null); }
+  };
+  const pickFormat = (f) => {
+    setDisplay(f.id);
+    if (!formatsOf(metric).includes(f.id)) { setMetricKey(f.metric); setParams({}); setColumns(null); }
+    setStep('config');
   };
   const setParam = (k, v) => setParams({ ...params, [k]: v });
 
@@ -104,14 +137,30 @@ function MetricEditor({ close, w, options }) {
       ${S.db.spaces.map((s) => html`<option value=${s.id}>${s.icon} ${s.name}</option>`)}</select></label>`;
   };
 
-  const colChips = metric?.columns && display === 'table' ? html`<div><span class="mlabel">Колонки</span>
-    <div class="row" style="gap:6px;flex-wrap:wrap">${metric.columns.map((c) => {
-      const eff = columns?.length ? columns : metric.columns;
+  const spec = mode === 'builder' && display === 'table' ? tableColumns({ mode, metric: metricKey }) : null;
+  const eff = columns?.length ? columns : spec?.defaults || [];
+  const toggleColumn = (c) => {
+    const next = new Set(eff);
+    if (next.has(c)) next.delete(c); else next.add(c);
+    setColumns(spec.available.filter((x) => next.has(x)));
+  };
+  const colChips = spec ? html`<div><span class="mlabel">Столбцы · ${eff.length} из ${spec.available.length}</span>
+    <div class="row" style="gap:6px;flex-wrap:wrap">${spec.available.map((c) => {
       const on = eff.includes(c);
-      return html`<button class=${'chip' + (on ? ' on' : '')} disabled=${on && eff.length === 1} onClick=${() => setColumns(on ? eff.filter((x) => x !== c) : [...eff, c])}>${COLUMN_LABELS[c] || c}</button>`;
+      return html`<button class=${'chip' + (on ? ' on' : '')} disabled=${on && eff.length === 1} onClick=${() => toggleColumn(c)}>${COLUMN_LABELS[c] || c}</button>`;
     })}</div></div>` : null;
+  const rowsPick = display === 'table' || display === 'list' ? html`<label class="mfield"><span>Строк в виджете</span>
+    <select class="winput" value=${rowLimit} onChange=${(e) => setRowLimit(Number(e.target.value))}>
+      ${[...new Set([...ROW_LIMITS, rowLimit])].sort((a, b) => a - b).map((n) => html`<option value=${n}>${n}</option>`)}</select></label>` : null;
 
-  return html`<div class="modal-head row"><div class="grow"><div style="font:700 22px var(--sans)">${w ? 'Своя метрика' : 'Новый виджет'}</div>
+  if (step === 'format') return html`<div class="modal-head row"><div class="grow"><div style="font:700 22px var(--sans)">Пользовательская схема</div>
+      <div class="muted">Выберите вид виджета — данные и фильтры настроите на следующем шаге</div></div>
+      <button class="icon-btn" onClick=${close} title="Закрыть"><${Icon} name="x" /></button></div>
+    <div class="modal-body"><div class="fmt-grid">${FORMATS.map((f) => html`<button key=${f.id} class="fmt-card" aria-label=${f.title} onClick=${() => pickFormat(f)}>
+      <${Thumb} id=${f.id} /><b>${f.title}</b><small>${f.text}</small></button>`)}</div></div>
+    <div class="modal-foot"><button class="btn" onClick=${close}>Отмена</button></div>`;
+
+  return html`<div class="modal-head row"><div class="grow"><div style="font:700 22px var(--sans)">Пользовательская схема</div>
       <div class="muted">Счётчики, таблицы и графики по данным вашего пространства</div></div>
       <button class="icon-btn" onClick=${close} title="Закрыть"><${Icon} name="x" /></button></div>
     <div class="modal-body col" style="gap:14px">
@@ -128,12 +177,14 @@ function MetricEditor({ close, w, options }) {
             </select></label>
           <div><span class="mlabel">Формат</span>
             <div class="seg">${DISPLAYS.map(([k, t]) => html`<button class=${display === k ? 'on' : ''} onClick=${() => setDisplay(k)}>${t}</button>`)}</div></div>
+          ${rowsPick}
         </div>
         ${metric?.params?.length ? html`<div class="row" style="gap:10px;flex-wrap:wrap">${metric.params.map(field)}</div>` : null}
         ${colChips}`
       : html`<div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end">
           <div><span class="mlabel">Формат</span>
             <div class="seg">${DISPLAYS.map(([k, t]) => html`<button class=${display === k ? 'on' : ''} onClick=${() => setDisplay(k)}>${t}</button>`)}</div></div>
+          ${rowsPick}
           <span class="spacer"></span>
         </div>
         <div class="col" style="gap:8px">
@@ -150,6 +201,8 @@ function MetricEditor({ close, w, options }) {
         <div class="wgrid" style="grid-template-columns:repeat(${SIZES[size].cols},1fr);pointer-events:none"><${WidgetCard} w=${{ id: 'metric-preview', kind: 'metric', span: size, config: draft() }} /></div></div>
     </div>
     <div class="modal-foot">
+      ${w ? null : html`<button class="btn" onClick=${() => setStep('format')}><${Icon} name="chevron-left" size=${14} /> Вид виджета</button>`}
+      <span class="spacer"></span>
       <button class="btn" onClick=${close}>Отмена</button>
       <button class="btn primary" disabled=${!built.trim() || !!err || !res} onClick=${save}>Сохранить</button>
     </div>`;

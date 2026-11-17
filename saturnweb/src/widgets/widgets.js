@@ -12,7 +12,7 @@ import { highlighted, html, Icon, popover, relative, SaturnMascot, timeHM, toast
 import { open } from '../workspace.js';
 import { chooseWeather, degrees, locate, rates, RATES, searchPlaces, sky, system, tempColor, weather, weatherIcon, weatherPlace, weatherTitle } from './world.js';
 import { widgetConfig } from './kinds.js';
-import { buildSql, COLUMN_LABELS, metricOf, PRIORITY_LABELS, STATUS_LABELS, TYPE_LABELS } from './metrics.js';
+import { buildSql, COLUMN_LABELS, metricOf, PRIORITY_LABELS, STATUS_LABELS, tableColumns, TYPE_LABELS } from './metrics.js';
 
 const Head = ({ icon, title, children }) => html`<div class="w-head"><${Icon} name=${icon} /><span class="grow ellipsis">${title}</span>${children}</div>`;
 const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? b : c; };
@@ -470,14 +470,16 @@ function MetricBody({ cfg, metric, size, sql }) {
   }
   if (display === 'list') {
     const cols = res.columns;
-    const limit = size === 1 ? 3 : size === 2 ? 5 : 8;
+    const limit = Number(cfg.rowLimit) || (size === 1 ? 3 : size === 2 ? 5 : 8);
     return html`<div class="w-body wlist">${rows.slice(0, limit).map((r) => html`<div class="witem" style="cursor:default">
       <span class="grow ellipsis">${cell(cols[0], r[cols[0]])}</span><span class="faint" style="font-size:11px;white-space:nowrap">${cols[1] != null ? cell(cols[1], r[cols[1]]) : ''}</span></div>`)}
       ${rows.length > limit ? html`<span class="faint small">и ещё ${rows.length - limit}</span>` : null}</div>`;
   }
-  const cols = (cfg.columns || (cfg.mode !== 'sql' ? metric?.columns : null) || []).filter((c) => res.columns.includes(c));
+  const spec = tableColumns(cfg);
+  const chosen = cfg.columns?.length ? cfg.columns : spec?.defaults || [];
+  const cols = chosen.filter((c) => res.columns.includes(c));
   const shown = cols.length ? cols : res.columns;
-  const limit = size === 1 ? 4 : size === 2 ? 7 : 11;
+  const limit = Number(cfg.rowLimit) || (size === 1 ? 4 : size === 2 ? 7 : 11);
   return html`<div class="w-body" style="overflow:auto"><table class="w-table"><thead><tr>${shown.map((c) => html`<th>${COLUMN_LABELS[c] || c}</th>`)}</tr></thead>
     <tbody>${rows.slice(0, limit).map((r) => html`<tr>${shown.map((c) => html`<td class="ellipsis" style="max-width:220px">${cell(c, r[c])}</td>`)}</tr>`)}</tbody></table>
     ${rows.length > limit ? html`<div class="faint small" style="margin-top:6px">показано ${Math.min(limit, rows.length)} из ${rows.length}</div>` : null}</div>`;

@@ -15,6 +15,38 @@ export const findSavedFilter = (id) => allSavedFilters().find((x) => x.view.id =
 
 const q = (v) => `'${String(v ?? '').replace(/'/g, "''")}'`;
 
+const hasValue = (v) => v != null && v !== '' && !(typeof v === 'object' && !v.from && !v.until);
+const range = (expr, r) => {
+  const c = [];
+  if (r.from) c.push(`${expr} >= ${new Date(r.from + 'T00:00:00').getTime()}`);
+  if (r.until) { const d = new Date(r.until + 'T00:00:00'); d.setDate(d.getDate() + 1); c.push(`${expr} < ${d.getTime()}`); }
+  return c;
+};
+const like = (expr, v) => `lower(COALESCE(${expr}, '')) LIKE ${q('%' + String(v).toLocaleLowerCase().trim().replace(/[%_]/g, '') + '%')}`;
+const same = (expr, v) => (v === 'none' ? `(${expr} IS NULL OR ${expr} = '')` : `${expr} = ${q(v)}`);
+const KEY = (a) => `(SELECT f.code FROM folders f WHERE f.id = ${a}.project_id) || '-' || ${a}.number`;
+
+/** Условия поля из «Больше» (автор, даты, текст, версия, свои поля) в SQL по представлению tasks. */
+function extraConditions(key, v) {
+  if (!hasValue(v)) return [];
+  const data = (path) => `json_extract(t.data, '$.${path}')`;
+  switch (key) {
+    case 'creator': return [same('t.creator', v)];
+    case 'due': return range('t.due', v);
+    case 'start': return range('t.start', v);
+    case 'updated': return range('t.updated', v);
+    case 'title': return [like('t.title', v)];
+    case 'notes': return [like(data('notes'), v)];
+    case 'parent': return [`t.parent_id IN (SELECT p.id FROM tasks p WHERE lower(${KEY('p')} || ' ' || COALESCE(p.title, '')) LIKE ${q('%' + String(v).toLocaleLowerCase().trim().replace(/[%_]/g, '') + '%')})`];
+    case 'done': return [v === 'closed' ? 't.done = 1' : 't.done = 0'];
+    case 'version': return [same(data('versionId'), v)];
+    case 'category': return [same(data('categoryId'), v)];
+    default:
+      if (!key.startsWith('fields.')) return [];
+      return typeof v === 'object' ? range(data('fields.' + key.slice(7).replace(/[^\w-]/g, '')), v) : [like(data('fields.' + key.slice(7).replace(/[^\w-]/g, '')), v)];
+  }
+}
+
 /**
  * Условия SQL (по представлению tasks, алиас t) для сохранённого фильтра.
  * Фильтр «ждут мою роль» в SQL недоступен и пропускается.
@@ -35,6 +67,7 @@ export function filterConditions(id) {
   else if (f.assignee && f.assignee !== 'roles') c.push(`t.assignee = ${q(f.assignee)}`);
   if (f.from) c.push(`t.created >= ${new Date(f.from + 'T00:00:00').getTime()}`);
   if (f.until) { const d = new Date(f.until + 'T00:00:00'); d.setDate(d.getDate() + 1); c.push(`t.created < ${d.getTime()}`); }
+  for (const [key, v] of Object.entries(f.extra || {})) c.push(...extraConditions(key, v));
   const words = (view.query || '').toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
   for (const w of words) c.push(`lower(t.title) LIKE ${q('%' + w.replace(/[%_]/g, '') + '%')}`);
   return c;
@@ -44,7 +77,8 @@ export function filterConditions(id) {
 export function filterSummary(view) {
   const f = view.filters || {};
   const n = (f.types?.length || 0) + (f.statuses?.length || 0) + (f.priorities?.length || 0) + (f.tag ? 1 : 0)
-    + (f.assignee ? 1 : 0) + (f.from || f.until ? 1 : 0) + (view.query ? 1 : 0);
+    + (f.assignee ? 1 : 0) + (f.from || f.until ? 1 : 0) + (view.query ? 1 : 0)
+    + Object.values(f.extra || {}).filter(hasValue).length;
   return n ? `Условий: ${n}` : 'Без условий';
 }
 

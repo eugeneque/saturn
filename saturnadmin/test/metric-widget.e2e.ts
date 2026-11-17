@@ -27,8 +27,8 @@ test('своя метрика: конструктор и SQL на дашборд
         };
         await api('/v1/w/batch', { ops: [
             { kind: 'space', id: 's1', data: { name: 'Работа', icon: '💼', type: 'team' }, sort: 1 },
-            { kind: 'folder', id: 'f1', data: { spaceId: 's1', parentId: null, name: 'Синетрон', type: 'project', code: 'SINT' }, sort: 1 },
-            { kind: 'task', id: 't1', data: { type: 'defect', title: 'Починить вход', status: 'new', done: false, spaceId: 's1', projectId: 'f1', created: Date.now() }, sort: 1 },
+            { kind: 'folder', id: 'f1', data: { spaceId: 's1', parentId: null, name: 'Синетрон', type: 'project', code: 'SINT', listViews: [{ id: 'v1', name: 'Ошибки', description: '', isDefault: false, sort: 'new', query: '', filters: { types: ['defect'] } }] }, sort: 1 },
+            { kind: 'task', id: 't1', data: { type: 'defect', number: 1, creator: 'metric', title: 'Починить вход', status: 'new', done: false, spaceId: 's1', projectId: 'f1', created: Date.now() }, sort: 1 },
             { kind: 'task', id: 't2', data: { type: 'task', title: 'Написать отчёт', status: 'todo', done: false, spaceId: 's1', projectId: 'f1', created: Date.now() }, sort: 2 },
             { kind: 'task', id: 't3', data: { type: 'task', title: 'Старая', status: 'done', done: true, spaceId: 's1', projectId: 'f1', created: Date.now() }, sort: 3 },
             { kind: 'widget', id: 'wm1', data: { kind: 'metric', span: 1, config: { mode: 'builder', title: 'Ошибки', metric: 'tasks.open', display: 'counter', params: { type: 'defect' } } }, sort: 1 },
@@ -52,6 +52,20 @@ test('своя метрика: конструктор и SQL на дашборд
         await page.getByRole('button', { name: 'Настроить', exact: true }).click();
         await page.getByRole('button', { name: 'Своя метрика' }).click();
         await expect(page.locator('.modal')).toBeVisible();
+        // Первый шаг — выбор вида виджета миниатюрами; «Таблица» с фильтром показывает задачи столбцами, а не счётчик.
+        await expect(page.locator('.modal .fmt-card')).toHaveCount(5);
+        await page.locator('.modal .fmt-card', { hasText: 'Таблица' }).click();
+        await page.locator('.modal select', { hasText: 'Без фильтра' }).selectOption('v1');
+        await expect(page.locator('.modal .w-table th')).toHaveText(['Код задачи', 'Тип задачи', 'Исполнитель', 'Приоритет', 'Автор', 'Создано']);
+        await expect(page.locator('.modal .w-table tbody tr')).toHaveCount(1);
+        await expect(page.locator('.modal .w-table tbody tr td').first()).toHaveText('SINT-1');
+        await page.locator('.modal select', { hasText: '10' }).selectOption('3');
+        await page.locator('.modal button.chip', { hasText: 'Автор' }).click();
+        await expect(page.locator('.modal .w-table th')).toHaveCount(5);
+        await page.getByRole('button', { name: 'Вид виджета' }).click();
+        await page.locator('.modal .fmt-card', { hasText: 'Счётчик' }).click();
+        await expect(page.locator('.modal .metric-num')).toHaveText('1'); // фильтр «Ошибки» сохранился
+        await page.locator('.modal select', { hasText: 'Ошибки' }).selectOption('');
         await expect(page.locator('.modal .metric-num')).toHaveText('2');
 
         // Таблица участников: шапка с выбранными колонками.
@@ -113,12 +127,13 @@ test('своя метрика: конструктор и SQL на дашборд
         });
         const polygon = page.frameLocator('#polygon-test');
         await polygon.locator('.wp-cell').first().click();
-        await polygon.getByText('Кастомный виджет', {exact:true}).click();
+        await polygon.getByText('Пользовательская схема', {exact:true}).click();
         await expect(page.locator('.modal')).toBeVisible();
         await page.getByRole('button', {name:'Отмена', exact:true}).click();
         await expect(polygon.locator('.wg-k-custom')).toHaveCount(0);
         await polygon.locator('.wp-cell').first().click();
-        await polygon.getByText('Кастомный виджет', {exact:true}).click();
+        await polygon.getByText('Пользовательская схема', {exact:true}).click();
+        await page.locator('.modal .fmt-card', { hasText: 'Счётчик' }).click();
         await page.locator('.modal input').first().fill('Метрика страницы');
         await expect(page.locator('.modal .metric-num')).toHaveText('2');
         await page.getByRole('button', {name:'Сохранить', exact:true}).click();

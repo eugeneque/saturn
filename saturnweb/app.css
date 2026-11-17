@@ -2147,6 +2147,8 @@ i.c { background: var(--fc-y); } i.o { background: var(--fc-w); }
 
 .issue-detail { container-type: inline-size; min-width: 0; min-height: 0; overflow-y: auto; padding: 18px 22px 28px; display: flex; flex-direction: column; gap: 14px; }
 .is-head { display: flex; align-items: flex-start; gap: 14px; }
+.is-logo { flex: none; display: inline-flex; }
+.is-logo .proj-tile { border-radius: 14px; }
 .is-thumb { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 70px; height: 70px; border-radius: 12px; color: var(--tc); background: color-mix(in srgb, var(--tc) 16%, transparent); }
 .is-heading { min-width: 0; flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .is-title { margin: 0; font-size: 24px; line-height: 1.25; font-weight: 650; overflow-wrap: anywhere; }
@@ -2192,6 +2194,7 @@ i.c { background: var(--fc-y); } i.o { background: var(--fc-w); }
   .is-grid { grid-template-columns: minmax(0, 1fr); }
   .is-side { order: -1; display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; }
   .is-thumb { width: 52px; height: 52px; }
+  .is-logo .proj-tile { width: 48px !important; height: 48px !important; font-size: 24px !important; }
   .is-title, .is-title-input { font-size: 20px; }
 }
 @media (max-width: 850px) {
@@ -2234,3 +2237,22 @@ i.c { background: var(--fc-y); } i.o { background: var(--fc-w); }
 .pro-strip > span:first-child { white-space: nowrap; font-size: 14px; }
 .pro-strip .pro-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; font-size: 10.5px; }
 .top-search { font-family: inherit; }
+
+/* Пользовательская схема: выбор вида виджета миниатюрами */
+.fmt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.fmt-card { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; font: inherit; }
+.fmt-card:hover, .fmt-card:focus-visible { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--surface)); outline: 0; }
+.fmt-card b { font-size: 13.5px; font-weight: 650; }
+.fmt-card small { font-size: 11.5px; color: var(--muted); }
+.fmt-thumb { width: 100%; height: auto; border-radius: 8px; background: var(--bg); color: var(--ink); margin-bottom: 4px; }
+
+/* «Больше»: выбранные поля задач — отдельные фильтры перед кнопкой */
+.if-field { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 6px 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font-size: 13px; max-width: 100%; }
+.if-field.on { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.if-field:focus-within { border-color: var(--accent); }
+.if-field-l { color: var(--muted); white-space: nowrap; }
+.if-input { border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 600; min-width: 70px; max-width: 170px; padding: 0; cursor: pointer; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+input.if-input { cursor: text; }
+input.if-input[type=date] { min-width: 118px; font-weight: 500; }
+.if-x { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
+.if-x:hover { background: var(--hover); color: var(--ink); }
