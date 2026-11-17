@@ -13,7 +13,7 @@
 // задач и при смене дня.
 import { useEffect, useMemo, useRef, useState } from '../vendor/preact-htm.js';
 import * as S from './store.js';
-import { html, Icon, menu, toast, useInterval } from './ui.js';
+import { html, Icon, menu, toast, useInterval, viewScale } from './ui.js';
 import { convertTask, MemberAvatar, openTask, TaskDrawer } from './tasks.js';
 import { activeRoute, open, replace, useWorkspace } from './workspace.js';
 import * as W from './workitems.js';
@@ -205,7 +205,7 @@ function Gantt({ project, space, tasks, readOnly, tabs, onOpen }) {
   if (diffDays(from, until) * px < 1600) until = addDays(from, Math.ceil(1600 / px));
   const width = Math.round(diffDays(from, until) * px);
   const x = (ms) => diffDays(from, ms) * px;
-  const dayAt = (clientX) => addDays(from, Math.floor((clientX - timeline.current.getBoundingClientRect().left) / px));
+  const dayAt = (clientX) => addDays(from, Math.floor((clientX - timeline.current.getBoundingClientRect().left) / viewScale() / px));
   const units = scaleUnits(scale, from, until);
 
   // Зависимости и конфликты сроков.
@@ -257,7 +257,7 @@ function Gantt({ project, space, tasks, readOnly, tabs, onOpen }) {
     const st = { id: t.id, mode, x0: e.clientX, s0: sp[0], e0: sp[1], s: sp[0], e: sp[1], moved: mode === 'create' };
     setDrag(st);
     const move = (ev) => {
-      const dd = Math.round((ev.clientX - st.x0) / px);
+      const dd = Math.round((ev.clientX - st.x0) / viewScale() / px);
       if (Math.abs(ev.clientX - st.x0) > 3) st.moved = true;
       if (mode === 'move') { st.s = addDays(st.s0, dd); st.e = addDays(st.e0, dd); }
       else if (mode === 'start') st.s = Math.min(addDays(st.s0, dd), st.e0);
@@ -295,9 +295,9 @@ function Gantt({ project, space, tasks, readOnly, tabs, onOpen }) {
     e.preventDefault(); e.stopPropagation();
     const box = timeline.current.getBoundingClientRect();
     const i = rowIndex.get(t.id), sp = spanOf(t);
-    const st = { from: t.id, x1: x(sp[1]) + px, y1: i * RH + RH / 2, x2: e.clientX - box.left, y2: e.clientY - box.top };
+    const st = { from: t.id, x1: x(sp[1]) + px, y1: i * RH + RH / 2, x2: (e.clientX - box.left) / viewScale(), y2: (e.clientY - box.top) / viewScale() };
     setLink(st);
-    const move = (ev) => { const b = timeline.current.getBoundingClientRect(); setLink({ ...st, x2: ev.clientX - b.left, y2: ev.clientY - b.top }); };
+    const move = (ev) => { const b = timeline.current.getBoundingClientRect(); setLink({ ...st, x2: (ev.clientX - b.left) / viewScale(), y2: (ev.clientY - b.top) / viewScale() }); };
     const up = (ev) => {
       removeEventListener('pointermove', move); removeEventListener('pointerup', up);
       setLink(null);
@@ -636,7 +636,7 @@ function Forecast({ project, space, tasks, tabs }) {
 
   const onMove = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
-    const i = Math.round(((e.clientX - r.left - padL) / iw) * total);
+    const i = Math.round((((e.clientX - r.left) / viewScale() - padL) / iw) * total);
     setHover(i >= 0 && i <= total ? i : null);
   };
   const hi = hover;

@@ -73,6 +73,22 @@ function host() {
 }
 
 /**
+ * Масштаб интерфейса (html { zoom } в app.css): во всех браузерах координаты мыши и getBoundingClientRect
+ * отдаются в пикселях окна, а left/top и размеры — в масштабированных. Проба измеряет коэффициент один раз.
+ */
+let scaleK = 0;
+export function viewScale() {
+  if (!scaleK) {
+    const d = document.createElement('div');
+    d.style.cssText = 'position:fixed;left:100px;top:0;width:1px;height:1px;visibility:hidden';
+    document.body.appendChild(d);
+    scaleK = d.getBoundingClientRect().left / 100 || 1;
+    d.remove();
+  }
+  return scaleK;
+}
+
+/**
  * Контекстное меню у точки или элемента. items: [{label, icon, action, danger, key} | '-' | {header} | {label, items}].
  */
 export function menu(anchor, items, opts = {}) {
@@ -94,7 +110,7 @@ export function menu(anchor, items, opts = {}) {
       let left = opts.align === 'end' ? x - r.width : x;
       left = Math.max(8, Math.min(left, innerWidth - r.width - 8));
       const top = y + r.height > innerHeight - 8 ? Math.max(8, y - r.height - (anchor?.clientX != null ? 0 : 36)) : y;
-      el.style.left = left + 'px'; el.style.top = top + 'px'; el.style.visibility = 'visible';
+      el.style.left = left / viewScale() + 'px'; el.style.top = top / viewScale() + 'px'; el.style.visibility = 'visible';
     }, [sub, query]);
     const list = sub ? [{ label: '← Назад', action: () => setSub(null), keep: true }, '-', ...sub] : items;
     const filtered = list.filter(Boolean).filter(it => !query || (it.label || '').toLocaleLowerCase().includes(query.toLocaleLowerCase()));
@@ -140,7 +156,7 @@ export function popover(anchor, content, opts = {}) {
       let left = opts.align === 'end' ? r.right - b.width : r.left;
       left = Math.max(8, Math.min(left, innerWidth - b.width - 8));
       const top = r.bottom + 6 + b.height > innerHeight - 8 ? Math.max(8, r.top - b.height - 6) : r.bottom + 6;
-      el.style.left = left + 'px'; el.style.top = top + 'px'; el.style.visibility = 'visible';
+      el.style.left = left / viewScale() + 'px'; el.style.top = top / viewScale() + 'px'; el.style.visibility = 'visible';
     });
     return html`<div class="pop" ref=${ref} style=${{ visibility: 'hidden', padding: opts.padding ?? 12, width: opts.width ? opts.width + 'px' : undefined }}>${content(close)}</div>`;
   };

@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
 import * as S from './store.js';
 import * as D from './settingsdraft.js';
-import { confirmBox, html, Icon, menu, modal, popover, promptBox, toast } from './ui.js';
+import { confirmBox, html, Icon, menu, modal, popover, promptBox, toast, viewScale } from './ui.js';
 import * as W from './workitems.js';
 
 const list = (v) => (Array.isArray(v) ? v : []);
@@ -94,7 +94,7 @@ function WorkflowEditor({ p, wf, onSave, close, embedded = false }) {
   const canvas = useRef(null);
   const meta = (s) => { const c = own.find((x) => x.id === s); return c ? { title: c.name, color: c.color, cat: c.cat, custom: true } : W.statusMeta(s, p); };
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
-  const point = (e) => { const r = canvas.current.getBoundingClientRect(); return { x: e.clientX - r.left + canvas.current.scrollLeft, y: e.clientY - r.top + canvas.current.scrollTop }; };
+  const point = (e) => { const r = canvas.current.getBoundingClientRect(); return { x: (e.clientX - r.left) / viewScale() + canvas.current.scrollLeft, y: (e.clientY - r.top) / viewScale() + canvas.current.scrollTop }; };
   const reach = reachable(draft);
 
   const freeSpot = () => {

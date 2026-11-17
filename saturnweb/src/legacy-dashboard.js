@@ -2,7 +2,7 @@
 // «Настроить»: перетаскивание меняет порядок, ручка справа растягивает до 1, 2 или 4 колонок, крестик убирает.
 import { useState } from '../vendor/preact-htm.js';
 import * as S from './store.js';
-import { html, Icon, menu, modal, Mono, SearchField, Serif } from './ui.js';
+import { html, Icon, menu, modal, Mono, SearchField, Serif, viewScale } from './ui.js';
 import { CATEGORIES, clampSpan, isMono, KINDS, kindInfo, SIZES } from './widgets/kinds.js';
 import { RENDER } from './widgets/widgets.js';
 
@@ -21,10 +21,10 @@ export function WidgetCard({ w, editing, onDrag, dragging, onDropOn }) {
     const card = e.currentTarget.parentElement, grid = card.parentElement;
     const colW = (grid.clientWidth - 14 * 3) / 4;
     const x0 = e.clientX, w0 = card.offsetWidth;
-    const move = (ev) => { card.style.width = Math.max(colW * 0.6, w0 + ev.clientX - x0) + 'px'; card.style.zIndex = 5; };
+    const move = (ev) => { card.style.width = Math.max(colW * 0.6, w0 + (ev.clientX - x0) / viewScale()) + 'px'; card.style.zIndex = 5; };
     const up = (ev) => {
       removeEventListener('pointermove', move); removeEventListener('pointerup', up);
-      const c = (w0 + ev.clientX - x0) / (colW + 14);
+      const c = (w0 + (ev.clientX - x0) / viewScale()) / (colW + 14);
       const best = [1, 2, 3].reduce((a, b) => (Math.abs(SIZES[b].cols - c) < Math.abs(SIZES[a].cols - c) ? b : a), span);
       card.style.width = ''; card.style.zIndex = '';
       if (best !== span) S.updateWidget(w.id, { span: best });

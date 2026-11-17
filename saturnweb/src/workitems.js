@@ -302,7 +302,7 @@ function ItemPicker({ spaceId, exclude, title, accept, onPick }) {
 }
 
 /** Тип, родитель, версия, категория, начало и собственные поля проекта — строками свойств в карточке. */
-export function WorkProps({ t, space, project, readOnly, patch }) {
+export function WorkProps({ t, space, project, readOnly, patch, afterType = null }) {
   const type = typeOf(t);
   const req = new Set(requiredFor(project, type));
   const parent = t.parentId ? S.taskById(t.parentId) : null;
@@ -324,6 +324,7 @@ export function WorkProps({ t, space, project, readOnly, patch }) {
     <${Row} icon=${typeMeta(type, project).icon} label="Тип">
       ${readOnly ? html`<${TypeBadge} t=${t} label />` : html`<${Btn} onClick=${changeType}><${TypeBadge} t=${t} label /></${Btn}>`}
     <//>
+    ${afterType}
     <${Row} icon="layers" label="Родитель" req=${req.has('parentId')}>
       ${readOnly ? (parent ? html`<span class="ellipsis">${S.taskKey(parent)} ${parent.title}</span>` : html`<${Faint}>Нет</${Faint}>`)
         : html`<${Btn} onClick=${(e) => {

@@ -2,6 +2,7 @@
 // продвинутый режим пишет SQL сам. Выполнение — на сервере (saturnadmin/src/query.ts) поверх представлений
 // tasks, pages, spaces, folders, projects, members, events, meetings, widgets, settings, page_edits.
 import * as S from '../store.js';
+import { filterConditions } from '../savedfilters.js';
 
 export const quote = (v) => `'${String(v ?? '').replace(/'/g, "''")}'`;
 
@@ -26,6 +27,7 @@ const TASK_PARAMS = [
   { key: 'assignee', title: 'Исполнитель', kind: 'member' },
   { key: 'projectId', title: 'Проект', kind: 'project' },
   { key: 'spaceId', title: 'Пространство', kind: 'space' },
+  { key: 'savedFilter', title: 'Сохранённый фильтр', kind: 'filter' },
 ];
 
 const taskWhere = (p = {}, onlyOpen = false) => {
@@ -37,6 +39,7 @@ const taskWhere = (p = {}, onlyOpen = false) => {
   else if (p.assignee) f.push(`t.assignee = ${quote(p.assignee)}`);
   if (p.projectId) f.push(`t.project_id = ${quote(p.projectId)}`);
   if (p.spaceId) f.push(`t.space_id = ${quote(p.spaceId)}`);
+  if (p.savedFilter) f.push(...filterConditions(p.savedFilter));
   return f.length ? 'WHERE ' + f.join(' AND ') : '';
 };
 
@@ -53,6 +56,7 @@ const extraTaskFilters = (p = {}) => {
   else if (p.assignee) f.push(`t.assignee = ${quote(p.assignee)}`);
   if (p.projectId) f.push(`t.project_id = ${quote(p.projectId)}`);
   if (p.spaceId) f.push(`t.space_id = ${quote(p.spaceId)}`);
+  if (p.savedFilter) f.push(...filterConditions(p.savedFilter));
   return f;
 };
 
@@ -68,24 +72,24 @@ export const METRICS = [
   { key: 'tasks.open', title: 'Открытые задачи', cat: 'productivity', display: 'counter', params: TASK_PARAMS,
     sql: (p) => `SELECT count(*) AS n FROM tasks t ${taskWhere(p, !p.status)}` },
   { key: 'tasks.progress', title: 'Доля выполненных задач', cat: 'productivity', display: 'progress',
-    params: TASK_PARAMS.filter((x) => ['assignee', 'projectId', 'spaceId'].includes(x.key)),
+    params: TASK_PARAMS.filter((x) => ['assignee', 'projectId', 'spaceId', 'savedFilter'].includes(x.key)),
     sql: (p) => `SELECT COALESCE(sum(t.done), 0) AS value, count(*) AS target FROM tasks t ${taskWhere(p)}` },
   { key: 'tasks.byStatus', title: 'Задачи по статусам', cat: 'productivity', display: 'bars',
-    params: TASK_PARAMS.filter((x) => ['assignee', 'projectId', 'spaceId'].includes(x.key)),
+    params: TASK_PARAMS.filter((x) => ['assignee', 'projectId', 'spaceId', 'savedFilter'].includes(x.key)),
     sql: (p) => `SELECT t.status AS label, count(*) AS value FROM tasks t ${taskWhere(p, !p.status)} GROUP BY t.status ORDER BY value DESC` },
   { key: 'tasks.byType', title: 'Открытые по типам', cat: 'productivity', display: 'bars',
-    params: TASK_PARAMS.filter((x) => ['assignee', 'projectId', 'spaceId'].includes(x.key)),
+    params: TASK_PARAMS.filter((x) => ['assignee', 'projectId', 'spaceId', 'savedFilter'].includes(x.key)),
     sql: (p) => `SELECT COALESCE(t.type, 'task') AS label, count(*) AS value FROM tasks t ${taskWhere(p, true)} GROUP BY t.type ORDER BY value DESC` },
   { key: 'tasks.byAssignee', title: 'Открытые по исполнителям', cat: 'productivity', display: 'bars',
-    params: TASK_PARAMS.filter((x) => ['projectId', 'spaceId'].includes(x.key)),
+    params: TASK_PARAMS.filter((x) => ['projectId', 'spaceId', 'savedFilter'].includes(x.key)),
     sql: (p) => `SELECT COALESCE(m.name, 'Без исполнителя') AS label, count(*) AS value FROM tasks t
       LEFT JOIN members m ON m.id = t.assignee ${taskWhere(p, true)} GROUP BY t.assignee ORDER BY value DESC` },
   { key: 'tasks.overdue', title: 'Просроченные задачи', cat: 'productivity', display: 'table',
-    params: TASK_PARAMS.filter((x) => ['assignee', 'projectId', 'spaceId'].includes(x.key)),
+    params: TASK_PARAMS.filter((x) => ['assignee', 'projectId', 'spaceId', 'savedFilter'].includes(x.key)),
     columns: ['key', 'title', 'assignee_name', 'due'],
     sql: (p) => `${TASK_SELECT} WHERE ${['t.done = 0', `t.due IS NOT NULL`, `t.due < ${Date.now()}`, ...extraTaskFilters(p)].join(' AND ')} ORDER BY t.due` },
   { key: 'tasks.dueWeek', title: 'Дедлайн на неделе', cat: 'productivity', display: 'table',
-    params: TASK_PARAMS.filter((x) => ['assignee', 'projectId', 'spaceId'].includes(x.key)),
+    params: TASK_PARAMS.filter((x) => ['assignee', 'projectId', 'spaceId', 'savedFilter'].includes(x.key)),
     columns: ['key', 'title', 'assignee_name', 'due'],
     sql: (p) => `${TASK_SELECT} WHERE ${['t.done = 0', `t.due IS NOT NULL`, `t.due < ${Date.now() + 7 * 86400000}`, ...extraTaskFilters(p)].join(' AND ')} ORDER BY t.due` },
   { key: 'tasks.list', title: 'Задачи (таблица)', cat: 'productivity', display: 'table', params: TASK_PARAMS,

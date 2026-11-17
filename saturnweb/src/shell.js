@@ -1,4 +1,4 @@
-// Главное окно: сайдбар слева (прячется ⌘\), сверху — вкладки и пользователь, ниже — содержимое. Аналог UI/AppShell.swift.
+// Главное окно: сайдбар слева (прячется ⌘\), сверху — путь, поиск, «Создать» и пользователь, ниже — содержимое. Аналог UI/AppShell.swift.
 import { useEffect, useState } from '../vendor/preact-htm.js';
 import { AppsView } from './apps.js';
 import { CalendarView } from './calendar/view.js';
@@ -13,7 +13,7 @@ import { ProView } from './pro.js';
 import { openSettings } from './settings.js';
 import { ProjectSettingsPage, SpaceSettingsPage } from './spacesettings.js';
 import { Sidebar } from './sidebar.js';
-import { TasksView } from './tasks.js';
+import { createTaskDialog, openTask, TasksView } from './tasks.js';
 import { PlanningView } from './planning.js';
 import { UserButton } from './usermenu.js';
 import { WhatsNewView } from './whatsnew.js';
@@ -21,37 +21,73 @@ import * as S from './store.js';
 import { html, Icon, menu } from './ui.js';
 import * as W from './workspace.js';
 
-function label(route) {
-  switch (route.type) {
-    case 'space': { const s = S.space(route.id); return { icon: 'layers', emoji: s?.icon, title: s?.name || 'Пространство' }; }
-    case 'folder': return { icon: 'folder', title: S.folder(route.id)?.name || 'Папка' };
-    case 'page': { const p = S.page(route.id); return { icon: 'file-text', emoji: p?.icon, title: p ? S.title(p) : 'Страница' }; }
+/** Где мы сейчас: цепочка «пространство → проект → раздел → папки → страница», звенья со ссылками. */
+function crumbs(r) {
+  const out = [];
+  const spaceOf = (id) => { const sp = S.space(id); if (sp) out.push({ title: sp.name, emoji: sp.icon }); };
+  const path = (folderId) => S.folderPath(folderId).forEach((f) => out.push({ title: f.name, icon: f.type === 'project' ? 'kanban' : 'folder', route: { type: 'folder', id: f.id } }));
+  const project = (id) => { const p = S.folder(id); if (!p) return null; spaceOf(p.spaceId); out.push({ title: p.name, icon: 'kanban', route: { type: 'folder', id: p.id } }); return p; };
+  switch (r.type) {
+    case 'space': spaceOf(r.id); out.push({ title: 'Документация', icon: 'book-open' }); break;
+    case 'folder': { const f = S.folder(r.id); if (f) { spaceOf(f.spaceId); path(f.id); if (f.type !== 'project') out[out.length - 1].route = null; else out.push({ title: 'Обзор' }); out[out.length - 1].route = null; } break; }
+    case 'tasks': project(r.id) && out.push({ title: 'Задачи', icon: 'list-checks' }); break;
+    case 'planning': project(r.id) && out.push({ title: 'Планирование', icon: 'chart-gantt' }); break;
+    case 'docs': { const f = S.folder(r.id); if (f) { project(f.id); out.push({ title: 'Документация', icon: 'book-open' }); } break; }
+    case 'page': {
+      const p = S.page(r.id);
+      if (p) { spaceOf(p.spaceId); if (p.folderId) path(p.folderId); out.push({ title: S.title(p), emoji: p.icon, icon: 'file-text' }); }
+      else out.push({ title: 'Страница', icon: 'file-text' });
+      break;
+    }
+    case 'mail': out.push({ title: 'Почта', icon: 'mail' }); break;
+    case 'calendar': out.push({ title: 'Календарь', icon: 'calendar' }); break;
+    case 'meetings': out.push({ title: 'Встречи', icon: 'audio-lines' }); break;
+    case 'apps': out.push({ title: 'Приложения', icon: 'puzzle' }); break;
+    case 'mcp': out.push({ title: 'Saturn MCP', icon: 'waypoints' }); break;
+    case 'pro': out.push({ title: 'Saturn Pro', icon: 'sparkles' }); break;
+    case 'whatsNew': out.push({ title: 'Что нового?', icon: 'gift' }); break;
+    default: out.push({ title: 'Главная', icon: 'house' });
   }
-  return { icon: 'house', title: 'Главная' };
+  return out;
 }
 
-function TabBar({ onMenu, sideHidden, onShowSide }) {
+/** Пространство, проект и папка, в которых сейчас работаем: сюда попадают новые страницы и задачи. */
+function context(r) {
+  let spaceId = S.activeSpaceId(), projectId = null, folderId = null;
+  if (r.type === 'space') spaceId = r.id;
+  else if (r.type === 'folder' || r.type === 'docs' || r.type === 'tasks' || r.type === 'planning') {
+    const f = S.folder(r.id);
+    if (f) { spaceId = f.spaceId; projectId = S.projectOf(f.id)?.id || null; folderId = r.type === 'folder' && f.type !== 'project' ? f.id : projectId; }
+  } else if (r.type === 'page') {
+    const p = S.page(r.id);
+    if (p) { spaceId = p.spaceId; folderId = p.folderId || null; projectId = S.projectOf(folderId)?.id || null; }
+  }
+  return { spaceId, projectId, folderId };
+}
+
+/** Верхняя панель: сайдбар, путь до текущего места, быстрый поиск и «Создать», пользователь. */
+function TopBar({ onMenu, sideHidden, onToggleSide, onSearch }) {
   S.useData();
-  const w = W.useWorkspace();
-  const [drop, setDrop] = useState(null);
-  const sel = W.selectedTab();
-  return html`<div class="tabbar">
+  W.useWorkspace();
+  const route = W.activeRoute();
+  const trail = crumbs(route);
+  const ctx = context(route);
+  const create = (e) => menu(e.currentTarget, [
+    { label: 'Страница', icon: 'file-text', action: () => W.open({ type: 'page', id: S.createPage(ctx.spaceId, ctx.folderId) }) },
+    ctx.projectId ? { label: 'Задача', icon: 'list-checks', action: () => createTaskDialog(ctx.spaceId, ctx.projectId, (data) => openTask(S.createTask(data))) } : null,
+  ].filter(Boolean), { align: 'end', width: 200 });
+  return html`<div class="topbar">
     <button class="icon-btn menu-toggle" onClick=${onMenu} title="Меню"><${Icon} name="menu" /></button>
-    <button class=${'icon-btn side-show' + (sideHidden ? ' on' : '')} onClick=${onShowSide} title="Показать сайдбар (⌘\\)" tabIndex=${sideHidden ? 0 : -1}><${Icon} name="panel-left" /></button>
-    <div class="tabs">
-    ${w.tabs.map((t) => { const l = label(t.route); return html`
-      <div key=${t.id} class=${'tab' + (t.id === sel ? ' on' : '') + (drop === t.id ? ' drop' : '')} onClick=${() => W.select(t.id)}
-        onAuxClick=${(e) => e.button === 1 && W.close(t.id)}
-        draggable="true" onDragStart=${(e) => e.dataTransfer.setData('text/saturn-tab', t.id)}
-        onDragOver=${(e) => { if (e.dataTransfer.types.includes('text/saturn-tab')) { e.preventDefault(); setDrop(t.id); } }}
-        onDragLeave=${() => setDrop(null)} onDrop=${(e) => { setDrop(null); W.move(e.dataTransfer.getData('text/saturn-tab'), t.id); }}
-        onContextMenu=${(e) => { e.preventDefault(); menu(e, [{ label: 'Закрыть', action: () => W.close(t.id) }, { label: 'Закрыть другие', action: () => W.closeOthers(t.id) }]); }}>
-        ${l.emoji ? html`<span style="font-size:12px">${l.emoji}</span>` : html`<${Icon} name=${l.icon} style=${{ color: 'var(--muted)', fontSize: '12px' }} />`}
-        <span class="t">${l.title}</span>
-        <button class="x" onClick=${(e) => { e.stopPropagation(); W.close(t.id); }} title="Закрыть"><${Icon} name="x" /></button>
-      </div>`; })}
-    <button class="icon-btn" title="Новая вкладка" onClick=${() => W.open({ type: 'dashboard' })}><${Icon} name="plus" /></button>
-    </div>
+    <button class=${'icon-btn side-toggle' + (sideHidden ? ' on' : '')} onClick=${onToggleSide} title=${sideHidden ? 'Показать сайдбар (⌘\\)' : 'Скрыть сайдбар (⌘\\)'} aria-label="Сайдбар" aria-pressed=${!sideHidden}><${Icon} name="panel-left" /></button>
+    <nav class="crumbs" aria-label="Где вы находитесь">
+      ${trail.map((c, i) => html`${i ? html`<${Icon} name="chevron-right" class="crumb-sep" />` : null}
+        ${c.route && i < trail.length - 1
+          ? html`<button class="crumb link" onClick=${() => W.open(c.route)}>${c.emoji ? html`<span>${c.emoji}</span>` : null}<span class="ellipsis">${c.title}</span></button>`
+          : html`<span class=${'crumb' + (i === trail.length - 1 ? ' last' : '')}>${c.emoji ? html`<span>${c.emoji}</span>` : null}<span class="ellipsis">${c.title}</span></span>`}`)}
+    </nav>
+    <span class="grow"></span>
+    <button class="top-search" onClick=${onSearch} title="Поиск по страницам (⌘K)"><${Icon} name="search" /><span>Поиск</span><kbd>⌘K</kbd></button>
+    <button class="btn top-create" onClick=${create} aria-haspopup="menu"><${Icon} name="plus" size=${14} /> Создать</button>
     <${UserButton} />
   </div>`;
 }
@@ -71,6 +107,10 @@ function Content() {
         return null;
       }
       return f ? html`<${CollectionView} key=${r.id} space=${f.spaceId} folder=${f.id} />` : html`<div class="empty-state">Папка удалена</div>`;
+    }
+    case 'docs': {
+      const f = S.folder(r.id);
+      return f ? html`<${CollectionView} key=${r.id} space=${f.spaceId} folder=${f.id} docs />` : html`<div class="empty-state">Проект недоступен</div>`;
     }
     case 'page': return html`<${PageView} key=${r.id} id=${r.id} />`;
     case 'mail': return html`<${MailView} />`;
@@ -106,14 +146,12 @@ export function Shell({ onTheme }) {
 
   useEffect(() => { if (w.settings) openSettings(w.settings, onTheme); }, [w.settings]);
 
-  // Горячие клавиши вкладок: ⌘T, ⌘W (в браузере перехватить нельзя — ⌥W), ⌃Tab, ⌘K — поиск.
+  const focusSearch = () => { setSide(true); hide(false); setTimeout(() => document.querySelector('.sidebar .field input')?.focus(), 50); };
+  // Горячие клавиши: ⌘K — поиск, ⌘\ — показать или скрыть сайдбар.
   useEffect(() => {
     const key = (e) => {
       const mod = e.metaKey || e.ctrlKey;
-      if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); W.selectNext(e.shiftKey ? -1 : 1); }
-      else if (e.altKey && e.code === 'KeyW') { e.preventDefault(); W.closeActive(); }
-      else if (e.altKey && e.code === 'KeyT') { e.preventDefault(); W.open({ type: 'dashboard' }); }
-      else if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); setSide(true); hide(false); setTimeout(() => document.querySelector('.sidebar .field input')?.focus(), 50); }
+      if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); focusSearch(); }
       else if (mod && e.key === '\\') { e.preventDefault(); setHidden((v) => { localStorage.setItem('saturn.sidebar', v ? '' : 'hidden'); return !v; }); }
     };
     addEventListener('keydown', key);
@@ -126,7 +164,7 @@ export function Shell({ onTheme }) {
       <${Sidebar} open=${side} collapsed=${hidden} onCollapse=${() => hide(true)} onNavigate=${() => setSide(false)} />
     </div>
     <div class="main" onClick=${() => side && setSide(false)}>
-      <${TabBar} onMenu=${(e) => { e.stopPropagation(); setSide(!side); }} sideHidden=${hidden} onShowSide=${() => hide(false)} />
+      <${TopBar} onMenu=${(e) => { e.stopPropagation(); setSide(!side); }} sideHidden=${hidden} onToggleSide=${() => hide(!hidden)} onSearch=${focusSearch} />
       <div class="content"><${Content} /></div>
     </div>`}
   </div>`;

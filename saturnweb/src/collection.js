@@ -32,16 +32,17 @@ function FolderCard({ f }) {
 
 const openTasks = (projectId) => S.db.tasks.filter((t) => t.projectId === projectId && !t.done).length;
 
-export function CollectionView({ space, folder }) {
+export function CollectionView({ space, folder, docs = false }) {
   S.useData();
   const s = S.space(space);
   const f = folder && S.folder(folder);
   if (!s) return html`<div class="empty-state">Пространство удалено</div>`;
-  const title = f ? f.name : s.name;
+  const book = docs || !f; // «Документация»: корень пространства или проекта
+  const title = book ? 'Документация' : f.name;
   const crumbs = [s.name, ...S.folderPath(folder).slice(0, -1).map((x) => x.name)].join(' / ');
   const isProject = f?.type === 'project';
   const owner = S.isSpaceOwner(s);
-  const projects = f ? [] : S.projects(space);
+  const projects = [];
   const folders = S.foldersIn(space, folder ?? null).filter((x) => f || x.type !== 'project');
   const pages = S.pagesIn(space, folder ?? null).sort((a, b) => b.updated - a.updated);
 
@@ -52,12 +53,11 @@ export function CollectionView({ space, folder }) {
   };
 
   return html`<div class="scroll"><div class="section">
-    <${SectionHead} label=${isProject ? `Проект${f.code ? ' · ' + f.code : ''}` : f ? crumbs : S.spaceType(s) === 'team' ? 'Общее пространство' : 'Личное пространство'} title=${(f || s.iconImage ? '' : s.icon ? s.icon + ' ' : '') + title}>
-      ${!f ? html`<button class="btn" onClick=${() => spaceSettings(s.id)}><${Icon} name="settings" /> ${owner ? 'Настройки' : 'О пространстве'}</button>` : null}
-      ${isProject ? html`<button class="btn" onClick=${() => open({ type: 'tasks', id: f.id })}><${Icon} name="list-checks" /> Задачи · ${openTasks(f.id)}</button>` : null}
-      ${f && (!isProject || owner) ? html`<button class="btn" onClick=${rename}><${Icon} name="pencil" /> Переименовать</button>` : null}
-      ${f && (!isProject || owner) ? html`<button class="btn" title="Удалить" onClick=${async () => { if (await removeFolder(f)) open({ type: f.parentId ? 'folder' : 'space', id: f.parentId || s.id }); }}><${Icon} name="trash-2" /></button>` : null}
-      ${!f && owner ? html`<button class="btn" onClick=${() => newProjectDialog(s.id, (id) => open({ type: 'folder', id }))}><${Icon} name="kanban" /> Проект</button>` : null}
+    <${SectionHead} label=${book ? (f ? f.name : s.name) : isProject ? `Проект${f.code ? ' · ' + f.code : ''}` : crumbs} title=${title}>
+      ${!f && !docs ? html`<button class="btn" onClick=${() => spaceSettings(s.id)}><${Icon} name="settings" /> ${owner ? 'Настройки' : 'О пространстве'}</button>` : null}
+      ${isProject && !docs ? html`<button class="btn" onClick=${() => open({ type: 'tasks', id: f.id })}><${Icon} name="list-checks" /> Задачи · ${openTasks(f.id)}</button>` : null}
+      ${f && !docs && (!isProject || owner) ? html`<button class="btn" onClick=${rename}><${Icon} name="pencil" /> Переименовать</button>` : null}
+      ${f && !docs && (!isProject || owner) ? html`<button class="btn" title="Удалить" onClick=${async () => { if (await removeFolder(f)) open({ type: f.parentId ? 'folder' : 'space', id: f.parentId || s.id }); }}><${Icon} name="trash-2" /></button>` : null}
       <button class="btn" onClick=${() => S.createFolder(space, folder ?? null)}><${Icon} name="folder-plus" /> Папка</button>
       <button class="btn" onClick=${() => open({ type: 'page', id: S.createPage(space, folder ?? null, 'Новая база', DATABASE) })}><${Icon} name="table" /> База</button>
       <button class="btn primary" onClick=${() => open({ type: 'page', id: S.createPage(space, folder ?? null) })}><${Icon} name="plus" /> Новая страница</button>
@@ -77,6 +77,6 @@ export function CollectionView({ space, folder }) {
       </div>`)}
     </div>` : html`<div class="card" style="text-align:center;padding:40px">
       <div class="serif" style="font-size:22px">Здесь пока <em>тихо</em></div>
-      <div class="muted" style="margin-top:6px">Создайте первую страницу — она откроется во вкладке.</div></div>`}
+      <div class="muted" style="margin-top:6px">Создайте первую страницу — она откроется сразу.</div></div>`}
   </div></div>`;
 }

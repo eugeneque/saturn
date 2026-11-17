@@ -6,12 +6,13 @@ import { upload } from './api.js';
 import { fromMarkdown, toJson } from './blocks.js';
 import { newProjectDialog, projectSettings, spaceSettings } from './spacesettings.js';
 import * as S from './store.js';
-import { confirmBox, html, Icon, menu, modal, popover, SectionHead, toast, useInterval } from './ui.js';
+import { confirmBox, html, Icon, menu, modal, popover, promptBox, SectionHead, toast, useInterval } from './ui.js';
 import { tileColor, ProjectTile } from './project-tile.js';
 import { activeRoute, open, replace, useWorkspace } from './workspace.js';
 import * as W from './workitems.js';
 import * as WF from './workflows.js';
 import { canInvite, openInviteDialog } from './invite.js';
+import { saveFilterDialog } from './savedfilters.js';
 
 // MARK: - Модель
 
@@ -94,7 +95,7 @@ function useTaskQuery() {
 
 // Фильтры задач: поповер календаря открывается один раз, поэтому состояние живёт вне компонента
 // доски — и доска, и календарь подписаны на него и видят актуальные значения (как useTaskQuery).
-let taskFilters = { from: '', until: '', assignee: null }; // assignee: null — все, 'none' — без исполнителя, иначе id
+let taskFilters = { from: '', until: '', assignee: null, types: [], statuses: [], priorities: [], tag: '' }; // assignee: null — все, 'none' — без исполнителя, иначе id
 const taskFilterListeners = new Set();
 function useTaskFilters() {
   const [filters, setFilters] = useState(taskFilters);
@@ -265,41 +266,6 @@ function BoardCard({ t, index, fresh, members, filter, onOpen, readOnly }) {
       <button class="icon-btn board-open" title="Подробнее" onClick=${(e) => { e.stopPropagation(); onOpen(t); }}><${Icon} name="ellipsis" size=${14} /></button>
     </div>
   </div>`;
-}
-
-// MARK: - Строка в списке задач
-
-/** Плотная строка списка: статус, название и исполнитель; ниже — ключ, срок, приоритет, подзадачи, комментарии, теги. */
-function TaskRow({ t, members, selected, onOpen }) {
-  const st = W.statusMeta(statusOf(t), S.folder(t.projectId));
-  const pri = PRIORITY[t.priority];
-  const due = dueInfo(t);
-  const assignee = t.assignee ? members.find((m) => m.id === t.assignee) : null;
-  const subs = t.subtasks || [];
-  const comments = (t.comments || []).length;
-  const tags = (t.tags || []).map((x) => x.replace(/^#/, ''));
-  const statusTitle = W.statusTitle(statusOf(t), W.typeOf(t), S.folder(t.projectId));
-  return html`<button class=${'task-list-item' + (selected ? ' selected' : '') + (t.done ? ' is-done' : '')} onClick=${onOpen}
-      title=${t.notes ? t.title + '\n\n' + t.notes.slice(0, 300) : t.title}>
-    <span class="tli-main">
-      <span class="tli-status" style=${{ '--tc': st.color }} title=${statusTitle}></span>
-      <span class="tli-title">${t.title}</span>
-      ${assignee ? html`<${MemberAvatar} user=${assignee} size=${20} />` : null}
-    </span>
-    <span class="tli-meta">
-      <${W.TypeBadge} t=${t} size=${11} />
-      ${S.taskKey(t) ? html`<span class="task-key">${S.taskKey(t)}</span>` : null}
-      <span class="tli-st">${statusTitle}</span>
-      ${pri ? html`<span class="tli-chip" style=${{ color: pri.color }} title=${'Приоритет: ' + pri.title}><${PriorityIcon} p=${t.priority} size=${11} /></span>` : null}
-      ${t.due ? html`<span class=${'tli-chip' + (due.overdue ? ' overdue' : '')} style=${{ color: due.color }} title=${due.overdue ? 'Просрочено' : 'Срок'}><${Icon} name="calendar" size=${11} />${due.label}</span>` : null}
-      ${subs.length ? html`<span class="tli-chip" title="Подзадачи"><${Icon} name="list-checks" size=${11} />${subs.filter((x) => x.done).length}/${subs.length}</span>` : null}
-      ${comments ? html`<span class="tli-chip" title="Комментарии"><${Icon} name="message-square" size=${11} />${comments}</span>` : null}
-      ${t.notes ? html`<span class="tli-chip" title="Есть описание"><${Icon} name="text" size=${11} /></span>` : null}
-      <span class="grow"></span>
-      ${tags.slice(0, 2).map((tag) => html`<span key=${tag} class="tli-tag" style=${{ '--tc': tagColor(tag) }}>#${tag}</span>`)}
-      ${tags.length > 2 ? html`<span class="tli-tag more" title=${tags.slice(2).map((x) => '#' + x).join(' ')}>+${tags.length - 2}</span>` : null}
-    </span>
-  </button>`;
 }
 
 // MARK: - Статус и подробности задачи
@@ -486,11 +452,80 @@ function TaskHistory({ t, members, space }) {
   })}</div>`;
 }
 
+// MARK: - Общие части карточки (боковая панель и вид «Список»)
+
+/** Теги задачи: чипы и поле ввода (Enter — добавить, Backspace — убрать последний). */
+function TagsEditor({ t, patch, readOnly }) {
+  const [input, setInput] = useState('');
+  const tags = t.tags || [];
+  const add = () => {
+    const v = input.trim().replace(/[,\s]+$/, '');
+    if (!v) return;
+    if (!tags.includes(v)) patch({ tags: [...tags, v] });
+    setInput('');
+  };
+  return html`<div class="drawer-tags">
+    ${tags.map((tag) => html`<span key=${tag} class=${'tag-chip' + (readOnly ? '' : ' as-btn')} style=${{ '--tc': tagColor(tag) }} title=${readOnly ? tag : 'Убрать тег'} onClick=${readOnly ? null : () => patch({ tags: tags.filter((x) => x !== tag) })}>
+      <span>${tag}</span>${readOnly ? null : html`<${Icon} name="x" size=${9} />`}</span>`)}
+    ${readOnly ? null : html`<input class="drawer-tag-input" value=${input} placeholder=${tags.length ? 'Ещё тег…' : 'Добавить тег…'}
+      aria-label="Новый тег" onInput=${(e) => setInput(e.target.value)}
+      onKeyDown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } if (e.key === 'Backspace' && !input && tags.length) patch({ tags: tags.slice(0, -1) }); }} />`}
+  </div>`;
+}
+
+/** Кнопка «Шаблон»: заполняет описание, теги и подзадачи по выбранному шаблону. */
+function TemplateButton({ t, patch }) {
+  return html`<button class="btn small" title="Заполнить описание по шаблону" onClick=${(e) => pickTemplate(e.currentTarget, null, async (tpl) => {
+    const tags = t.tags || [], subs = t.subtasks || [];
+    if (tpl.project) {
+      // Шаблон проекта: описание, теги, шаблон и значения его полей (заполненные поля не трогаем).
+      const x = WF.fromTemplate(tpl.project);
+      if (t.notes?.trim() && x.notes && !(await confirmBox('Применить шаблон?', 'Текущее описание будет заменено описанием из шаблона.'))) return;
+      const fields = { ...x.fields, ...Object.fromEntries(Object.entries(t.fields || {}).filter(([, v]) => v != null && v !== '')) };
+      return patch({ templateId: x.templateId, ...(x.notes ? { notes: x.notes } : {}), tags: [...new Set([...tags, ...x.tags])], fields,
+        ...(x.type !== W.typeOf(t) ? { type: x.type, status: W.initialOf(x.type, S.folder(t.projectId)) } : {}) });
+    }
+    if (t.notes?.trim() && !(await confirmBox('Применить шаблон?', 'Текущее описание будет заменено описанием из шаблона.'))) return;
+    const f = templateFields(tpl);
+    patch({ notes: f.notes, tags: [...new Set([...tags, ...f.tags])], subtasks: [...subs, ...f.subtasks.filter((s) => !subs.some((x) => x.title === s.title))] });
+  }, S.folder(t.projectId))}><${Icon} name="file-plus" size=${12} /> Шаблон</button>`;
+}
+
+/** Подзадачи: прогресс, чекбоксы и поле добавления. */
+function SubtasksPanel({ t, readOnly, patch }) {
+  const [input, setInput] = useState('');
+  const subs = t.subtasks || [];
+  const done = subs.filter((s) => s.done).length;
+  const toggle = (i) => patch({ subtasks: subs.map((s, j) => (j === i ? { ...s, done: !s.done } : s)) });
+  const add = () => {
+    const v = input.trim();
+    if (!v) return;
+    patch({ subtasks: [...subs, { title: v, done: false }] });
+    setInput('');
+  };
+  return html`<div role="tabpanel" class="tp-subs">
+    ${subs.length ? html`<div class="tp-subs-head">
+      <${SubsRing} done=${done} total=${subs.length} />
+      <span class="grow"></span>
+      ${!readOnly && done === subs.length ? html`<button class="btn small" onClick=${() => patch({ subtasks: subs.map((s) => ({ ...s, done: false })) })}>Сбросить отметки</button>` : null}
+    </div>` : null}
+    <div class="drawer-subs">
+      ${subs.map((s, i) => html`<div key=${i} class="drawer-sub">
+        ${readOnly
+          ? html`<span class=${'tp-sub-ro' + (s.done ? ' on' : '')}><${Icon} name="check" size=${11} /></span>`
+          : html`<${Check} done=${s.done} size=${0.85} onToggle=${() => toggle(i)} />`}
+        <span class=${'grow' + (s.done ? ' sub-done' : '')}>${s.title}</span>
+        ${readOnly ? null : html`<button class="icon-btn sub-del" title="Удалить" onClick=${() => patch({ subtasks: subs.filter((_, j) => j !== i) })}><${Icon} name="x" size=${11} /></button>`}
+      </div>`)}
+    </div>
+    ${readOnly ? null : html`<input class="input drawer-sub-input" value=${input} placeholder="Добавить подзадачу…" aria-label="Новая подзадача"
+      onInput=${(e) => setInput(e.target.value)} onKeyDown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} />`}
+  </div>`;
+}
+
 function Drawer({ t, space, close, onConvert, readOnly, inline = false, onOpen }) {
   const db = S.useData();
   const members = db.members[space.id] || [];
-  const [tagInput, setTagInput] = useState('');
-  const [subInput, setSubInput] = useState('');
   const [tab, setTab] = useState('subs');
   const patch = (p) => S.updateTask(t.id, p);
   const pri = PRIORITY[t.priority];
@@ -503,20 +538,6 @@ function Drawer({ t, space, close, onConvert, readOnly, inline = false, onOpen }
   const assignee = t.assignee ? members.find((m) => m.id === t.assignee) : null;
   const creatorId = t.creator || (t.history || []).find((e) => e.type === 'created')?.by?.id || null;
   const creator = creatorId ? members.find((m) => m.id === creatorId) : null;
-
-  const addTag = () => {
-    const v = tagInput.trim().replace(/[,\s]+$/, '');
-    if (!v) return;
-    if (!tags.includes(v)) patch({ tags: [...tags, v] });
-    setTagInput('');
-  };
-  const toggleSub = (i) => patch({ subtasks: subs.map((s, j) => (j === i ? { ...s, done: !s.done } : s)) });
-  const addSub = () => {
-    const v = subInput.trim();
-    if (!v) return;
-    patch({ subtasks: [...subs, { title: v, done: false }] });
-    setSubInput('');
-  };
 
   return html`<div class=${inline ? 'task-detail-inline' : 'task-drawer-back'} onMouseDown=${(e) => { if (!inline && e.target === e.currentTarget) close(); }}>
     <div class="task-drawer" role=${inline ? 'region' : 'dialog'} aria-label="Детали задачи">
@@ -569,31 +590,13 @@ function Drawer({ t, space, close, onConvert, readOnly, inline = false, onOpen }
         <//>
         <${W.WorkProps} t=${t} space=${space} project=${S.folder(t.projectId)} readOnly=${readOnly} patch=${patch} />
         <${Prop} icon="tag" label="Теги">
-          <div class="drawer-tags">
-            ${tags.map((tag) => html`<span key=${tag} class=${'tag-chip' + (readOnly ? '' : ' as-btn')} style=${{ '--tc': tagColor(tag) }} title=${readOnly ? tag : 'Убрать тег'} onClick=${readOnly ? null : () => patch({ tags: tags.filter((x) => x !== tag) })}>
-              <span>${tag}</span>${readOnly ? null : html`<${Icon} name="x" size=${9} />`}</span>`)}
-            ${readOnly ? null : html`<input class="drawer-tag-input" value=${tagInput} placeholder=${tags.length ? 'Ещё тег…' : 'Добавить тег…'}
-              aria-label="Новый тег" onInput=${(e) => setTagInput(e.target.value)}
-              onKeyDown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); addTag(); } if (e.key === 'Backspace' && !tagInput && tags.length) patch({ tags: tags.slice(0, -1) }); }} />`}
-          </div>
+          <${TagsEditor} t=${t} patch=${patch} readOnly=${readOnly} />
         <//>
       </div>
 
       <section class="drawer-sec task-description">
         <div class="row"><span class="tp-ico"><${Icon} name="file-text" size=${15} /></span><span class="drawer-label grow">Описание</span>
-          ${readOnly ? null : html`<button class="btn small" title="Заполнить описание по шаблону" onClick=${(e) => pickTemplate(e.currentTarget, null, async (tpl) => {
-            if (tpl.project) {
-              // Шаблон проекта: описание, теги, шаблон и значения его полей (заполненные поля не трогаем).
-              const x = WF.fromTemplate(tpl.project);
-              if (t.notes?.trim() && x.notes && !(await confirmBox('Применить шаблон?', 'Текущее описание будет заменено описанием из шаблона.'))) return;
-              const fields = { ...x.fields, ...Object.fromEntries(Object.entries(t.fields || {}).filter(([, v]) => v != null && v !== '')) };
-              return patch({ templateId: x.templateId, ...(x.notes ? { notes: x.notes } : {}), tags: [...new Set([...tags, ...x.tags])], fields,
-                ...(x.type !== W.typeOf(t) ? { type: x.type, status: W.initialOf(x.type, S.folder(t.projectId)) } : {}) });
-            }
-            if (t.notes?.trim() && !(await confirmBox('Применить шаблон?', 'Текущее описание будет заменено описанием из шаблона.'))) return;
-            const f = templateFields(tpl);
-            patch({ notes: f.notes, tags: [...new Set([...tags, ...f.tags])], subtasks: [...subs, ...f.subtasks.filter((s) => !subs.some((x) => x.title === s.title))] });
-          }, S.folder(t.projectId))}><${Icon} name="file-plus" size=${12} /> Шаблон</button>`}
+          ${readOnly ? null : html`<${TemplateButton} t=${t} patch=${patch} />`}
         </div>
         ${readOnly
           ? (t.notes ? html`<p class="tp-notes">${t.notes}</p>` : null)
@@ -610,24 +613,7 @@ function Drawer({ t, space, close, onConvert, readOnly, inline = false, onOpen }
           </button>`)}
       </div>
 
-      ${tab === 'subs' ? html`<div role="tabpanel" class="tp-subs">
-        ${subs.length ? html`<div class="tp-subs-head">
-          <${SubsRing} done=${subsDone} total=${subs.length} />
-          <span class="grow"></span>
-          ${!readOnly && subsDone === subs.length ? html`<button class="btn small" onClick=${() => patch({ subtasks: subs.map((s) => ({ ...s, done: false })) })}>Сбросить отметки</button>` : null}
-        </div>` : null}
-        <div class="drawer-subs">
-          ${subs.map((s, i) => html`<div key=${i} class="drawer-sub">
-            ${readOnly
-              ? html`<span class=${'tp-sub-ro' + (s.done ? ' on' : '')}><${Icon} name="check" size=${11} /></span>`
-              : html`<${Check} done=${s.done} size=${0.85} onToggle=${() => toggleSub(i)} />`}
-            <span class=${'grow' + (s.done ? ' sub-done' : '')}>${s.title}</span>
-            ${readOnly ? null : html`<button class="icon-btn sub-del" title="Удалить" onClick=${() => patch({ subtasks: subs.filter((_, j) => j !== i) })}><${Icon} name="x" size=${11} /></button>`}
-          </div>`)}
-        </div>
-        ${readOnly ? null : html`<input class="input drawer-sub-input" value=${subInput} placeholder="Добавить подзадачу…" aria-label="Новая подзадача"
-          onInput=${(e) => setSubInput(e.target.value)} onKeyDown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); addSub(); } }} />`}
-      </div>` : null}
+      ${tab === 'subs' ? html`<${SubtasksPanel} t=${t} readOnly=${readOnly} patch=${patch} />` : null}
       ${tab === 'links' ? html`<div role="tabpanel"><${W.RelationsPanel} t=${t} readOnly=${readOnly} patch=${patch} onOpen=${onOpen} /></div>` : null}
       ${tab === 'comments' ? html`<div role="tabpanel"><${TaskComments} t=${t} members=${members} readOnly=${readOnly} /></div>` : null}
       ${tab === 'history' ? html`<div role="tabpanel"><${TaskHistory} t=${t} members=${members} space=${space} /></div>` : null}
@@ -772,7 +758,7 @@ function CreateTaskForm({ spaceId, projectId, onAdd, close }) {
   </form>`;
 }
 
-const createTaskDialog = (spaceId, projectId, onAdd) => modal((close) => html`<${CreateTaskForm} spaceId=${spaceId} projectId=${projectId} onAdd=${onAdd} close=${close} />`, { size: 'task' });
+export const createTaskDialog = (spaceId, projectId, onAdd) => modal((close) => html`<${CreateTaskForm} spaceId=${spaceId} projectId=${projectId} onAdd=${onAdd} close=${close} />`, { size: 'task' });
 
 // MARK: - Доска
 
@@ -817,15 +803,6 @@ function DateRangePicker() {
   </div>`;
 }
 
-/** Заголовок группы в списке: день создания задачи. */
-const createdLabel = (t) => {
-  if (!t.created) return 'Без даты';
-  const diff = Math.round((dayStart(Date.now()) - dayStart(t.created)) / DAY);
-  if (diff === 0) return 'Сегодня';
-  if (diff === 1) return 'Вчера';
-  return new Date(t.created).toLocaleDateString('ru', { day: 'numeric', month: 'long', year: new Date(t.created).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
-};
-
 /** Задача → страница: содержимое задачи становится страницей в этом пространстве, задача закрывается. */
 export function convertTask(t, space) {
   const content = t.notes ? toJson(fromMarkdown(t.notes)) : '';
@@ -838,6 +815,284 @@ export function convertTask(t, space) {
 /** Карточка задачи поверх другого раздела (например, «Планирования»). */
 export const TaskDrawer = (props) => html`<${Drawer} ...${props} />`;
 
+// MARK: - Вид «Список» в духе Jira: фильтры, компактные строки и двухколоночная карточка
+
+const SORTS = { new: 'Сначала новые', old: 'Сначала старые', updated: 'Недавно изменённые', priority: 'По приоритету', due: 'По сроку', title: 'По названию' };
+const PRIORITY_RANK = { high: 0, medium: 1, low: 2 };
+const priorityKey = (t) => (PRIORITY[t.priority] ? t.priority : 'none');
+/** Когда задачу меняли в последний раз: по истории событий, иначе — создание. */
+export const updatedAt = (t) => Math.max(t.updated || 0, t.created || 0, ...(t.history || []).map((e) => e.at || 0));
+const SORT_FNS = {
+  new: (a, b) => (b.created || 0) - (a.created || 0),
+  old: (a, b) => (a.created || 0) - (b.created || 0),
+  updated: (a, b) => updatedAt(b) - updatedAt(a),
+  priority: (a, b) => (PRIORITY_RANK[a.priority] ?? 3) - (PRIORITY_RANK[b.priority] ?? 3),
+  due: byDue,
+  title: (a, b) => String(a.title).localeCompare(String(b.title), 'ru'),
+};
+const PAGE_SIZE = 30;
+const fullDate = (at) => (at ? new Date(at).toLocaleDateString('ru', { day: 'numeric', month: 'long', year: 'numeric' }) + 'г.' : '—');
+
+/** Фильтры вида «Список», которых нет в других представлениях: тип, статус, приоритет, тег. */
+const EMPTY_FILTERS = { from: '', until: '', assignee: null, types: [], statuses: [], priorities: [], tag: '' };
+
+/** Кнопка фильтра: подпись и краткое значение выбора. */
+const FilterBtn = ({ label, summary, active, onClick }) => html`
+  <button class=${'if-btn' + (active ? ' on' : '')} aria-haspopup="true" onClick=${onClick}>
+    <span>${label}</span>${summary ? html`<b>${summary}</b>` : null}<${Icon} name="chevron-down" size=${13} /></button>`;
+
+/** Выбор нескольких значений флажками: изменения применяются сразу. */
+function MultiPick({ options, selected, onChange }) {
+  const [sel, setSel] = useState(selected);
+  const set = (n) => { setSel(n); onChange(n); };
+  return html`<div class="mp">
+    ${options.map((o) => html`<label key=${o.id} class="mp-row">
+      <input type="checkbox" checked=${sel.includes(o.id)} onChange=${() => set(sel.includes(o.id) ? sel.filter((x) => x !== o.id) : [...sel, o.id])} />
+      ${o.icon || null}<span class="grow ellipsis">${o.label}</span><span class="mp-n">${o.count}</span>
+    </label>`)}
+    ${!options.length ? html`<p class="muted small" style="margin:8px">Нет значений</p>` : null}
+    ${sel.length ? html`<button class="btn small mp-clear" onClick=${() => set([])}>Сбросить</button>` : null}
+  </div>`;
+}
+
+/** «Больше»: приоритет, теги и период создания. */
+function MoreFilters({ allTasks }) {
+  const [f, setF] = useTaskFilters();
+  const tags = [...new Set(allTasks.flatMap((t) => (t.tags || []).map((x) => x.replace(/^#/, ''))))].sort((a, b) => a.localeCompare(b, 'ru'));
+  const togglePri = (p) => setF({ priorities: f.priorities.includes(p) ? f.priorities.filter((x) => x !== p) : [...f.priorities, p] });
+  return html`<div class="more-f">
+    <div class="drawer-label">Приоритет</div>
+    <div class="more-chips">${[...PRIORITY_ORDER, 'none'].map((p) => html`<button key=${p} class=${'if-chip' + (f.priorities.includes(p) ? ' on' : '')} onClick=${() => togglePri(p)}>
+      ${p === 'none' ? 'Без приоритета' : html`<${PriorityIcon} p=${p} size=${13} />${PRIORITY[p].title}`}</button>`)}</div>
+    ${tags.length ? html`<div class="drawer-label">Тег</div>
+      <div class="more-chips">${tags.slice(0, 24).map((tag) => html`<button key=${tag} class=${'if-chip' + (f.tag === tag ? ' on' : '')} onClick=${() => setF({ tag: f.tag === tag ? '' : tag })}>#${tag}</button>`)}</div>` : null}
+    <div class="drawer-label">Дата создания</div>
+    <${DateRangePicker} />
+  </div>`;
+}
+
+/** Строка списка: тип и ключ, название, приоритет; справа — прогресс подзадач или исполнитель. */
+function IssueRow({ t, members, selected, onOpen }) {
+  const p = S.folder(t.projectId);
+  const pri = PRIORITY[t.priority];
+  const due = dueInfo(t);
+  const subs = t.subtasks || [];
+  const subsDone = subs.filter((x) => x.done).length;
+  const assignee = t.assignee ? members.find((m) => m.id === t.assignee) : null;
+  const status = W.statusMeta(statusOf(t), p);
+  const ring = 2 * Math.PI * 12;
+  return html`<button class=${'issue-row' + (selected ? ' selected' : '') + (W.isOpen(t) ? '' : ' is-done')} aria-current=${selected ? 'true' : undefined} onClick=${onOpen}
+      title=${t.notes ? t.title + '\n\n' + t.notes.slice(0, 300) : t.title}>
+    <span class="ir-main">
+      <span class="ir-key"><${W.TypeBadge} t=${t} size=${14} />${S.taskKey(t) ? html`<span>${S.taskKey(t)}</span>` : null}</span>
+      <span class="ir-title">${t.title}</span>
+      ${subs.length ? html`<span class=${'ir-ring' + (subsDone === subs.length ? ' full' : '')} title=${`Подзадачи: ${subsDone} из ${subs.length}`}>
+        <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><circle cx="16" cy="16" r="12" fill="none" stroke="var(--line)" stroke-width="3.5" />
+          <circle cx="16" cy="16" r="12" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-dasharray=${ring} stroke-dashoffset=${ring * (1 - subsDone / subs.length)} transform="rotate(-90 16 16)" /></svg>
+      </span>` : assignee ? html`<${MemberAvatar} user=${assignee} size=${26} />` : null}
+    </span>
+    <span class="ir-sub">
+      ${pri ? html`<span class="ir-pri" style=${{ color: pri.color }}><${PriorityIcon} p=${t.priority} size=${14} />${pri.title}</span>` : null}
+      <span class="ir-st"><span class="board-dot" style=${{ background: status.color }}></span>${W.statusTitle(statusOf(t), W.typeOf(t), p)}</span>
+      ${t.due ? html`<span class=${'ir-due' + (due.overdue ? ' overdue' : '')} style=${{ color: due.color }}><${Icon} name="calendar" size=${11} />${due.label}</span>` : null}
+      ${subs.length && assignee ? html`<${MemberAvatar} user=${assignee} size=${18} />` : null}
+    </span>
+  </button>`;
+}
+
+/** Путь таскфлоу задачи: от начального этапа по основным переходам; у собственных путей — и остальные этапы. */
+function flowPath(t) {
+  const p = S.folder(t.projectId), type = W.typeOf(t), w = W.workflowOf(type, p), cur = statusOf(t);
+  const path = [];
+  let s = w.initial;
+  while (s && !path.includes(s)) {
+    path.push(s);
+    const next = w.transitions[s] || [];
+    s = (next.find((x) => x.primary) || next[0])?.to;
+  }
+  if (w.custom) for (const x of w.statuses) if (!path.includes(x)) path.push(x);
+  if (!path.includes(cur)) path.push(cur);
+  return path;
+}
+
+/**
+ * Кто работал на каждом этапе, восстановленный по истории: исполнители, которые числились на этапе;
+ * если исполнителя не было — тот, кто перевёл задачу дальше. Возвращает { people: Map(этап → [{id, name}]), left: Set этапов, что покинуты }.
+ */
+function stageWork(t, members) {
+  const events = [...(t.history || [])].sort((a, b) => (a.at || 0) - (b.at || 0));
+  const workers = new Map(), movers = new Map(), left = new Set();
+  const add = (s, id) => { if (s && id) { if (!workers.has(s)) workers.set(s, new Set()); workers.get(s).add(id); } };
+  let cur = events.find((e) => e.type === 'status')?.from || statusOf(t), who = null;
+  for (const e of events) {
+    if (e.type === 'assignee') { add(cur, who); who = e.to || null; add(cur, who); }
+    else if (e.type === 'status') { add(cur, who); left.add(e.from); if (e.by) movers.set(e.from, e.by); cur = e.to; }
+  }
+  add(cur, t.assignee);
+  const person = (id) => members.find((m) => m.id === id);
+  const people = new Map();
+  for (const [s, ids] of workers) people.set(s, [...ids].map(person).filter(Boolean));
+  for (const [s, by] of movers) if (!people.get(s)?.length) people.set(s, [person(by.id) || by]);
+  return { people, left };
+}
+
+/** Таскфлоу: этапы по порядку, текущий выделен; под пройденным этапом — галочка и те, кто на нём работал. Доступные переходы нажимаются. */
+function TaskFlow({ t, readOnly, members }) {
+  const p = S.folder(t.projectId), type = W.typeOf(t), cur = statusOf(t);
+  const path = flowPath(t), at = path.indexOf(cur);
+  const { people, left } = stageWork(t, members);
+  const finished = ['done', 'closed'].includes(W.statusMeta(cur, p).cat);
+  return html`<div class="issue-flow" role="list" aria-label="Таскфлоу">
+    <span class="fl-node" aria-hidden="true"></span>
+    ${path.map((s, i) => {
+      const color = W.statusColor(s, p), can = !readOnly && s !== cur && W.canMove(t, s);
+      const why = can ? W.moveBlock(t, s) : '';
+      const passed = i < at || left.has(s) && s !== cur || (s === cur && finished);
+      const who = passed ? people.get(s) || [] : [];
+      return html`<span key=${'a' + s} class="fl-arrow" aria-hidden="true"></span>
+        <div key=${s} class="fl-col" role="listitem">
+          <button class=${'fl-stage' + (i === at ? ' now' : i < at ? ' past' : '')} style=${{ '--tc': color }} disabled=${!can || !!why}
+            title=${i === at ? 'Текущий этап' : can ? (why || 'Перевести на этот этап') : 'Переход недоступен'} aria-current=${i === at ? 'step' : undefined}
+            onClick=${() => W.moveTask(t, s)}>${W.statusTitle(s, type, p)}</button>
+          ${passed ? html`<span class="fl-done" title="Этап пройден"><span class="fl-check"><${Icon} name="check" size=${11} /></span>
+            ${who.length ? html`<span class="fl-people">${who.slice(0, 3).map((u) => html`<${MemberAvatar} key=${u.id || u.name} user=${u} size=${20} />`)}${who.length > 3 ? html`<span class="fl-more" title=${who.slice(3).map((u) => u.name || u.email).join(', ')}>+${who.length - 3}</span>` : null}</span>` : null}
+          </span>` : null}
+        </div>`;
+    })}
+    <span class="fl-arrow" aria-hidden="true"></span><span class="fl-node" aria-hidden="true"></span>
+  </div>`;
+}
+
+/** Сворачиваемый раздел карточки. */
+function Fold({ title, children }) {
+  const [open, setOpen] = useState(true);
+  return html`<section class="is-fold">
+    <button class="is-fold-h" aria-expanded=${open} onClick=${() => setOpen(!open)}><${Icon} name=${open ? 'chevron-down' : 'chevron-right'} size=${13} />${title}</button>
+    ${open ? html`<div class="is-fold-b">${children}</div>` : null}
+  </section>`;
+}
+
+/** Карточка задачи в списке: шапка с действиями, детали и описание слева, сотрудники и даты справа. */
+function IssueDetail({ t, space, readOnly, onConvert, onOpen, onDeleted }) {
+  const db = S.useData();
+  const members = db.members[space.id] || [];
+  const project = S.folder(t.projectId);
+  const [editing, setEditing] = useState(false);
+  const [tab, setTab] = useState('comments');
+  const patch = (x) => S.updateTask(t.id, x);
+  const ro = readOnly || !editing;
+  const pri = PRIORITY[t.priority];
+  const due = dueInfo(t);
+  const assignee = t.assignee ? members.find((m) => m.id === t.assignee) : null;
+  const creatorId = t.creator || (t.history || []).find((e) => e.type === 'created')?.by?.id || null;
+  const creator = creatorId ? members.find((m) => m.id === creatorId) : null;
+  const type = W.typeMeta(W.typeOf(t), project);
+  const counts = { comments: (t.comments || []).length, history: (t.history || []).length, subs: (t.subtasks || []).length,
+    links: (t.relations || []).length + W.incoming(t).length + S.db.tasks.filter((x) => x.parentId === t.id).length };
+  const transitions = W.transitionsOf(t);
+  const person = (u, empty) => html`<span class="tp-who"><${MemberAvatar} user=${u} size=${22} /><span class="ellipsis">${u ? (u.name || u.email) : empty}</span></span>`;
+  const comment = () => {
+    setTab('comments');
+    setTimeout(() => { const el = document.querySelector('.issue-detail .tp-composer input'); el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); el?.focus(); }, 30);
+  };
+
+  return html`<div class="issue-detail" role="region" aria-label="Детали задачи">
+    <header class="is-head">
+      <span class="is-thumb" style=${{ '--tc': type.color }} title=${type.title}><${Icon} name=${type.icon} size=${30} /></span>
+      <div class="is-heading">
+        ${ro
+          ? html`<h2 class="is-title">${t.title}</h2>`
+          : html`<${TaskTitleInput} class="drawer-title is-title-input" defaultValue=${t.title} aria-label="Название задачи"
+              onKeyDown=${(e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.target.blur(); } }}
+              onBlur=${(e) => { const v = e.target.value.trim(); if (v && v !== t.title) patch({ title: v }); else e.target.value = t.title; fitTitle(e.target); }} />`}
+        <span class="is-proj ellipsis">${project?.name || 'Без проекта'}</span>
+        ${S.taskKey(t) ? html`<button class="is-key as-btn" title="Скопировать ключ" onClick=${() => navigator.clipboard.writeText(S.taskKey(t)).then(() => toast(`Ключ ${S.taskKey(t)} скопирован — вставьте его на страницу`))}>${S.taskKey(t)}</button>` : null}
+      </div>
+    </header>
+
+    <div class="is-actions">
+      ${readOnly ? html`<${StatusBadge} t=${t} /><span class="muted small">Только чтение</span>` : html`
+        <button class=${'btn' + (editing ? ' primary' : '')} onClick=${() => setEditing(!editing)}><${Icon} name=${editing ? 'check' : 'pencil'} size=${14} /> ${editing ? 'Готово' : 'Редактировать'}</button>
+        <button class="btn" onClick=${comment}>Добавить комментарий</button>
+        <button class="btn" disabled=${!transitions.length} title=${transitions.length ? 'Перевести задачу на другой этап' : 'Из этого этапа переходов нет'} aria-haspopup="menu"
+          onClick=${(e) => statusMenu(e.currentTarget, t)}>Сделать <${Icon} name="chevron-down" size=${13} /></button>
+        <button class="btn icon-only" title="Ещё" aria-label="Ещё" aria-haspopup="menu" onClick=${(e) => menu(e.currentTarget, [
+          { label: 'Превратить в страницу', icon: 'file-plus', action: () => onConvert(t) },
+          { label: 'Удалить задачу', icon: 'trash-2', danger: true, action: async () => {
+            if (await confirmBox('Удалить задачу?', `«${t.title}» будет удалена без возможности восстановления.`)) { S.deleteTask(t.id); onDeleted?.(); }
+          } },
+        ], { align: 'end', width: 220 })}><${Icon} name="ellipsis" size=${16} /></button>`}
+    </div>
+
+    <div class="is-grid">
+      <div class="is-main">
+        <${Fold} title="Детали задачи">
+          <div class="tp-props is-props">
+            <${W.WorkProps} t=${t} space=${space} project=${project} readOnly=${ro} patch=${patch} afterType=${html`
+              <${Prop} icon="flag" label="Приоритет">
+                ${ro ? (pri ? html`<span class="ir-pri" style=${{ color: pri.color }}><${PriorityIcon} p=${t.priority} size=${14} />${pri.title}</span>` : html`<span class="faint">Не задан</span>`)
+                  : html`<${PropBtn} onClick=${(e) => pickPriority(e.currentTarget, t.priority, (x) => patch({ priority: x }))}>
+                      ${pri ? html`<span class="ir-pri" style=${{ color: pri.color }}><${PriorityIcon} p=${t.priority} size=${14} />${pri.title}</span>` : html`<span class="faint">Не задан</span>`}</${PropBtn}>`}
+              <//>
+              <${Prop} icon="tag" label="Теги">
+                ${ro && !(t.tags || []).length ? html`<span class="faint">Нет</span>` : html`<${TagsEditor} t=${t} patch=${patch} readOnly=${ro} />`}
+              <//>
+              <${Prop} icon="circle-dot" label="Этап"><${StatusBadge} t=${t} /><//>`} />
+          </div>
+        <//>
+
+        <section class="is-block">
+          <div class="is-block-h"><h3 class="is-h">Описание</h3>${ro ? null : html`<${TemplateButton} t=${t} patch=${patch} />`}</div>
+          ${ro
+            ? html`<div class=${'is-desc' + (t.notes ? '' : ' empty')}>${t.notes || 'Описание не заполнено'}</div>`
+            : html`<textarea key=${t.notes || ''} class="textarea drawer-notes is-desc-edit" placeholder="Добавьте описание задачи…" defaultValue=${t.notes || ''}
+                onBlur=${(e) => { const v = e.target.value.trim(); if (v !== (t.notes || '')) patch({ notes: v }); }}></textarea>`}
+        </section>
+
+        <${TaskAttachments} t=${t} readOnly=${ro} />
+
+        <section class="is-block">
+          <h3 class="is-h">Таскфлоу</h3>
+          <${TaskFlow} t=${t} readOnly=${readOnly} members=${members} />
+        </section>
+
+        <div class="tp-tabs is-tabs" role="tablist" aria-label="Разделы задачи">
+          ${[['comments', 'Комментарии', 'message-square'], ['history', 'История', 'history'], ['subs', 'Подзадачи', 'list-checks'], ['links', 'Связи', 'link']].map(([id, title, icon]) => html`
+            <button key=${id} role="tab" aria-selected=${tab === id} class=${'tp-tab' + (tab === id ? ' on' : '')} onClick=${() => setTab(id)}>
+              <${Icon} name=${icon} size=${14} /> ${title}${counts[id] ? html`<span class="cnt">${counts[id]}</span>` : null}</button>`)}
+        </div>
+        ${tab === 'comments' ? html`<div role="tabpanel"><${TaskComments} t=${t} members=${members} readOnly=${readOnly} /></div>` : null}
+        ${tab === 'history' ? html`<div role="tabpanel"><${TaskHistory} t=${t} members=${members} space=${space} /></div>` : null}
+        ${tab === 'subs' ? html`<${SubtasksPanel} t=${t} readOnly=${ro} patch=${patch} />` : null}
+        ${tab === 'links' ? html`<div role="tabpanel"><${W.RelationsPanel} t=${t} readOnly=${ro} patch=${patch} onOpen=${onOpen} /></div>` : null}
+      </div>
+
+      <aside class="is-side">
+        <${Fold} title="Сотрудники">
+          <div class="tp-props is-props">
+            <${Prop} icon="user" label="Исполнитель по этапу">
+              ${readOnly ? person(assignee, 'Не назначен')
+                : html`<${PropBtn} onClick=${(e) => pickAssignee(e.currentTarget, space, t.assignee, (id) => patch({ assignee: id }), t)}>${person(assignee, 'Не назначен')}</${PropBtn}>`}
+            <//>
+            ${W.stageRoles(t).length ? html`<${Prop} icon="users" label="Роли этапа"><${StageRoles} t=${t} readOnly=${readOnly} /><//>` : null}
+            <${Prop} icon="user" label="Автор">${person(creator, 'Неизвестен')}<//>
+          </div>
+        <//>
+        <${Fold} title="Даты">
+          <div class="tp-props is-props">
+            <${Prop} icon="calendar" label="Создано"><span>${fullDate(t.created)}</span><//>
+            <${Prop} icon="calendar" label="Обновлено"><span>${fullDate(updatedAt(t))}</span><//>
+            <${Prop} icon="calendar" label="Срок">
+              ${readOnly ? (t.due ? html`<span style=${{ color: due.color }}>${due.label}</span>` : html`<span class="faint">Не установлен</span>`)
+                : html`<${PropBtn} onClick=${(e) => pickDue(e.currentTarget, t, patch)}>${t.due ? html`<span style=${{ color: due.color }}>${due.overdue ? 'Просрочено · ' : ''}${due.label}</span>` : html`<span class="faint">Не установлен</span>`}</${PropBtn}>`}
+            <//>
+          </div>
+        <//>
+      </aside>
+    </div>
+  </div>`;
+}
+
 function Board({ space, project }) {
   const db = S.useData();
   const [openId, setOpenId] = useState(() => { const id = pendingOpen; pendingOpen = null; return id; });
@@ -846,12 +1101,16 @@ function Board({ space, project }) {
     addEventListener('saturn:open-task', take);
     return () => removeEventListener('saturn:open-task', take);
   }, []);
-  const [query] = useTaskQuery();
+  const [query, setQuery] = useTaskQuery();
   const [view, setViewState] = useState(() => { try { return (localStorage.getItem('saturn.tasks.view') || 'standard').replace('gantt', 'standard'); } catch { return 'standard'; } });
   const setView = (v) => { setViewState(v); try { localStorage.setItem('saturn.tasks.view', v); } catch {} };
   const [filters, setFilters] = useTaskFilters();
   const { from, until, assignee } = filters;
-  const [oldest, setOldest] = useState(false);
+  const [sort, setSort] = useState('new');
+  const oldest = sort === 'old';
+  const [page, setPage] = useState(1);
+  const [draft, setDraft] = useState(query);
+  const [refreshing, setRefreshing] = useState(false);
   const [unfolded, setUnfolded] = useState(() => new Set());
   const [overCol, setOverCol] = useState(null);
   const [quick, setQuick] = useState(null); // колонка быстрого добавления через «+»
@@ -873,8 +1132,10 @@ function Board({ space, project }) {
   const tasks = allTasks.filter(t => matchesTask(t, query) && (!mineOnly || t.assignee === meId)
     && (assignee === null || (assignee === 'none' ? !t.assignee : assignee === 'roles' ? W.forMyRoles(t) : t.assignee === assignee))
     && (!from || t.created >= new Date(from + 'T00:00:00').getTime())
-    && (!until || t.created < new Date(new Date(until + 'T00:00:00').setDate(new Date(until + 'T00:00:00').getDate() + 1)).getTime()))
-    .sort((a, b) => (oldest ? 1 : -1) * ((a.created || 0) - (b.created || 0)) || a.id.localeCompare(b.id));
+    && (!until || t.created < new Date(new Date(until + 'T00:00:00').setDate(new Date(until + 'T00:00:00').getDate() + 1)).getTime())
+    && (view !== 'standard' || ((!filters.types.length || filters.types.includes(W.typeOf(t))) && (!filters.statuses.length || filters.statuses.includes(statusOf(t)))
+      && (!filters.priorities.length || filters.priorities.includes(priorityKey(t))) && (!filters.tag || (t.tags || []).some((x) => x.replace(/^#/, '') === filters.tag)))))
+    .sort((a, b) => SORT_FNS[sort](a, b) || (b.created || 0) - (a.created || 0) || a.id.localeCompare(b.id));
   const members = db.members[space.id] || [];
   const myCount = tasks.filter((t) => !t.done && t.assignee === meId).length;
   const assigneeWho = assignee && assignee !== 'none' ? members.find((m) => m.id === assignee) : null;
@@ -948,6 +1209,74 @@ function Board({ space, project }) {
     { label: 'Настройки проекта', icon: 'settings', action: () => projectSettings(project.id) },
   ].filter(Boolean), { align: 'end', width: 230 });
 
+  // Вид «Список»: фильтры по типу, статусу и исполнителю, «Больше», сохранённые фильтры и страницы.
+  const listViews = project.listViews || [];
+  const typeIds = [...new Set([...W.enabledTypes(project), ...allTasks.map(W.typeOf)])];
+  const statusIds = [...new Set([...allTasks.map(statusOf), ...filters.statuses])]; // только статусы, которые есть у задач проекта
+  const countBy = (fn) => (id) => allTasks.filter((t) => fn(t) === id).length;
+  const summary = (ids, label) => (ids.length ? label(ids[0]) + (ids.length > 1 ? ` +${ids.length - 1}` : '') : '');
+  const moreCount = filters.priorities.length + (filters.tag ? 1 : 0) + (from || until ? 1 : 0);
+  const anyFilter = !!(filters.types.length || filters.statuses.length || assignee !== null || moreCount || query.trim());
+  const commitSearch = () => setQuery(draft.trim());
+  const resetFilters = () => { setFilters({ ...EMPTY_FILTERS }); setQuery(''); setDraft(''); };
+  const pickTypes = (e) => popover(e.currentTarget, () => html`<${MultiPick} selected=${filters.types} onChange=${(types) => setFilters({ types })}
+    options=${typeIds.map((id) => ({ id, label: W.typeMeta(id, project).title, icon: html`<${W.TypeBadge} type=${id} p=${project} />`, count: allTasks.filter((t) => W.typeOf(t) === id).length }))} />`, { width: 250 });
+  const pickStatuses = (e) => popover(e.currentTarget, () => html`<${MultiPick} selected=${filters.statuses} onChange=${(statuses) => setFilters({ statuses })}
+    options=${statusIds.map((id) => ({ id, label: W.statusMeta(id, project).title, icon: html`<span class="board-dot" style=${{ background: W.statusColor(id, project) }}></span>`, count: allTasks.filter((t) => statusOf(t) === id).length }))} />`, { width: 250 });
+  const pickMore = (e) => popover(e.currentTarget, () => html`<${MoreFilters} allTasks=${allTasks} />`, { width: 320 });
+  const currentCond = () => ({ sort, query: query.trim(),
+    filters: { types: filters.types, statuses: filters.statuses, priorities: filters.priorities, tag: filters.tag, assignee, from, until } });
+  const writeViews = (next) => S.updateFolder(project.id, { listViews: next });
+  // Фильтр по умолчанию у проекта один: назначение нового снимает флаг с остальных.
+  const withDefault = (list, id) => list.map((x) => ({ ...x, isDefault: !!id && x.id === id }));
+  const saveFilter = async () => {
+    const r = await saveFilterDialog();
+    if (!r) return;
+    const v = { id: Math.random().toString(36).slice(2, 10), name: r.name, description: r.description, isDefault: false, ...currentCond() };
+    writeViews(r.isDefault ? withDefault([...listViews, v], v.id) : [...listViews, v]);
+    toast('Фильтр сохранён — он виден всем участникам проекта');
+  };
+  const applyView = (v) => { setFilters({ ...EMPTY_FILTERS, ...v.filters }); setSort(v.sort || 'new'); setQuery(v.query || ''); setDraft(v.query || ''); };
+  const editView = async (v) => {
+    const r = await saveFilterDialog({ view: v, title: 'Настройки фильтра' });
+    if (!r) return;
+    const next = listViews.map((x) => (x.id === v.id ? { ...x, name: r.name, description: r.description } : x));
+    writeViews(r.isDefault ? withDefault(next, v.id) : next.map((x) => (x.id === v.id ? { ...x, isDefault: false } : x)));
+  };
+  const manageView = (anchor, v) => menu(anchor, [
+    { label: 'Применить', icon: 'bookmark', action: () => applyView(v) },
+    { label: 'Изменить название и описание…', icon: 'pencil', action: () => editView(v) },
+    { label: 'Обновить текущими условиями', icon: 'refresh-cw', action: () => { writeViews(listViews.map((x) => (x.id === v.id ? { ...x, ...currentCond() } : x))); toast('Условия фильтра обновлены'); } },
+    { label: v.isDefault ? 'Не применять при открытии' : 'Применять при открытии', icon: 'check', action: () => writeViews(withDefault(listViews, v.isDefault ? null : v.id)) },
+    '-',
+    { label: 'Удалить', icon: 'trash-2', action: async () => {
+      if (await confirmBox('Удалить фильтр?', `«${v.name}» исчезнет у всех участников проекта, а виджеты с ним перестанут его учитывать.`)) writeViews(listViews.filter((x) => x.id !== v.id));
+    } },
+  ], { align: 'end', width: 280 });
+  const savedMenu = (e) => {
+    const anchor = e.currentTarget;
+    menu(anchor, [
+      ...listViews.map((v) => ({ label: (v.isDefault ? '★ ' : '') + v.name + (v.description ? ' — ' + v.description : ''), icon: 'bookmark', action: () => applyView(v) })),
+      ...(readOnly ? [] : ['-', ...listViews.map((v) => ({ label: 'Настроить «' + v.name + '»…', icon: 'ellipsis-vertical', action: () => setTimeout(() => manageView(anchor, v), 0) }))]),
+    ], { align: 'end', width: 320 });
+  };
+  // При открытии блока задач применяется фильтр по умолчанию — один раз на проект и только если пользователь ещё ничего не выставлял.
+  const autoApplied = useRef(null);
+  useEffect(() => {
+    if (autoApplied.current === project.id) return;
+    autoApplied.current = project.id;
+    const d = (project.listViews || []).find((x) => x.isDefault);
+    if (d && JSON.stringify(taskFilters) === JSON.stringify(EMPTY_FILTERS) && !query.trim()) applyView(d);
+  }, [project.id]);
+  const pages = Math.max(1, Math.ceil(tasks.length / PAGE_SIZE));
+  const pageNo = Math.min(page, pages);
+  const shown = tasks.slice((pageNo - 1) * PAGE_SIZE, pageNo * PAGE_SIZE);
+  const pageNums = pages <= 7 ? Array.from({ length: pages }, (_, i) => i + 1) : [...new Set([1, pages, ...[-2, -1, 0, 1, 2].map((d) => pageNo + d)])].filter((n) => n >= 1 && n <= pages).sort((a, b) => a - b);
+  const refresh = async () => { setRefreshing(true); try { await S.pullChanges(); } catch {} setRefreshing(false); };
+  // Любое изменение условий возвращает на первую страницу.
+  const condKey = JSON.stringify([filters, sort, query]);
+  useEffect(() => setPage(1), [condKey]);
+
   return html`<div class="scroll"><div class="tasks-view board-view">
     <div class="tasks-head">
       <button class="icon-btn tasks-back" title="К обзору проекта" aria-label="К обзору проекта" onClick=${() => open({ type: 'folder', id: project.id })}><${Icon} name="arrow-left" size=${18} /></button>
@@ -972,6 +1301,9 @@ function Board({ space, project }) {
       <div class="seg" aria-label="Вид задач">${[['standard', 'Список', 'list-checks'], ['table', 'Таблица', 'table'], ['board', 'Доска', 'kanban'], ['calendar', 'Календарь', 'calendar']].map(([id, title, icon]) => html`<button class=${'seg-btn' + (view === id ? ' on' : '')} aria-pressed=${view === id} onClick=${() => { setView(id); setOpenId(null); }}><${Icon} name=${icon} size=${15} /> ${title}</button>`)}</div>
       <button class="btn" title="Диаграмма Ганта и прогноз закрытия задач" onClick=${() => open({ type: 'planning', id: project.id })}><${Icon} name="chart-gantt" size=${15} /> Планирование</button>
       <span class="grow"></span>
+      ${view === 'standard' ? html`
+        ${listViews.length ? html`<button class="btn" aria-haspopup="menu" onClick=${savedMenu}><${Icon} name="bookmark" size=${14} /> Фильтры · ${listViews.length}<${Icon} name="chevron-down" size=${13} /></button>` : null}
+        ${readOnly ? null : html`<button class="btn" title="Сохранить текущие условия как общий фильтр проекта" onClick=${saveFilter}>Сохранить фильтр</button>`}` : html`
       <div class="task-toolbar-search"><${TaskSearch} /></div>
       <span class="task-toolbar-sep"></span>
       <button class=${'btn task-filter-btn' + (from || until ? ' on' : '')} title="Фильтр по дате создания"
@@ -979,14 +1311,36 @@ function Board({ space, project }) {
         <${Icon} name="calendar" size=${14} /> ${dateLabel || 'Даты'}<${Icon} name="chevron-down" size=${13} /></button>
       <button class=${'btn task-filter-btn' + (assignee !== null ? ' on' : '')} title="Фильтр по исполнителю" onClick=${(e) => pickAssigneeFilter(e.currentTarget)}>
         <${Icon} name="user" size=${14} /> ${assigneeLabel || 'Исполнитель'}<${Icon} name="chevron-down" size=${13} /></button>
-      <button class="btn task-filter-btn" title="Порядок по дате создания" onClick=${() => setOldest(!oldest)}>
-        ${oldest ? 'Старые' : 'Новые'}<${Icon} name="chevrons-up-down" size=${14} /></button>
+      <button class="btn task-filter-btn" title="Порядок по дате создания" onClick=${() => setSort(oldest ? 'new' : 'old')}>
+        ${oldest ? 'Старые' : 'Новые'}<${Icon} name="chevrons-up-down" size=${14} /></button>`}
     </div></div>
-    ${view === 'standard' ? html`<div class="task-split"><div class="task-list">
-      <div class="task-list-heading"><b>Все задачи</b><span class="task-list-count">${tasks.length}</span></div>
-      ${tasks.flatMap((t, i) => [i === 0 || createdLabel(tasks[i - 1]) !== createdLabel(t) ? html`<div key=${'g' + i + createdLabel(t)} class="task-list-group">${createdLabel(t)}</div>` : null, html`<${TaskRow} key=${t.id} t=${t} members=${members} selected=${openTask?.id === t.id} onOpen=${() => setOpenId(t.id)} />`])}
-      ${!tasks.length ? html`<div class="empty-state">${allTasks.length ? (mineOnly ? 'Нет задач, назначенных на вас' : 'Нет задач по выбранным условиям') : 'Пока нет задач. Создайте первую выше.'}</div>` : null}
-    </div>${openTask ? html`<${Drawer} key=${openTask.id} t=${openTask} space=${space} readOnly=${readOnly} inline close=${() => setOpenId(false)} onConvert=${convert} onOpen=${goTo} />` : html`<div class="task-detail-empty"><${Icon} name="list-checks" size=${32} /><p>Выберите задачу, чтобы увидеть описание</p></div>`}</div>` : null}
+    ${view === 'standard' ? html`<div class="issue-filters" role="search">
+      <${FilterBtn} label="Тип" active=${!!filters.types.length} summary=${summary(filters.types, (id) => W.typeMeta(id, project).title)} onClick=${pickTypes} />
+      <${FilterBtn} label="Статус" active=${!!filters.statuses.length} summary=${summary(filters.statuses, (id) => W.statusMeta(id, project).title)} onClick=${pickStatuses} />
+      <${FilterBtn} label="Исполнитель" active=${assignee !== null} summary=${assigneeLabel} onClick=${(e) => pickAssigneeFilter(e.currentTarget)} />
+      <${FilterBtn} label="Больше" active=${!!moreCount} summary=${moreCount ? String(moreCount) : ''} onClick=${pickMore} />
+      <label class="if-search"><${Icon} name="search" size=${14} /><input value=${draft} placeholder="Название, ключ или #тег" aria-label="Поиск задач"
+        onInput=${(e) => setDraft(e.target.value)} onKeyDown=${(e) => { if (e.key === 'Enter') commitSearch(); }} /></label>
+      <button class="btn primary if-go" onClick=${commitSearch}>Поиск</button>
+      ${anyFilter ? html`<button class="btn if-reset" onClick=${resetFilters}><${Icon} name="x" size=${13} /> Сбросить</button>` : null}
+    </div>` : null}
+    ${view === 'standard' ? html`<div class="issue-split">
+      <div class="issue-list-col">
+        <div class="issue-sort"><button class="if-sort" aria-haspopup="menu" onClick=${(e) => menu(e.currentTarget, Object.entries(SORTS).map(([id, label]) => ({ label: (id === sort ? '✓ ' : '') + label, action: () => setSort(id) })), { width: 240 })}>
+          <span>${SORTS[sort]}</span><${Icon} name="list-filter" size=${16} /></button></div>
+        <div class="issue-list" role="list">
+          ${shown.map((t) => html`<${IssueRow} key=${t.id} t=${t} members=${members} selected=${openTask?.id === t.id} onOpen=${() => setOpenId(t.id)} />`)}
+          ${!tasks.length ? html`<div class="empty-state">${allTasks.length ? (mineOnly ? 'Нет задач, назначенных на вас' : 'Нет задач по выбранным условиям') : 'Пока нет задач. Создайте первую кнопкой «Новая задача».'}</div>` : null}
+        </div>
+        <div class="issue-foot">
+          <button class=${'icon-btn' + (refreshing ? ' spin' : '')} title="Обновить список" aria-label="Обновить список" onClick=${refresh}><${Icon} name="refresh-cw" size=${16} /></button>
+          <span class="muted small grow">${tasks.length ? `Задач: ${tasks.length}` : ''}</span>
+          ${pages > 1 ? html`<nav class="issue-pages" aria-label="Страницы">${pageNums.map((n, i) => html`${i && n - pageNums[i - 1] > 1 ? html`<span class="muted">…</span>` : null}<button key=${n} class=${n === pageNo ? 'on' : ''} aria-current=${n === pageNo ? 'page' : undefined} onClick=${() => setPage(n)}>${n}</button>`)}</nav>` : null}
+        </div>
+      </div>
+      ${openTask ? html`<${IssueDetail} key=${openTask.id} t=${openTask} space=${space} readOnly=${readOnly} onConvert=${convert} onOpen=${goTo} onDeleted=${() => setOpenId(false)} />`
+        : html`<div class="task-detail-empty"><${Icon} name="list-checks" size=${32} /><p>Выберите задачу, чтобы увидеть описание</p></div>`}
+    </div>` : null}
     ${view === 'calendar' ? html`<${TaskCalendar} tasks=${tasks} onOpen=${setOpenId} />` : null}
     ${view === 'table' ? html`<${W.TableView} tasks=${tasks} project=${project} space=${space} readOnly=${readOnly} onOpen=${(x) => setOpenId(x.id)} />` : null}
     ${view === 'board' ? html`<div class="board">

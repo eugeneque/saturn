@@ -7,6 +7,7 @@ import { WidgetCard } from '../legacy-dashboard.js';
 import { clampSpan, SIZES, widgetConfig } from './kinds.js';
 import { buildSql, COLUMN_LABELS, metricOf, METRICS } from './metrics.js';
 import { useSqlQuery } from './widgets.js';
+import { allSavedFilters } from '../savedfilters.js';
 
 const DISPLAYS = [['counter', 'Счётчик'], ['progress', 'Прогресс'], ['bars', 'Столбики'], ['list', 'Список'], ['table', 'Таблица']];
 const CATS = { productivity: 'Задачи и календарь', knowledge: 'Страницы и база', team: 'Команда' };
@@ -86,6 +87,15 @@ function MetricEditor({ close, w, options }) {
     if (p.kind === 'member') return html`<label class="mfield"><span>${p.title}</span>
       <select class="winput" value=${v} onChange=${change}><option value="">Все</option><option value="me">Я</option>
       ${memberOptions().map(([id, name]) => html`<option value=${id}>${name}</option>`)}</select></label>`;
+    if (p.kind === 'filter') {
+      const groups = new Map();
+      for (const { project, view } of allSavedFilters()) (groups.get(project.id) || groups.set(project.id, { project, items: [] }).get(project.id)).items.push(view);
+      const cur = allSavedFilters().find((x) => x.view.id === v)?.view;
+      return html`<label class="mfield"><span>${p.title}</span>
+        <select class="winput" value=${v} onChange=${change}><option value="">Без фильтра</option>
+        ${[...groups.values()].map(({ project, items }) => html`<optgroup label=${project.name}>${items.map((x) => html`<option value=${x.id}>${x.name}</option>`)}</optgroup>`)}</select>
+        ${cur?.description ? html`<small class="muted">${cur.description}</small>` : null}</label>`;
+    }
     if (p.kind === 'project') return html`<label class="mfield"><span>${p.title}</span>
       <select class="winput" value=${v} onChange=${change}><option value="">Все проекты</option>
       ${S.db.folders.filter((f) => f.type === 'project').map((f) => html`<option value=${f.id}>${f.name}</option>`)}</select></label>`;

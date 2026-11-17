@@ -391,7 +391,7 @@ function ProjectGeneral({ p, owner, can }) {
       <div class="grow"><div>Шаблон проекта</div><div>Новое изделие можно будет создать с его типами, таскфлоу, шаблонами задач, полями и правилами</div></div>
       <${Toggle} on=${!!p.template} label="Шаблон проекта" onChange=${(v) => D.updateFolder(p.id, { template: v })} /></div></div>` : null}
     ${owner ? html`<section class="project-danger"><div><strong>Удалить проект</strong><p class="muted small">Страницы и папки проекта будут удалены без возможности восстановления.</p></div>
-      <button class="btn danger-ghost" onClick=${async () => { D.discard(); if (await removeFolder(p)) open({ type: 'space', id: p.spaceId }); }}>Удалить проект</button></section>` : null}
+      <button class="btn danger-ghost" onClick=${async () => { D.discard(); if (await removeFolder(p)) open({ type: 'dashboard' }); }}>Удалить проект</button></section>` : null}
   </div>`;
 }
 
@@ -498,7 +498,7 @@ export function SpaceSettingsPage({ id, tab }) {
   const s = D.space(id);
   if (!s) return html`<div class="empty-state">Пространство удалено</div>`;
   const owner = S.isSpaceOwner(s);
-  const back = () => open({ type: 'space', id });
+  const back = () => open({ type: 'dashboard' });
   const beforeSave = async () => { if (!String(D.space(id).name || '').trim()) { toast('Укажите название пространства', true); return false; } D.updateSpace(id, { name: D.space(id).name.trim() }); return true; };
   const sections = SPACE_SECTIONS.filter((x) => !x.inviter || canInvite(s));
   return html`<${SettingsLayout} kind="space" id=${id} tab=${tab} sections=${sections} readOnly=${!owner} beforeSave=${beforeSave}
