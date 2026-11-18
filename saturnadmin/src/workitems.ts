@@ -22,7 +22,17 @@ export const STATUSES: Record<string, StatusCategory> = {
 interface Workflow {
     initial: string; transitions: Record<string, string[]>; statuses?: string[];
     stageRoles?: Record<string, string[]>; transitionRoles?: Record<string, Record<string, string[]>>;
+    rules?: FlowRule[];
 }
+
+/**
+ * Условие таскфлоу («Если…»): привязано к статусу. Когда задача в этом статусе и выполнены все условия,
+ * срабатывают действия — меняют приоритет и/или статус.
+ */
+export type RuleCondition = { kind: 'stale'; days: number } | { kind: 'priority'; value: string } | { kind: 'overdue' } | { kind: 'unassigned' };
+export type RuleAction = { kind: 'priority'; mode: 'up' | 'down' | 'set'; value?: string } | { kind: 'status'; to: string };
+export interface FlowRule { id: string; name: string; status: string; conditions: RuleCondition[]; actions: RuleAction[]; pos?: { x: number; y: number } }
+export const PRIORITIES = ['none', 'low', 'medium', 'high'];
 
 /** Жизненный цикл каждого типа: из какого статуса в какие можно перейти. */
 export const WORKFLOWS: Record<string, Workflow> = {
@@ -227,7 +237,7 @@ export function cleanProjectConfig(data: Record<string, any>, old?: Record<strin
                 const r = roleList(w.transitionRoles?.[from]?.[to]);
                 if (r.length) (transitionRoles[from] ||= {})[to] = r;
             }
-            return { id, name, initial, statuses, transitions, layout, stageRoles, transitionRoles };
+            return { id, name, initial, statuses, transitions, layout, stageRoles, transitionRoles, rules: cleanRules(w.rules, statuses) };
         });
     }
     const workflowIds = new Set((pick('workflows') || []).map((w: WorkflowDef) => w.id));
@@ -327,6 +337,34 @@ export function cleanProjectConfig(data: Record<string, any>, old?: Record<strin
 }
 
 /** Изменились ли настройки проекта, доступные только Архитектору и Модераторам. */
+/** Проверка условий таскфлоу: только существующие статусы схемы, разумные сроки, не больше 30 условий на путь. */
+export function cleanRules(raw: unknown, statuses: string[]): FlowRule[] {
+    const seen = new Set<string>();
+    const out: FlowRule[] = [];
+    for (const r of (Array.isArray(raw) ? raw : []).slice(0, 30)) {
+        const id = String(r?.id || '').slice(0, 40);
+        if (!ID.test(id) || seen.has(id) || !statuses.includes(String(r?.status))) continue;
+        seen.add(id);
+        const conditions: RuleCondition[] = [];
+        for (const c of (Array.isArray(r.conditions) ? r.conditions : []).slice(0, 6)) {
+            if (c?.kind === 'stale') conditions.push({ kind: 'stale', days: Math.max(1, Math.min(3650, Math.round(Number(c.days)) || 7)) });
+            else if (c?.kind === 'priority' && PRIORITIES.includes(String(c.value))) conditions.push({ kind: 'priority', value: String(c.value) });
+            else if (c?.kind === 'overdue' || c?.kind === 'unassigned') conditions.push({ kind: c.kind });
+        }
+        const actions: RuleAction[] = [];
+        for (const a of (Array.isArray(r.actions) ? r.actions : []).slice(0, 6)) {
+            if (a?.kind === 'priority' && ['up', 'down'].includes(a.mode)) actions.push({ kind: 'priority', mode: a.mode });
+            else if (a?.kind === 'priority' && a.mode === 'set' && PRIORITIES.includes(String(a.value))) actions.push({ kind: 'priority', mode: 'set', value: String(a.value) });
+            else if (a?.kind === 'status' && statuses.includes(String(a.to))) actions.push({ kind: 'status', to: String(a.to) });
+        }
+        if (!conditions.length || !actions.length) continue;
+        const pos = r.pos && Number.isFinite(Number(r.pos.x)) && Number.isFinite(Number(r.pos.y))
+            ? { x: Math.max(0, Math.min(4000, Math.round(Number(r.pos.x)))), y: Math.max(0, Math.min(4000, Math.round(Number(r.pos.y)))) } : undefined;
+        out.push({ id, name: String(r.name || '').trim().slice(0, 80), status: String(r.status), conditions, actions, ...(pos ? { pos } : {}) });
+    }
+    return out;
+}
+
 export const configChanged = (old: Record<string, any> | undefined, next: Record<string, any>) =>
     CONFIG_KEYS.some((k) => next[k] !== undefined && JSON.stringify(next[k] ?? null) !== JSON.stringify(old?.[k] ?? null));
 

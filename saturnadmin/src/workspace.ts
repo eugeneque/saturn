@@ -126,11 +126,11 @@ export function record(userId: string, kind: string, id: string) {
     return r ? parse(r) : undefined;
 }
 
-export function putRecord(userId: string, kind: string, id: string, data: Record<string, unknown>, sort?: number, actor = userId) {
+export function putRecord(userId: string, kind: string, id: string, data: Record<string, unknown>, sort?: number, actor = userId, auto?: { id: string; name: string }) {
     assertRecordWritable(userId, kind, id, data, actor);
     const old = kind === 'task' ? record(userId, kind, id) : undefined;
     const { id: _id, sort: _sort, updated: _u, ...rest } = data;
-    if (kind === 'task') trackTask(old, rest, actor, projectOf(userId, rest.projectId));
+    if (kind === 'task') trackTask(old, rest, actor, projectOf(userId, rest.projectId), auto);
     run('DELETE FROM w_deleted WHERE user_id = ? AND kind = ? AND id = ?', userId, kind, id);
     run(
         `INSERT INTO w_records (user_id, kind, id, data, sort, updated_at) VALUES (?, ?, ?, ?, ?, ?)
@@ -155,7 +155,7 @@ export const TASK_STATUSES = Object.keys(STATUSES);
  * Путь задачи ведёт сервер: история, комментарии и автор каждого события берутся из прошлой записи и
  * сравнения с новой, а не из присланных клиентом данных. Комментарии только добавляются.
  */
-function trackTask(old: Record<string, any> | undefined, next: Record<string, any>, actor: string, project: any = null) {
+function trackTask(old: Record<string, any> | undefined, next: Record<string, any>, actor: string, project: any = null, auto?: { id: string; name: string }) {
     const at = Date.now();
     const user = one<{ name: string; nickname: string; email: string }>('SELECT name, nickname, email FROM users WHERE id=?', actor);
     const by = { id: actor, name: user?.name || user?.nickname || user?.email || 'Участник' };
@@ -176,6 +176,8 @@ function trackTask(old: Record<string, any> | undefined, next: Record<string, an
         if ((old.due || null) !== (next.due || null)) log('due', { to: next.due || null });
         for (const change of fieldChanges(old, next)) log('field', change);
     }
+    // Срабатывание условия таскфлоу: по этой записи автоматизация не повторяется, пока задача на том же этапе.
+    if (auto && old) log('automation', { rule: auto.id, name: auto.name });
     const oldComments: any[] = Array.isArray(old?.comments) ? old!.comments : [];
     const comments = [...oldComments];
     for (const c of Array.isArray(next.comments) ? next.comments : []) {
