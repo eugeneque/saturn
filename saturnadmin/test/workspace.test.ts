@@ -126,7 +126,7 @@ test('MCP: токен, инструменты, запрет записи по у
     }).then((r) => r.json());
 
     assert.equal((await rpc('initialize', { clientInfo: { name: 'test' } })).result.serverInfo.name, 'saturn');
-    assert.equal((await rpc('tools/list')).result.tools.length, 6);
+    assert.equal((await rpc('tools/list')).result.tools.length, 18);
     const spaces = await rpc('tools/call', { name: 'list_spaces', arguments: {} });
     assert.match(spaces.result.content[0].text, /Личное/);
     const denied = await rpc('tools/call', { name: 'create_page', arguments: { space: 'Личное', title: 'x', markdown: 'y' } });

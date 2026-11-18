@@ -13,6 +13,8 @@ export interface OpDoc {
     body?: Schema;
     query?: { name: string; description: string; required?: boolean; schema?: Schema }[];
     response?: Schema;
+    /** Тип содержимого ответа, если не application/json. */
+    mime?: string;
     /** Статус успеха, если не 200. */
     status?: number;
     /** Дополнительные ошибки: код → пояснение. */
@@ -292,3 +294,68 @@ export const DOCS: Record<string, OpDoc> = {
         description: 'Обратная сторона связи: элементы, которые ссылаются на страницу (`pageLinks`), и элементы, упомянутые на ней как `#task:КЛЮЧ`.',
         response: obj({ id: str(), tasks: arr(obj({ id: str(), key: { type: ['string', 'null'] }, title: str(), type: str(), status: str(), via: { enum: ['link', 'mention', 'both'] } })) }) },
 };
+
+// ───── OAuth2 ─────
+DOCS['POST /v1/oauth/token'] = { tag: 'Интеграции', public: true, summary: 'OAuth2: обменять client_id и client_secret на access_token',
+    description: 'Поток client credentials (RFC 6749, §4.4). Клиента создаёт пользователь: `POST /v1/w/oauth-clients`. Учётные данные — в теле формы или в заголовке `Authorization: Basic base64(client_id:client_secret)`. Полученный `access_token` передаётся как `Authorization: Bearer …`, живёт 1 час и действует от имени создателя клиента с его правами. `scope`: `read` сужает право клиента до чтения. Ошибки — в формате OAuth: `error` и `error_description`. Лимит: 60 запросов за 10 минут с IP.',
+    body: obj({ grant_type: { const: 'client_credentials' }, client_id: str(), client_secret: str(), scope: { enum: ['read', 'write'], description: 'Необязательно: не шире права клиента' } }, ['grant_type']),
+    response: obj({ access_token: str(), token_type: { const: 'Bearer' }, expires_in: int('Секунд до окончания'), scope: { enum: ['read', 'write'] } }, ['access_token', 'token_type', 'expires_in']),
+    errors: { 400: 'unsupported_grant_type', 401: 'invalid_client: клиент не найден, отозван, истёк или секрет неверен', 429: 'Слишком много запросов' } };
+DOCS['POST /v1/w/oauth-clients'] = { tag: 'Интеграции', summary: 'Создать OAuth2-клиента для интеграции',
+    description: 'Выпускается только из сеанса пользователя. `client_secret` показывается один раз, хранится хэш. До 10 действующих клиентов. Отзыв клиента сразу гасит все выданные ему токены.',
+    body: obj({ name: str('Например «Сервер сборки»'), scope: { enum: ['read', 'write'], default: 'read' }, days: int('Срок действия клиента, 1–365, по умолчанию 365') }, ['name']),
+    response: obj({ clientId: str(), clientSecret: str('Показывается один раз'), name: str(), scope: str(), createdAt: int('мс'), expiresAt: int('мс') }, ['clientId', 'clientSecret']) };
+DOCS['GET /v1/w/oauth-clients'] = { tag: 'Интеграции', summary: 'Свои OAuth2-клиенты (без секретов)',
+    response: obj({ clients: arr(obj({ clientId: str(), name: str(), scope: str(), createdAt: int('мс'), expiresAt: int('мс'), lastUsedAt: { type: ['integer', 'null'] }, revokedAt: { type: ['integer', 'null'] } })) }) };
+DOCS['POST /v1/w/oauth-clients/:id/revoke'] = { tag: 'Интеграции', summary: 'Отозвать OAuth2-клиента и его токены', response: ok, errors: { 404: 'Клиент не найден или уже отозван' } };
+
+// ───── Типизированные ответы методов, у которых раньше была только строка в схеме ─────
+const person = obj({ userId: str(), name: str() });
+const typed = (key: string, extra: Partial<OpDoc>) => { if (!DOCS[key]) throw new Error('Нет описания ' + key); Object.assign(DOCS[key], extra); };
+const mailMessage = obj({ id: int(), accountId: str(), uid: int(), fromName: str(), fromAddr: str(), subject: str(), date: int('мс'), snippet: str(), seen: bool(), folderId: { type: ['string', 'null'] } });
+typed('POST /v1/mcp', { response: obj({ jsonrpc: { const: '2.0' }, id: {}, result: obj({}), error: obj({ code: int(), message: str() }) }, ['jsonrpc'], 'Ответ JSON-RPC 2.0'),
+    description: 'Saturn MCP по HTTP (Streamable HTTP, ответы обычным JSON). Токен — со страницы «Saturn MCP» (`smcp_…`), не сервисный. Инструменты: страницы — list_spaces, list_pages, search, read_page, create_page, append_to_page; рабочие элементы — list_projects, list_items, get_item, item_history, list_comments, item_pages, create_item, update_item, add_comment, link_page; корзина — list_trash, restore_from_trash. Запись (create_*, update_item, add_comment, link_page, append_to_page, restore_from_trash) — только если пользователь её разрешил; пространства и проекты, закрытые для MCP, скрыты; правила проекта (роли, переходы, обязательные поля) действуют и для агента.' });
+typed('GET /v1/mcp', { response: obj({}), errors: { 405: 'Метод не поддерживается; заголовок Allow: POST' } });
+typed('POST /v1/w/ai/complete', { body: obj({ system: str('Системная подсказка, до 20 000 символов'), prompt: str('Запрос, до 400 000 символов') }, ['prompt']), response: obj({ text: str('Ответ модели') }, ['text']), errors: { 400: 'Модель не подключена' } });
+typed('GET /v1/w/ai/transcribe/:id', { response: obj({ state: { enum: ['queued', 'running', 'done', 'error'] }, progress: { type: 'number' }, ahead: int('Сколько задач впереди в очереди'), error: str(), segments: arr(obj({ start: { type: 'number' }, end: { type: 'number' }, text: str() }), 'Только при state = done') }, ['state']) });
+typed('POST /v1/w/caldav', { response: obj({ status: int('HTTP-статус сервера календаря'), url: str(), body: str('Тело ответа (XML)'), location: { type: ['string', 'null'] } }, ['status', 'body']) });
+typed('GET /v1/w/events', { mime: 'text/event-stream', response: { type: 'string', description: 'Поток Server-Sent Events: события workspace, page, notification' },
+    query: [{ name: 'session', description: 'Идентификатор вкладки: её собственные правки ей не пересылаются' }] });
+typed('POST /v1/w/ics', { response: obj({ body: str('Текст календаря iCal') }, ['body']) });
+typed('GET /v1/w/mail/messages', { response: obj({ messages: arr(mailMessage) }, ['messages']) });
+typed('GET /v1/w/mail/messages/:id', { response: obj({ html: str(), text: str(), gone: bool('Письма нет на сервере — остался только текст'), to: arr(obj({ name: str(), email: str() })), cc: arr(obj({ name: str(), email: str() })),
+    attachments: arr(obj({ index: int(), name: str(), type: str(), size: int() })), inline: obj({}, [], 'cid → data-URL встроенных картинок') }) });
+typed('POST /v1/w/mail/move', { response: ok });
+typed('POST /v1/w/mail/reset', { response: ok });
+typed('POST /v1/w/mail/seen', { response: ok });
+typed('POST /v1/w/mail/sync', { response: obj({ fetched: int('Сколько писем забрано'), errors: int('Сколько ящиков не ответило') }, ['fetched', 'errors']) });
+typed('POST /v1/w/mail/test', { response: obj({ ok: bool(), count: int('Писем в ящике') }, ['ok']) });
+const history = { lastEdit: { oneOf: [obj({ userId: str(), name: str(), at: int('мс') }), { type: 'null' }] }, lastSave: { oneOf: [obj({ userId: str(), name: str(), at: int('мс'), editors: arr(person) }), { type: 'null' }] } };
+typed('POST /v1/w/pages/:id/presence', { response: obj({ participants: arr(obj({ userId: str(), name: str(), block: str('Блок, в котором работает участник'), editing: bool(), color: int('Номер цвета курсора') })), ...history }) });
+typed('POST /v1/w/pages/:id/saved', { response: obj(history) });
+const activityEvent = obj({ id: int(), project: str(), type: { enum: ['page.created', 'page.edited', 'page.deleted', 'comment', 'task.created', 'task.moved', 'task.closed'] }, title: str(), actor: str(), actorProfile: obj({ id: str(), name: str(), photo: str() }), at: int('мс'), page: str('id страницы, если событие про страницу'), task: str('Ключ задачи, если событие про задачу'), commentId: str(), preview: str() });
+typed('GET /v1/w/projects/:id/activity', { query: [{ name: 'types', description: 'Типы событий через запятую; пустое значение — ничего' }, { name: 'limit', description: 'До 100, по умолчанию 50', schema: { type: 'integer' } }],
+    response: obj({ project: str(), events: arr(activityEvent) }, ['events']), errors: { 400: 'Неизвестный тип события' } });
+typed('POST /v1/w/projects/:id/webhooks/test', { response: obj({ status: { type: ['integer', 'string'], description: 'HTTP-статус получателя или текст ошибки' } }, ['status']) });
+typed('GET /v1/w/proxy', { description: 'Не произвольный прокси: только https и четыре хоста (cbr-xml-daily.ru, api.coinbase.com, iss.moex.com, query1.finance.yahoo.com); редиректы на другие хосты и во внутреннюю сеть запрещены. Нужен вход, ответ кэшируется на 5 минут. Тело и тип ответа — как у источника.',
+    query: [{ name: 'url', description: 'Адрес на одном из разрешённых хостов', required: true }], response: { description: 'Ответ источника как есть', type: 'string' } });
+typed('POST /v1/w/spaces/:id/presence', { response: obj({ online: arr(obj({ userId: str(), name: str(), email: str(), task: str('id задачи, над которой работает участник') })) }, ['online']) });
+typed('GET /v1/w/unfurl', { query: [{ name: 'url', description: 'Адрес страницы', required: true }], response: obj({ title: str(), description: str(), image: str(), site: str(), icon: str() }, [], 'Поля, которые удалось найти; пустой объект — ничего') });
+
+// ───── Типизированные тела запросов ─────
+typed('POST /v1/w/ai/transcribe', { body: obj({ file: str('id загруженной записи (/v1/w/files)'), lang: str('Язык, по умолчанию ru'), prompt: str('Подсказка с терминами, до 600 символов'), diarize: bool('Разделить по говорящим') }, ['file']) });
+typed('POST /v1/w/ai/validate', { body: obj({ provider: str('Провайдер модели'), key: str('Ключ API') }, ['provider', 'key']), response: ok });
+typed('POST /v1/w/caldav', { body: obj({ method: { enum: ['PROPFIND', 'REPORT', 'PUT', 'DELETE', 'GET'] }, url: str('Адрес на сервере календаря'), account: str('id подключённого календаря; без него — username и password из запроса'),
+    username: str(), password: str(), depth: str('Заголовок Depth'), body: str('XML-тело запроса'), contentType: str() }, ['method', 'url']) });
+typed('POST /v1/w/ics', { body: obj({ account: str('id подключённого календаря'), url: str('Секретная ссылка iCal (https или webcal) — при подключении нового календаря') }) });
+typed('POST /v1/w/mail/move', { body: obj({ ids: arr(int(), 'id писем'), folder: { type: ['string', 'null'], description: 'Локальная папка; null — обратно во «Входящие»' } }, ['ids']) });
+typed('POST /v1/w/mail/reset', { body: obj({ account: str('id ящика') }, ['account']) });
+typed('POST /v1/w/mail/seen', { body: obj({ id: int('id письма'), seen: bool('false — снять отметку; по умолчанию true') }, ['id']) });
+typed('POST /v1/w/mail/sync', { body: obj({ account: str('id ящика; без него — все') }) });
+typed('POST /v1/w/mail/test', { body: obj({ account: str('id подключённого ящика: пароль берётся из секретов'), host: str('IMAP-сервер'), port: int('По умолчанию 993'), username: str(), password: str() }) });
+typed('POST /v1/w/pages/:id/presence', { body: obj({ session: str('16–100 символов a-z, A-Z, 0-9, «-» — идентификатор вкладки'), block: str('Блок, в котором работает пользователь'), editing: bool('В режиме правки'), edited: bool('С прошлого раза что-то изменил'), leave: bool('Покинул страницу') }, ['session']) });
+typed('POST /v1/w/pages/:id/saved', { body: obj({ edited: bool('Участник правил страницу') }) });
+typed('POST /v1/w/projects/:id/webhooks/test', { body: obj({ hookId: str('id вебхука из настроек проекта') }, ['hookId']) });
+typed('POST /v1/w/secrets', { body: obj({ key: str('mailAccount/<id>, calAccount/<id> или model/<id>'), value: str('Секрет; пустое значение удаляет') }, ['key']), response: obj({ ok: bool(), secretAt: int('мс') }, ['ok']) });
+typed('POST /v1/w/secrets/reveal', { body: obj({ key: str('mailAccount/<id>, calAccount/<id> или model/<id>') }, ['key']), response: obj({ value: str() }, ['value']) });
+typed('POST /v1/w/spaces/:id/presence', { body: obj({ session: str('Идентификатор вкладки'), task: str('id задачи, над которой работает пользователь'), leave: bool('Покинул пространство') }) });

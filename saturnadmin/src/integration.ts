@@ -1,10 +1,10 @@
 import { bearer, signValue } from './auth.ts';
-import { appUser, member } from './api.ts';
+import { api, appUser, member } from './api.ts';
 import { config } from './config.ts';
 import { all, one } from './db.ts';
 import { download } from './files.ts';
-import { HttpError, json, str, type Ctx } from './http.ts';
-import { createServiceToken, listServiceTokens, MAX_SERVICE_DAYS, revokeServiceToken, SERVICE_SCOPES, type ServiceScope } from './service-tokens.ts';
+import { HttpError, json, limit, str, type Ctx } from './http.ts';
+import { createOAuthClient, createServiceToken, issueAccessToken, listOAuthClients, listServiceTokens, MAX_SERVICE_DAYS, revokeOAuthClient, revokeServiceToken, SERVICE_SCOPES, type ServiceScope } from './service-tokens.ts';
 import { getUser } from './store.ts';
 import { contentLinks, itemKey, itemProject, newId, pageAccess, pageRow, pagesOfTask, purgeTrash, restorePage, restoreTask, trashFor, TRASH_DAYS, visibleItems, writeItem, ws } from './workspace.ts';
 
@@ -37,6 +37,41 @@ ws.on('GET', '/v1/w/service-tokens', (c) => json(c.res, 200, { tokens: listServi
 ws.on('POST', '/v1/w/service-tokens/:id/revoke', (c) => {
     if (!revokeServiceToken(sessionUser(c).id, c.params.id)) throw new HttpError(404, 'Токен не найден или уже отозван');
     json(c.res, 200, { ok: true });
+});
+
+// MARK: - OAuth2 (client credentials)
+
+ws.on('POST', '/v1/w/oauth-clients', (c) => {
+    const user = sessionUser(c);
+    const name = str(c.body.name, 80);
+    if (!name) throw new HttpError(400, 'Назовите клиента — например, «Сервер сборки»');
+    const scope = str(c.body.scope, 10) || 'read';
+    if (!(SERVICE_SCOPES as readonly string[]).includes(scope)) throw new HttpError(400, 'Право клиента — read или write');
+    const days = Math.floor(Number(c.body.days ?? 365));
+    if (!(days >= 1 && days <= MAX_SERVICE_DAYS)) throw new HttpError(400, `Срок клиента — от 1 до ${MAX_SERVICE_DAYS} дней`);
+    json(c.res, 200, createOAuthClient(user.id, name, scope as ServiceScope, days));
+});
+ws.on('GET', '/v1/w/oauth-clients', (c) => json(c.res, 200, { clients: listOAuthClients(sessionUser(c).id) }));
+ws.on('POST', '/v1/w/oauth-clients/:id/revoke', (c) => {
+    if (!revokeOAuthClient(sessionUser(c).id, c.params.id)) throw new HttpError(404, 'Клиент не найден или уже отозван');
+    json(c.res, 200, { ok: true });
+});
+
+/** Точка обмена по RFC 6749 §4.4: grant_type=client_credentials, клиент — в теле или в Basic-заголовке. Ответы об ошибках — формата OAuth. */
+api.on('POST', '/v1/oauth/token', (c) => {
+    limit(`oauth:ip:${c.ip}`, 60, 10 * 60_000);
+    const oauthError = (status: number, error: string, description: string) => json(c.res, status, { error, error_description: description });
+    if (str(c.body.grant_type, 40) !== 'client_credentials') return oauthError(400, 'unsupported_grant_type', 'Поддерживается только client_credentials');
+    let id = str(c.body.client_id, 100), secret = str(c.body.client_secret, 200);
+    const basic = /^Basic (.+)$/.exec(c.req.headers.authorization ?? '');
+    if (basic) {
+        const [i, ...rest] = Buffer.from(basic[1], 'base64').toString('utf8').split(':');
+        id = decodeURIComponent(i); secret = decodeURIComponent(rest.join(':'));
+    }
+    if (!id || !secret) return oauthError(401, 'invalid_client', 'Нужны client_id и client_secret');
+    const out = issueAccessToken(id, secret, str(c.body.scope, 20));
+    if (!out) return oauthError(401, 'invalid_client', 'Клиент не найден, отозван или секрет неверен');
+    json(c.res, 200, out);
 });
 
 // MARK: - Рабочие элементы

@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Saturn API",
-    "version": "1.0.0",
-    "description": "Схема собирается автоматически из зарегистрированных маршрутов сервера."
+    "version": "1.1.0",
+    "description": "Схема собирается автоматически из зарегистрированных маршрутов сервера. Интеграции: сервисные токены и OAuth2 (client credentials), выборка рабочих элементов, история, вложения, корзина, MCP."
   },
   "servers": [
     {
@@ -13,6 +13,16 @@
   "security": [
     {
       "bearerAuth": []
+    },
+    {
+      "oauth2": [
+        "read"
+      ]
+    },
+    {
+      "oauth2": [
+        "write"
+      ]
     }
   ],
   "paths": {
@@ -664,7 +674,7 @@
           "MCP"
         ],
         "summary": "Saturn MCP (JSON-RPC по HTTP)",
-        "description": "Тот же набор инструментов, что у `Saturn --mcp` в macOS: list_spaces, list_pages, search, read_page, create_page, append_to_page. Авторизация — личный токен `smcp_…`, выпускается через /v1/w/mcp/token.",
+        "description": "Saturn MCP по HTTP (Streamable HTTP, ответы обычным JSON). Токен — со страницы «Saturn MCP» (`smcp_…`), не сервисный. Инструменты: страницы — list_spaces, list_pages, search, read_page, create_page, append_to_page; рабочие элементы — list_projects, list_items, get_item, item_history, list_comments, item_pages, create_item, update_item, add_comment, link_page; корзина — list_trash, restore_from_trash. Запись (create_*, update_item, add_comment, link_page, append_to_page, restore_from_trash) — только если пользователь её разрешил; пространства и проекты, закрытые для MCP, скрыты; правила проекта (роли, переходы, обязательные поля) действуют и для агента.",
         "operationId": "post_mcp",
         "parameters": [],
         "responses": {
@@ -673,7 +683,32 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "jsonrpc": {
+                      "const": "2.0"
+                    },
+                    "id": {},
+                    "result": {
+                      "type": "object",
+                      "properties": {}
+                    },
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "integer"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "jsonrpc"
+                  ],
+                  "description": "Ответ JSON-RPC 2.0"
                 }
               }
             }
@@ -734,7 +769,8 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {}
                 }
               }
             }
@@ -771,6 +807,16 @@
           },
           "404": {
             "description": "Не найдено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Метод не поддерживается; заголовок Allow: POST",
             "content": {
               "application/json": {
                 "schema": {
@@ -927,6 +973,124 @@
         }
       }
     },
+    "/v1/oauth/token": {
+      "post": {
+        "tags": [
+          "Интеграции"
+        ],
+        "summary": "OAuth2: обменять client_id и client_secret на access_token",
+        "description": "Поток client credentials (RFC 6749, §4.4). Клиента создаёт пользователь: `POST /v1/w/oauth-clients`. Учётные данные — в теле формы или в заголовке `Authorization: Basic base64(client_id:client_secret)`. Полученный `access_token` передаётся как `Authorization: Bearer …`, живёт 1 час и действует от имени создателя клиента с его правами. `scope`: `read` сужает право клиента до чтения. Ошибки — в формате OAuth: `error` и `error_description`. Лимит: 60 запросов за 10 минут с IP.",
+        "operationId": "post_oauth_token",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Успех",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "access_token": {
+                      "type": "string"
+                    },
+                    "token_type": {
+                      "const": "Bearer"
+                    },
+                    "expires_in": {
+                      "type": "integer",
+                      "description": "Секунд до окончания"
+                    },
+                    "scope": {
+                      "enum": [
+                        "read",
+                        "write"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "access_token",
+                    "token_type",
+                    "expires_in"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "unsupported_grant_type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет прав",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Не найдено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Слишком много запросов",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "grant_type": {
+                    "const": "client_credentials"
+                  },
+                  "client_id": {
+                    "type": "string"
+                  },
+                  "client_secret": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "enum": [
+                      "read",
+                      "write"
+                    ],
+                    "description": "Необязательно: не шире права клиента"
+                  }
+                },
+                "required": [
+                  "grant_type"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/w/ai/complete": {
       "post": {
         "tags": [
@@ -941,13 +1105,22 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "description": "Ответ модели"
+                    }
+                  },
+                  "required": [
+                    "text"
+                  ]
                 }
               }
             }
           },
           "400": {
-            "description": "Неверный запрос",
+            "description": "Модель не подключена",
             "content": {
               "application/json": {
                 "schema": {
@@ -988,16 +1161,24 @@
           }
         },
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
                 "properties": {
-                  "model": {},
-                  "system": {},
-                  "prompt": {}
-                }
+                  "system": {
+                    "type": "string",
+                    "description": "Системная подсказка, до 20 000 символов"
+                  },
+                  "prompt": {
+                    "type": "string",
+                    "description": "Запрос, до 400 000 символов"
+                  }
+                },
+                "required": [
+                  "prompt"
+                ]
               }
             }
           }
@@ -1071,17 +1252,32 @@
           }
         },
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
                 "properties": {
-                  "file": {},
-                  "lang": {},
-                  "prompt": {},
-                  "diarize": {}
-                }
+                  "file": {
+                    "type": "string",
+                    "description": "id загруженной записи (/v1/w/files)"
+                  },
+                  "lang": {
+                    "type": "string",
+                    "description": "Язык, по умолчанию ru"
+                  },
+                  "prompt": {
+                    "type": "string",
+                    "description": "Подсказка с терминами, до 600 символов"
+                  },
+                  "diarize": {
+                    "type": "boolean",
+                    "description": "Разделить по говорящим"
+                  }
+                },
+                "required": [
+                  "file"
+                ]
               }
             }
           }
@@ -1111,7 +1307,48 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "queued",
+                        "running",
+                        "done",
+                        "error"
+                      ]
+                    },
+                    "progress": {
+                      "type": "number"
+                    },
+                    "ahead": {
+                      "type": "integer",
+                      "description": "Сколько задач впереди в очереди"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "segments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "start": {
+                            "type": "number"
+                          },
+                          "end": {
+                            "type": "number"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "description": "Только при state = done"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ]
                 }
               }
             }
@@ -1228,15 +1465,25 @@
           }
         },
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
                 "properties": {
-                  "provider": {},
-                  "key": {}
-                }
+                  "provider": {
+                    "type": "string",
+                    "description": "Провайдер модели"
+                  },
+                  "key": {
+                    "type": "string",
+                    "description": "Ключ API"
+                  }
+                },
+                "required": [
+                  "provider",
+                  "key"
+                ]
               }
             }
           }
@@ -1497,7 +1744,30 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "integer",
+                      "description": "HTTP-статус сервера календаря"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "body": {
+                      "type": "string",
+                      "description": "Тело ответа (XML)"
+                    },
+                    "location": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "body"
+                  ]
                 }
               }
             }
@@ -1544,22 +1814,51 @@
           }
         },
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
                 "properties": {
-                  "method": {},
-                  "url": {},
-                  "username": {},
-                  "password": {},
-                  "account": {},
-                  "depth": {},
-                  "body": {},
-                  "contentType": {},
-                  "toString": {}
-                }
+                  "method": {
+                    "enum": [
+                      "PROPFIND",
+                      "REPORT",
+                      "PUT",
+                      "DELETE",
+                      "GET"
+                    ]
+                  },
+                  "url": {
+                    "type": "string",
+                    "description": "Адрес на сервере календаря"
+                  },
+                  "account": {
+                    "type": "string",
+                    "description": "id подключённого календаря; без него — username и password из запроса"
+                  },
+                  "username": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  },
+                  "depth": {
+                    "type": "string",
+                    "description": "Заголовок Depth"
+                  },
+                  "body": {
+                    "type": "string",
+                    "description": "XML-тело запроса"
+                  },
+                  "contentType": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "method",
+                  "url"
+                ]
               }
             }
           }
@@ -1954,7 +2253,7 @@
             "name": "session",
             "in": "query",
             "required": false,
-            "description": "id вкладки; также принимается заголовок X-Saturn-Session",
+            "description": "Идентификатор вкладки: её собственные правки ей не пересылаются",
             "schema": {
               "type": "string"
             }
@@ -1964,9 +2263,10 @@
           "200": {
             "description": "Успех",
             "content": {
-              "application/json": {
+              "text/event-stream": {
                 "schema": {
-                  "type": "object"
+                  "type": "string",
+                  "description": "Поток Server-Sent Events: события workspace, page, notification"
                 }
               }
             }
@@ -2382,7 +2682,16 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "body": {
+                      "type": "string",
+                      "description": "Текст календаря iCal"
+                    }
+                  },
+                  "required": [
+                    "body"
+                  ]
                 }
               }
             }
@@ -2429,16 +2738,20 @@
           }
         },
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
                 "properties": {
-                  "account": {},
-                  "url": {},
-                  "toString": {},
-                  "includes": {}
+                  "account": {
+                    "type": "string",
+                    "description": "id подключённого календаря"
+                  },
+                  "url": {
+                    "type": "string",
+                    "description": "Секретная ссылка iCal (https или webcal) — при подключении нового календаря"
+                  }
                 }
               }
             }
@@ -4269,7 +4582,54 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "messages": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer"
+                          },
+                          "accountId": {
+                            "type": "string"
+                          },
+                          "uid": {
+                            "type": "integer"
+                          },
+                          "fromName": {
+                            "type": "string"
+                          },
+                          "fromAddr": {
+                            "type": "string"
+                          },
+                          "subject": {
+                            "type": "string"
+                          },
+                          "date": {
+                            "type": "integer",
+                            "description": "мс"
+                          },
+                          "snippet": {
+                            "type": "string"
+                          },
+                          "seen": {
+                            "type": "boolean"
+                          },
+                          "folderId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "messages"
+                  ]
                 }
               }
             }
@@ -4340,7 +4700,72 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "html": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "gone": {
+                      "type": "boolean",
+                      "description": "Письма нет на сервере — остался только текст"
+                    },
+                    "to": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "email": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "cc": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "email": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "attachments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "index": {
+                            "type": "integer"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string"
+                          },
+                          "size": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    },
+                    "inline": {
+                      "type": "object",
+                      "properties": {},
+                      "description": "cid → data-URL встроенных картинок"
+                    }
+                  }
                 }
               }
             }
@@ -4483,7 +4908,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
                 }
               }
             }
@@ -4530,15 +4963,30 @@
           }
         },
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
                 "properties": {
-                  "folder": {},
-                  "ids": {}
-                }
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "description": "id писем"
+                  },
+                  "folder": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Локальная папка; null — обратно во «Входящие»"
+                  }
+                },
+                "required": [
+                  "ids"
+                ]
               }
             }
           }
@@ -4560,7 +5008,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
                 }
               }
             }
@@ -4607,14 +5063,20 @@
           }
         },
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
                 "properties": {
-                  "account": {}
-                }
+                  "account": {
+                    "type": "string",
+                    "description": "id ящика"
+                  }
+                },
+                "required": [
+                  "account"
+                ]
               }
             }
           }
@@ -4635,7 +5097,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
                 }
               }
             }
@@ -4682,15 +5152,24 @@
           }
         },
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
                 "properties": {
-                  "seen": {},
-                  "id": {}
-                }
+                  "id": {
+                    "type": "integer",
+                    "description": "id письма"
+                  },
+                  "seen": {
+                    "type": "boolean",
+                    "description": "false — снять отметку; по умолчанию true"
+                  }
+                },
+                "required": [
+                  "id"
+                ]
               }
             }
           }
@@ -4711,7 +5190,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "fetched": {
+                      "type": "integer",
+                      "description": "Сколько писем забрано"
+                    },
+                    "errors": {
+                      "type": "integer",
+                      "description": "Сколько ящиков не ответило"
+                    }
+                  },
+                  "required": [
+                    "fetched",
+                    "errors"
+                  ]
                 }
               }
             }
@@ -4758,13 +5251,16 @@
           }
         },
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
                 "properties": {
-                  "account": {}
+                  "account": {
+                    "type": "string",
+                    "description": "id ящика; без него — все"
+                  }
                 }
               }
             }
@@ -4786,7 +5282,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "count": {
+                      "type": "integer",
+                      "description": "Писем в ящике"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
                 }
               }
             }
@@ -4833,17 +5341,30 @@
           }
         },
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
                 "properties": {
-                  "account": {},
-                  "password": {},
-                  "host": {},
-                  "port": {},
-                  "username": {}
+                  "account": {
+                    "type": "string",
+                    "description": "id подключённого ящика: пароль берётся из секретов"
+                  },
+                  "host": {
+                    "type": "string",
+                    "description": "IMAP-сервер"
+                  },
+                  "port": {
+                    "type": "integer",
+                    "description": "По умолчанию 993"
+                  },
+                  "username": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
                 }
               }
             }
@@ -5160,6 +5681,304 @@
                     },
                     "description": "До 200. Не передан — прочитаны все"
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/w/oauth-clients": {
+      "post": {
+        "tags": [
+          "Интеграции"
+        ],
+        "summary": "Создать OAuth2-клиента для интеграции",
+        "description": "Выпускается только из сеанса пользователя. `client_secret` показывается один раз, хранится хэш. До 10 действующих клиентов. Отзыв клиента сразу гасит все выданные ему токены.",
+        "operationId": "post_w_oauth-clients",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Успех",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "clientId": {
+                      "type": "string"
+                    },
+                    "clientSecret": {
+                      "type": "string",
+                      "description": "Показывается один раз"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "scope": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "type": "integer",
+                      "description": "мс"
+                    },
+                    "expiresAt": {
+                      "type": "integer",
+                      "description": "мс"
+                    }
+                  },
+                  "required": [
+                    "clientId",
+                    "clientSecret"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Неверный запрос",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет входа или токен недействителен",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет прав",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Не найдено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Например «Сервер сборки»"
+                  },
+                  "scope": {
+                    "enum": [
+                      "read",
+                      "write"
+                    ],
+                    "default": "read"
+                  },
+                  "days": {
+                    "type": "integer",
+                    "description": "Срок действия клиента, 1–365, по умолчанию 365"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Интеграции"
+        ],
+        "summary": "Свои OAuth2-клиенты (без секретов)",
+        "operationId": "get_w_oauth-clients",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Успех",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "clients": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "clientId": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "scope": {
+                            "type": "string"
+                          },
+                          "createdAt": {
+                            "type": "integer",
+                            "description": "мс"
+                          },
+                          "expiresAt": {
+                            "type": "integer",
+                            "description": "мс"
+                          },
+                          "lastUsedAt": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "revokedAt": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Неверный запрос",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет входа или токен недействителен",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет прав",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Не найдено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/w/oauth-clients/{id}/revoke": {
+      "post": {
+        "tags": [
+          "Интеграции"
+        ],
+        "summary": "Отозвать OAuth2-клиента и его токены",
+        "operationId": "post_w_oauth-clients_id_revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успех",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Неверный запрос",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет входа или токен недействителен",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет прав",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Клиент не найден или уже отозван",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -6003,7 +6822,92 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "participants": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "userId": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "block": {
+                            "type": "string",
+                            "description": "Блок, в котором работает участник"
+                          },
+                          "editing": {
+                            "type": "boolean"
+                          },
+                          "color": {
+                            "type": "integer",
+                            "description": "Номер цвета курсора"
+                          }
+                        }
+                      }
+                    },
+                    "lastEdit": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "userId": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "at": {
+                              "type": "integer",
+                              "description": "мс"
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "lastSave": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "userId": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "at": {
+                              "type": "integer",
+                              "description": "мс"
+                            },
+                            "editors": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "userId": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
                 }
               }
             }
@@ -6050,18 +6954,36 @@
           }
         },
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
                 "properties": {
-                  "session": {},
-                  "edited": {},
-                  "leave": {},
-                  "block": {},
-                  "editing": {}
-                }
+                  "session": {
+                    "type": "string",
+                    "description": "16–100 символов a-z, A-Z, 0-9, «-» — идентификатор вкладки"
+                  },
+                  "block": {
+                    "type": "string",
+                    "description": "Блок, в котором работает пользователь"
+                  },
+                  "editing": {
+                    "type": "boolean",
+                    "description": "В режиме правки"
+                  },
+                  "edited": {
+                    "type": "boolean",
+                    "description": "С прошлого раза что-то изменил"
+                  },
+                  "leave": {
+                    "type": "boolean",
+                    "description": "Покинул страницу"
+                  }
+                },
+                "required": [
+                  "session"
+                ]
               }
             }
           }
@@ -6376,7 +7298,67 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "lastEdit": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "userId": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "at": {
+                              "type": "integer",
+                              "description": "мс"
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "lastSave": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "userId": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "at": {
+                              "type": "integer",
+                              "description": "мс"
+                            },
+                            "editors": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "userId": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
                 }
               }
             }
@@ -6423,13 +7405,16 @@
           }
         },
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
                 "properties": {
-                  "edited": {}
+                  "edited": {
+                    "type": "boolean",
+                    "description": "Участник правил страницу"
+                  }
                 }
               }
             }
@@ -7040,6 +8025,7 @@
             "name": "types",
             "in": "query",
             "required": false,
+            "description": "Типы событий через запятую; пустое значение — ничего",
             "schema": {
               "type": "string"
             }
@@ -7048,8 +8034,9 @@
             "name": "limit",
             "in": "query",
             "required": false,
+            "description": "До 100, по умолчанию 50",
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           }
         ],
@@ -7059,13 +8046,84 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "project": {
+                      "type": "string"
+                    },
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer"
+                          },
+                          "project": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "enum": [
+                              "page.created",
+                              "page.edited",
+                              "page.deleted",
+                              "comment",
+                              "task.created",
+                              "task.moved",
+                              "task.closed"
+                            ]
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "actor": {
+                            "type": "string"
+                          },
+                          "actorProfile": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "photo": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "at": {
+                            "type": "integer",
+                            "description": "мс"
+                          },
+                          "page": {
+                            "type": "string",
+                            "description": "id страницы, если событие про страницу"
+                          },
+                          "task": {
+                            "type": "string",
+                            "description": "Ключ задачи, если событие про задачу"
+                          },
+                          "commentId": {
+                            "type": "string"
+                          },
+                          "preview": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "events"
+                  ]
                 }
               }
             }
           },
           "400": {
-            "description": "Неверный запрос",
+            "description": "Неизвестный тип события",
             "content": {
               "application/json": {
                 "schema": {
@@ -7287,7 +8345,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": [
+                        "integer",
+                        "string"
+                      ],
+                      "description": "HTTP-статус получателя или текст ошибки"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
                 }
               }
             }
@@ -7334,14 +8404,20 @@
           }
         },
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
                 "properties": {
-                  "hookId": {}
-                }
+                  "hookId": {
+                    "type": "string",
+                    "description": "id вебхука из настроек проекта"
+                  }
+                },
+                "required": [
+                  "hookId"
+                ]
               }
             }
           }
@@ -7354,13 +8430,14 @@
           "Интеграции"
         ],
         "summary": "Курсы и котировки с открытых источников",
-        "description": "Не произвольный прокси: только https и четыре хоста (cbr-xml-daily.ru, api.coinbase.com, iss.moex.com, query1.finance.yahoo.com); редиректы на другие хосты и во внутреннюю сеть запрещены. Нужен вход, ответ кэшируется на 5 минут.",
+        "description": "Не произвольный прокси: только https и четыре хоста (cbr-xml-daily.ru, api.coinbase.com, iss.moex.com, query1.finance.yahoo.com); редиректы на другие хосты и во внутреннюю сеть запрещены. Нужен вход, ответ кэшируется на 5 минут. Тело и тип ответа — как у источника.",
         "operationId": "get_w_proxy",
         "parameters": [
           {
             "name": "url",
             "in": "query",
-            "required": false,
+            "required": true,
+            "description": "Адрес на одном из разрешённых хостов",
             "schema": {
               "type": "string"
             }
@@ -7372,7 +8449,8 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "description": "Ответ источника как есть",
+                  "type": "string"
                 }
               }
             }
@@ -7925,6 +9003,10 @@
                   "properties": {
                     "ok": {
                       "type": "boolean"
+                    },
+                    "secretAt": {
+                      "type": "integer",
+                      "description": "мс"
                     }
                   },
                   "required": [
@@ -7976,15 +9058,24 @@
           }
         },
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
                 "properties": {
-                  "key": {},
-                  "value": {}
-                }
+                  "key": {
+                    "type": "string",
+                    "description": "mailAccount/<id>, calAccount/<id> или model/<id>"
+                  },
+                  "value": {
+                    "type": "string",
+                    "description": "Секрет; пустое значение удаляет"
+                  }
+                },
+                "required": [
+                  "key"
+                ]
               }
             }
           }
@@ -8007,7 +9098,14 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "properties": {}
+                  "properties": {
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ]
                 }
               }
             }
@@ -8054,14 +9152,20 @@
           }
         },
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
                 "properties": {
-                  "key": {}
-                }
+                  "key": {
+                    "type": "string",
+                    "description": "mailAccount/<id>, calAccount/<id> или model/<id>"
+                  }
+                },
+                "required": [
+                  "key"
+                ]
               }
             }
           }
@@ -8885,7 +9989,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "online": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "userId": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "email": {
+                            "type": "string"
+                          },
+                          "task": {
+                            "type": "string",
+                            "description": "id задачи, над которой работает участник"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "online"
+                  ]
                 }
               }
             }
@@ -8932,15 +10062,24 @@
           }
         },
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
                 "properties": {
-                  "session": {},
-                  "leave": {},
-                  "task": {}
+                  "session": {
+                    "type": "string",
+                    "description": "Идентификатор вкладки"
+                  },
+                  "task": {
+                    "type": "string",
+                    "description": "id задачи, над которой работает пользователь"
+                  },
+                  "leave": {
+                    "type": "boolean",
+                    "description": "Покинул пространство"
+                  }
                 }
               }
             }
@@ -9871,7 +11010,7 @@
             "name": "url",
             "in": "query",
             "required": true,
-            "description": "Адрес, до 2000 символов",
+            "description": "Адрес страницы",
             "schema": {
               "type": "string"
             }
@@ -9883,7 +11022,25 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "image": {
+                      "type": "string"
+                    },
+                    "site": {
+                      "type": "string"
+                    },
+                    "icon": {
+                      "type": "string"
+                    }
+                  },
+                  "description": "Поля, которые удалось найти; пустой объект — ничего"
                 }
               }
             }
@@ -9937,7 +11094,20 @@
       "bearerAuth": {
         "type": "http",
         "scheme": "bearer",
-        "description": "Токен сеанса приложения или сервисный токен sat_… из POST /v1/w/service-tokens"
+        "description": "Токен сеанса приложения, сервисный токен sat_… (POST /v1/w/service-tokens) или access_token, выданный по OAuth2"
+      },
+      "oauth2": {
+        "type": "oauth2",
+        "description": "OAuth2, поток client credentials: клиент создаётся в Saturn (POST /v1/w/oauth-clients), access_token живёт 1 час и действует от имени создателя клиента.",
+        "flows": {
+          "clientCredentials": {
+            "tokenUrl": "/v1/oauth/token",
+            "scopes": {
+              "read": "Только чтение",
+              "write": "Чтение и запись"
+            }
+          }
+        }
       }
     },
     "schemas": {

@@ -37,7 +37,7 @@ function operation(r: Route) {
             ...query.map((q) => ({ name: q.name, in: 'query', required: !!q.required, ...(q.description ? { description: q.description } : {}), schema: (q as { schema?: object }).schema ?? { type: 'string' } })),
         ],
         responses: {
-            [status]: { description: 'Успех', content: { 'application/json': { schema: doc?.response ?? { type: 'object' } } } },
+            [status]: { description: 'Успех', content: { [doc?.mime ?? 'application/json']: { schema: doc?.response ?? { type: 'object' } } } },
             ...Object.fromEntries(Object.entries(errors).map(([code, text]) => [code, errorResponse(text)])),
         },
         ...(doc?.public ? { security: [] } : {}),
@@ -59,12 +59,16 @@ export function openApiSpec(routers: Router[]) {
     }
     return {
         openapi: '3.1.0',
-        info: { title: 'Saturn API', version: '1.0.0', description: 'Схема собирается автоматически из зарегистрированных маршрутов сервера.' },
+        info: { title: 'Saturn API', version: '1.1.0', description: 'Схема собирается автоматически из зарегистрированных маршрутов сервера. Интеграции: сервисные токены и OAuth2 (client credentials), выборка рабочих элементов, история, вложения, корзина, MCP.' },
         servers: [{ url: '/' }],
-        security: [{ bearerAuth: [] }],
+        security: [{ bearerAuth: [] }, { oauth2: ['read'] }, { oauth2: ['write'] }],
         paths: Object.fromEntries(Object.entries(paths).sort(([a], [b]) => a.localeCompare(b))),
         components: {
-            securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer', description: 'Токен сеанса приложения или сервисный токен sat_… из POST /v1/w/service-tokens' } },
+            securitySchemes: {
+                bearerAuth: { type: 'http', scheme: 'bearer', description: 'Токен сеанса приложения, сервисный токен sat_… (POST /v1/w/service-tokens) или access_token, выданный по OAuth2' },
+                oauth2: { type: 'oauth2', description: 'OAuth2, поток client credentials: клиент создаётся в Saturn (POST /v1/w/oauth-clients), access_token живёт 1 час и действует от имени создателя клиента.',
+                    flows: { clientCredentials: { tokenUrl: '/v1/oauth/token', scopes: { read: 'Только чтение', write: 'Чтение и запись' } } } },
+            },
             schemas: SCHEMAS,
         },
     };

@@ -202,3 +202,97 @@ test('корзина страниц: удалённая страница воз�
     await call(`/v1/w/trash/${last.id}/purge`, owner, {});
     assert.equal((await call('/v1/w/trash?kind=page', owner)).items.some((i: any) => i.itemId === 'trashed'), false);
 });
+
+test('MCP: проекты, элементы, история, запись по разрешению, корзина', async () => {
+    const { token } = await call('/v1/w/mcp/token', owner, {});
+    let n = 0;
+    const tool = async (name: string, args: object = {}) => {
+        const r = await fetch(base + '/v1/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: '2.0', id: ++n, method: 'tools/call', params: { name, arguments: args } }) });
+        const res = (await r.json()).result;
+        return { text: res.content[0].text as string, error: res.isError as boolean };
+    };
+    const list = await (await fetch(base + '/v1/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })).json();
+    for (const t of ['list_projects', 'list_items', 'get_item', 'item_history', 'create_item', 'update_item', 'add_comment', 'link_page', 'list_trash', 'restore_from_trash'])
+        assert.ok(list.result.tools.some((x: any) => x.name === t), t);
+
+    assert.match((await tool('list_projects')).text, /Счётчик \[MTR\]/);
+    const items = await tool('list_items', { project: 'MTR', query: 'Точность' });
+    assert.match(items.text, /MTR-1 \[requirement/);
+    const one = await tool('get_item', { key: 'MTR-1' });
+    assert.match(one.text, /Внешний идентификатор: REQ-001/);
+    assert.match((await tool('item_history', { key: 'MTR-1' })).text, /создал элемент/);
+    assert.equal((await tool('get_item', { key: 'NOPE-1' })).error, true);
+
+    // Запись запрещена, пока пользователь её не разрешил.
+    const denied = await tool('create_item', { project: 'MTR', title: 'От агента' });
+    assert.equal(denied.error, true);
+    assert.match(denied.text, /Запись запрещена/);
+    await call('/v1/w/records', owner, { kind: 'setting', id: 'mcp.write', data: { value: '1' } });
+    const made = await tool('create_item', { project: 'MTR', title: 'От агента', notes: 'через MCP', priority: 'high' });
+    assert.match(made.text, /Создан MTR-\d+/);
+    const key = /MTR-\d+/.exec(made.text)![0];
+    assert.match((await tool('update_item', { key, assignee: 'Анна Архитектор', status: 'progress' })).text, /статус progress/);
+    assert.match((await tool('get_item', { key })).text, /Исполнитель: Анна Архитектор/);
+    assert.match((await tool('add_comment', { key, text: 'Проверил агент' })).text, /добавлен/);
+    assert.match((await tool('list_comments', { key })).text, /Проверил агент/);
+    // Правила проекта действуют и для агента: неизвестное поле/тип отвергаются понятным текстом.
+    const bad = await tool('create_item', { project: 'MTR', title: 'x', type: 'нет-такого' });
+    assert.equal(bad.error, true);
+    // Документация и корзина.
+    const spec = (await call('/v1/w/pages/mcpdoc', owner, { spaceId: 'team', folderId: 'meter', title: 'Описание для агента', content: '{}' }));
+    assert.match((await tool('link_page', { key, page: 'mcpdoc' })).text, /связана/);
+    assert.match((await tool('item_pages', { key })).text, /Описание для агента/);
+    await call('/v1/w/records/delete', owner, { kind: 'task', id: (await call(`/v1/w/items/${key}`, owner)).id });
+    const trash = await tool('list_trash', { project: 'MTR', kind: 'task' });
+    assert.match(trash.text, new RegExp(key));
+    const id = /id: ([\w-]+),/.exec(trash.text.split('\n').find((l) => l.includes(key))!)![1];
+    assert.match((await tool('restore_from_trash', { id })).text, new RegExp(`${key} возвращена`));
+    assert.equal((await call(`/v1/w/items/${key}`, owner)).key, key);
+    void spec;
+});
+
+test('OAuth2 client credentials: обмен, право, срок, отзыв', async () => {
+    const client = await call('/v1/w/oauth-clients', owner, { name: 'Сервер сборки', scope: 'write', days: 30 });
+    assert.match(client.clientId, /^sc_/);
+    assert.match(client.clientSecret, /^scs_/);
+    const form = (o: Record<string, string>, headers: Record<string, string> = {}) => fetch(base + '/v1/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers }, body: new URLSearchParams(o).toString() });
+    // Неверные учётные данные и грант — ответы в формате RFC 6749.
+    const wrong = await form({ grant_type: 'client_credentials', client_id: client.clientId, client_secret: 'scs_bad' });
+    assert.equal(wrong.status, 401);
+    assert.equal((await wrong.json()).error, 'invalid_client');
+    const grant = await form({ grant_type: 'password', client_id: client.clientId, client_secret: client.clientSecret });
+    assert.equal(grant.status, 400);
+    assert.equal((await grant.json()).error, 'unsupported_grant_type');
+    // Тело формы и Basic-заголовок.
+    const viaBody = await (await form({ grant_type: 'client_credentials', client_id: client.clientId, client_secret: client.clientSecret })).json();
+    assert.equal(viaBody.token_type, 'Bearer');
+    assert.equal(viaBody.scope, 'write');
+    assert.ok(viaBody.expires_in > 3500 && viaBody.expires_in <= 3600);
+    const basic = 'Basic ' + Buffer.from(`${client.clientId}:${client.clientSecret}`).toString('base64');
+    const viaBasic = await (await form({ grant_type: 'client_credentials', scope: 'read' }, { authorization: basic })).json();
+    assert.equal(viaBasic.scope, 'read');
+    // Токен работает как сервисный: чтение — да, запись только у write.
+    assert.equal((await call('/v1/w/items?project=MTR&limit=1', viaBasic.access_token)).items.length, 1);
+    await assert.rejects(call('/v1/w/items', viaBasic.access_token, { project: 'MTR', title: 'x' }), { status: 403, code: 'service_read_only' });
+    assert.ok((await call('/v1/w/items', viaBody.access_token, { project: 'MTR', title: 'Через OAuth2' })).key);
+    // Клиенты видны без секрета, а выданные токены не засоряют список токенов.
+    assert.equal(JSON.stringify(await call('/v1/w/oauth-clients', owner)).includes('scs_'), false);
+    assert.equal((await call('/v1/w/service-tokens', owner)).tokens.some((t: any) => t.name.startsWith('OAuth')), false);
+    // Клиент сервисным токеном не управляется.
+    await assert.rejects(call('/v1/w/oauth-clients', viaBody.access_token), { status: 403 });
+    // Отзыв клиента гасит и выданные токены.
+    await call(`/v1/w/oauth-clients/${client.clientId}/revoke`, owner, {});
+    await assert.rejects(call('/v1/w/items', viaBody.access_token), { status: 401 });
+    assert.equal((await form({ grant_type: 'client_credentials', client_id: client.clientId, client_secret: client.clientSecret })).status, 401);
+});
+
+test('спецификация: все методы описаны, у тел запросов и ответов есть типы', async () => {
+    const spec = await (await fetch(base + '/v1/openapi.json')).json();
+    const ops = Object.entries(spec.paths).flatMap(([path, v]: [string, any]) => Object.entries(v).map(([method, op]: [string, any]) => ({ path, method, op })));
+    assert.deepEqual(ops.filter((o) => o.op['x-undocumented']).map((o) => `${o.method} ${o.path}`), []);
+    assert.deepEqual(ops.filter((o) => o.op.summary === `${o.method.toUpperCase()} ${o.path}`).map((o) => `${o.method} ${o.path}`), []);
+    const untyped = ops.filter((o) => { const props = o.op.requestBody?.content['application/json'].schema.properties; return props && Object.values(props).every((p: any) => !Object.keys(p).length); });
+    assert.deepEqual(untyped.map((o) => `${o.method} ${o.path}`), []);
+    assert.ok(spec.components.securitySchemes.oauth2.flows.clientCredentials.tokenUrl);
+    assert.ok(spec.paths['/v1/oauth/token'].post.security.length === 0);
+});
