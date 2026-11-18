@@ -8,6 +8,7 @@ import { fromMarkdown, toJson } from '../blocks.js';
 import { mail, useMail } from '../mail.js';
 import { recorder, startRecording, stopRecording, useRecorder } from '../meetings.js';
 import * as S from '../store.js';
+import * as W from '../workitems.js';
 import { highlighted, html, Icon, popover, relative, SaturnMascot, timeHM, toast, useInterval } from '../ui.js';
 import { open } from '../workspace.js';
 import { chooseWeather, degrees, locate, rates, RATES, searchPlaces, sky, system, tempColor, weather, weatherIcon, weatherPlace, weatherTitle } from './world.js';
@@ -423,6 +424,21 @@ export function useSqlQuery(sql, debounce = 120) {
   return result?.sql === sql ? result : { res: null, err: null };
 }
 
+const PRIORITY_ICON = { high: ['chevron-up', '#FF6B5C'], medium: ['equal', '#E0A21B'], low: ['chevron-down', '#4DA8FF'] };
+/** Ячейка задачи: у типа и приоритета — значок и подпись, как в списке задач. */
+const taskCell = (col, v, task) => {
+  if (col === 'type' && task) {
+    const m = W.typeMeta(W.typeOf(task), S.folder(task.projectId));
+    return html`<span class="w-ic-cell" style=${{ '--tc': m.color }}><${Icon} name=${m.icon} size=${13} />${m.title}</span>`;
+  }
+  if (col === 'priority' && PRIORITY_ICON[v]) {
+    const [icon, color] = PRIORITY_ICON[v];
+    return html`<span class="w-ic-cell" style=${{ '--tc': color }}><${Icon} name=${icon} size=${13} />${PRIORITY_LABELS[v]}</span>`;
+  }
+  return cell(col, v);
+};
+const openTaskRow = (task) => import('../tasks.js').then((m) => m.openTask(task));
+
 const DATE_COLS = new Set(['due', 'start', 'end', 'updated', 'created', 'last_seen', 'joined', 'at']);
 const cell = (col, v) => {
   if (v == null || v === '') return html`<span class="faint">—</span>`;
@@ -481,7 +497,12 @@ function MetricBody({ cfg, metric, size, sql }) {
   const shown = cols.length ? cols : res.columns;
   const limit = Number(cfg.rowLimit) || (size === 1 ? 4 : size === 2 ? 7 : 11);
   return html`<div class="w-body" style="overflow:auto"><table class="w-table"><thead><tr>${shown.map((c) => html`<th>${COLUMN_LABELS[c] || c}</th>`)}</tr></thead>
-    <tbody>${rows.slice(0, limit).map((r) => html`<tr>${shown.map((c) => html`<td class="ellipsis" style="max-width:220px">${cell(c, r[c])}</td>`)}</tr>`)}</tbody></table>
+    <tbody>${rows.slice(0, limit).map((r) => {
+      const task = r.task_id ? S.db.tasks.find((x) => x.id === r.task_id) : null;
+      const go = task ? () => openTaskRow(task) : null;
+      return html`<tr class=${go ? 'go' : ''} tabindex=${go ? 0 : null} role=${go ? 'link' : null} title=${go ? 'Открыть задачу' : null}
+        onClick=${go} onKeyDown=${go ? (e) => { if (e.key === 'Enter') go(); } : null}>${shown.map((c) => html`<td class="ellipsis" style="max-width:220px">${taskCell(c, r[c], task)}</td>`)}</tr>`;
+    })}</tbody></table>
     ${rows.length > limit ? html`<div class="faint small" style="margin-top:6px">показано ${Math.min(limit, rows.length)} из ${rows.length}</div>` : null}</div>`;
 }
 

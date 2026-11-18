@@ -434,6 +434,7 @@ function TaskHistory({ t, members, space }) {
     else if (e.type === 'project') { const p = e.to && S.folder(e.to); action = e.to ? html`перенёс(ла) в проект «${p?.name || '?'}»` : 'убрал(а) из проекта'; }
     else if (e.type === 'due') action = e.to ? html`изменил(а) срок: <b>${new Date(e.to).toLocaleDateString('ru', { day: 'numeric', month: 'long' })}</b>` : 'снял(а) срок';
     else if (e.type === 'comment') { action = 'добавил(а) комментарий'; quote = e.text; }
+    else if (e.type === 'automation') action = html`сработало условие таскфлоу${e.name ? html` «<b>${e.name}</b>»` : ''}`;
     else if (e.type === 'file') action = html`прикрепил(а) файл <b>${e.name}</b>`;
     else if (e.type === 'file.removed') action = html`убрал(а) файл <b>${e.name}</b>`;
     else if (e.type === 'field') {

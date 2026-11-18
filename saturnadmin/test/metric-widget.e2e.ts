@@ -59,6 +59,8 @@ test('своя метрика: конструктор и SQL на дашборд
         await expect(page.locator('.modal .w-table th')).toHaveText(['Код задачи', 'Тип задачи', 'Исполнитель', 'Приоритет', 'Автор', 'Создано']);
         await expect(page.locator('.modal .w-table tbody tr')).toHaveCount(1);
         await expect(page.locator('.modal .w-table tbody tr td').first()).toHaveText('SINT-1');
+        await expect(page.locator('.modal .w-table tbody tr.go .w-ic-cell svg')).toHaveCount(1); // значок типа задачи
+        await expect(page.locator('.modal .w-table tbody tr.go')).toHaveAttribute('role', 'link');
         await page.locator('.modal select', { hasText: '10' }).selectOption('3');
         await page.locator('.modal button.chip', { hasText: 'Автор' }).click();
         await expect(page.locator('.modal .w-table th')).toHaveCount(5);

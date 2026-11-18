@@ -48,7 +48,7 @@ const TASK_SELECT = `SELECT (SELECT f.code FROM folders f WHERE f.id = t.project
   (SELECT f.name FROM folders f WHERE f.id = t.project_id) AS project,
   COALESCE((SELECT m.name FROM members m WHERE m.id = t.assignee), '') AS assignee_name,
   COALESCE((SELECT m.name FROM members m WHERE m.id = t.creator), '') AS creator_name,
-  t.type, t.status, t.priority, t.due, t.start, t.created, t.updated FROM tasks t`;
+  t.type, t.status, t.priority, t.due, t.start, t.created, t.updated, t.id AS task_id FROM tasks t`;
 
 /** Колонки таблицы задач: доступные для выбора и набор по умолчанию (код, тип, исполнитель, приоритет, автор, создана). */
 export const TASK_COLUMNS = ['key', 'title', 'type', 'status', 'assignee_name', 'priority', 'creator_name', 'created', 'due', 'start', 'updated', 'project'];
