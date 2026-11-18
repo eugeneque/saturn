@@ -1,4 +1,5 @@
 import type { Route, Router } from './http.ts';
+import { DOCS, SCHEMAS } from './openapi-docs.ts';
 
 /**
  * OpenAPI 3.1 из реестра маршрутов. Пути, методы и параметры пути берутся из регистрации `router.on(...)`;
@@ -12,39 +13,38 @@ const TAGS: [string, string][] = [
     ['/v1/mcp', 'MCP'],
 ];
 
-/** Ручные описания: `'METHOD /path'` → краткое описание. */
-const DOCS: Record<string, string> = {
-    'GET /v1/w/invites': 'Ожидающие приглашения текущего пользователя',
-    'POST /v1/w/invites': 'Пригласить участника в пространство',
-    'POST /v1/w/invites/:id/respond': 'Принять или отклонить приглашение',
-    'POST /v1/w/pages/:id/merge': 'Сохранить страницу трёхсторонним слиянием; 409 edit_conflict при конфликте',
-    'GET /v1/w/pages/:id/comments': 'Комментарии страницы',
-    'POST /v1/w/pages/:id/comments': 'Добавить комментарий или ответ',
-};
-
 const tagOf = (path: string) => TAGS.find(([p]) => path.startsWith(p))?.[1] ?? (path.startsWith('/v1/w/') ? 'Рабочее пространство' : 'API');
 const names = (src: string, re: RegExp) => [...new Set([...src.matchAll(re)].map((m) => m[1]))];
 
+const errorResponse = (description: string) => ({ description, content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } });
+const ERRORS: Record<number, string> = { 400: 'Неверный запрос', 401: 'Нет входа или токен недействителен', 403: 'Нет прав', 404: 'Не найдено' };
+
 function operation(r: Route) {
     const src = r.handler.toString();
+    const doc = DOCS[`${r.method} ${r.path}`];
     const body = names(src, /\bbody\.(\w+)/g);
-    const query = names(src, /searchParams\.get\(\s*['"](\w+)['"]/g);
+    const query = doc?.query ?? names(src, /searchParams\.get\(\s*['"](\w+)['"]/g).map((name) => ({ name, description: '', required: false }));
+    const errors = { ...ERRORS, ...(doc?.errors ?? {}) };
+    if (doc?.public) delete errors[401];
+    const status = doc?.status ?? 200;
     const op: Record<string, unknown> = {
-        tags: [tagOf(r.path)],
-        summary: DOCS[`${r.method} ${r.path}`] ?? `${r.method} ${r.path}`,
+        tags: [doc?.tag ?? tagOf(r.path)],
+        summary: doc?.summary ?? `${r.method} ${r.path}`,
+        ...(doc?.description ? { description: doc.description } : {}),
         operationId: `${r.method.toLowerCase()}_${r.path.replace(/^\/v1\//, '').replace(/[/:]+/g, '_').replace(/_$/, '')}`,
         parameters: [
             ...r.keys.map((name) => ({ name, in: 'path', required: true, schema: { type: 'string' } })),
-            ...query.map((name) => ({ name, in: 'query', required: false, schema: { type: 'string' } })),
+            ...query.map((q) => ({ name: q.name, in: 'query', required: !!q.required, ...(q.description ? { description: q.description } : {}), schema: (q as { schema?: object }).schema ?? { type: 'string' } })),
         ],
         responses: {
-            200: { description: 'Успех', content: { 'application/json': { schema: { type: 'object' } } } },
-            400: { $ref: '#/components/responses/Error' }, 401: { $ref: '#/components/responses/Error' },
-            403: { $ref: '#/components/responses/Error' }, 404: { $ref: '#/components/responses/Error' },
+            [status]: { description: 'Успех', content: { 'application/json': { schema: doc?.response ?? { type: 'object' } } } },
+            ...Object.fromEntries(Object.entries(errors).map(([code, text]) => [code, errorResponse(text)])),
         },
+        ...(doc?.public ? { security: [] } : {}),
+        ...(doc ? {} : { 'x-undocumented': true }),
     };
-    if (r.method !== 'GET') {
-        op.requestBody = { required: false, content: { 'application/json': { schema: { type: 'object', properties: Object.fromEntries(body.map((k) => [k, {}])) } } } };
+    if (r.method !== 'GET' && (doc?.body || body.length)) {
+        op.requestBody = { required: !!doc?.body, content: { 'application/json': { schema: doc?.body ?? { type: 'object', properties: Object.fromEntries(body.map((k) => [k, {}])) } } } };
     }
     return op;
 }
@@ -64,8 +64,8 @@ export function openApiSpec(routers: Router[]) {
         security: [{ bearerAuth: [] }],
         paths: Object.fromEntries(Object.entries(paths).sort(([a], [b]) => a.localeCompare(b))),
         components: {
-            securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer' } },
-            responses: { Error: { description: 'Ошибка', content: { 'application/json': { schema: { type: 'object', properties: { error: { type: 'string' }, code: { type: 'string' } }, required: ['error'] } } } } },
+            securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer', description: 'Токен сеанса приложения или сервисный токен sat_… из POST /v1/w/service-tokens' } },
+            schemas: SCHEMAS,
         },
     };
 }

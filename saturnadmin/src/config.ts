@@ -23,6 +23,8 @@ export const config = {
     betaDays: Number(env.BETA_DEFAULT_DAYS ?? 90),
     timeZone: env.DISPLAY_TZ ?? 'Europe/Moscow',
     /** Папка saturnweb для разработки: сервер сам отдаёт /app/. На боевом сервере веб-версию отдаёт Caddy. */
+    /** FILES_SIGNED=1: /v1/f/{id} отдаёт файл только с Bearer-токеном, у которого есть доступ, или по подписанной ссылке с сроком. */
+    signedFiles: env.FILES_SIGNED === '1',
     webDir: env.WEB_DIR ? resolve(env.WEB_DIR) : '',
 };
 

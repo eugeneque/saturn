@@ -3,6 +3,7 @@ import { config, isAdminEmail } from './config.ts';
 import { email, HttpError, json, limit, Router, str, type Ctx } from './http.ts';
 import { issueLicense, publicKeyRaw } from './license.ts';
 import { loginMail, sendMail } from './mail.ts';
+import { checkServiceAccess, findServiceToken, SERVICE_PREFIX, type ServiceToken } from './service-tokens.ts';
 import { applyBeta, betaRequest, ensureUser, getUser, planStatus, setProfile, touchUser, userByEmail, type User } from './store.ts';
 
 /**
@@ -17,8 +18,17 @@ const platform = (v: unknown) => {
     return PLATFORMS.has(p) ? p : '';
 };
 
-export function appUser(c: Ctx): { user: User; token: string } {
+export function appUser(c: Ctx): { user: User; token: string; service?: ServiceToken } {
     const token = bearer(c.req.headers.authorization);
+    // Сервисный токен интеграции: от имени выпустившего, но только на разрешённые методы и с ограничением по праву.
+    if (token?.startsWith(SERVICE_PREFIX)) {
+        const t = findServiceToken(token);
+        const user = t && getUser(t.user_id);
+        if (!t || !user) throw new HttpError(401, 'Токен недействителен или отозван');
+        if (user.blocked) throw new HttpError(403, 'Аккаунт заблокирован');
+        checkServiceAccess(t, c.req.method ?? 'GET', c.url.pathname);
+        return { user, token, service: t };
+    }
     const s = findSession(token, 'app');
     const user = s && getUser(s.subject);
     if (!user) throw new HttpError(401, 'Нужно войти заново');

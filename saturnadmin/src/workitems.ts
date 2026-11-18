@@ -160,6 +160,8 @@ export interface Ctx {
     children?: (id: string) => Record<string, any>[];
     /** Участник пространства (для полей «пользователь»). */
     isMember: (id: string) => boolean;
+    /** Страница, доступная пользователю: для связи «задача ↔ документация». */
+    page?: (id: string) => { spaceId: string } | undefined;
 }
 
 const empty = (v: unknown) => v == null || v === '' || (Array.isArray(v) && !v.length);
@@ -506,6 +508,17 @@ export function checkWorkItem(old: Record<string, any> | undefined, next: Record
         return [{ type: kind, to }];
     });
 
+    // Документация: страницы того же пространства, на которые ссылается элемент. Новые ссылки проверяются, прежние остаются.
+    const pageLinks = next.pageLinks === undefined ? old?.pageLinks || [] : next.pageLinks;
+    if (!Array.isArray(pageLinks)) throw new HttpError(400, 'Ссылки на страницы — список');
+    const had = new Set<string>(Array.isArray(old?.pageLinks) ? old!.pageLinks : []);
+    next.pageLinks = [...new Set<string>(pageLinks.map(String).filter(Boolean))].slice(0, 100).filter((id) => {
+        if (had.has(id)) return true;
+        const page = ctx.page?.(id);
+        if (!page || page.spaceId !== (next.spaceId ?? old?.spaceId)) throw new HttpError(400, 'Страница не найдена в пространстве элемента');
+        return true;
+    });
+
     // Версия и категория — из настроек проекта задачи.
     for (const [key, list, label] of [['versionId', p?.versions, 'Версия'], ['categoryId', p?.categories, 'Категория']] as const) {
         const v = next[key] === undefined ? old?.[key] ?? null : next[key] || null;
@@ -545,11 +558,11 @@ const statusName = (id: string, p: Project | null) => p?.statuses?.find((x) => x
 
 export const BUILTIN_LABELS: Record<string, string> = {
     notes: 'Описание', assignee: 'Исполнитель', due: 'Срок', start: 'Начало', priority: 'Приоритет',
-    versionId: 'Версия', categoryId: 'Категория', parentId: 'Родитель', templateId: 'Шаблон', title: 'Название', type: 'Тип', tags: 'Теги', relations: 'Связи',
+    versionId: 'Версия', categoryId: 'Категория', parentId: 'Родитель', templateId: 'Шаблон', title: 'Название', type: 'Тип', tags: 'Теги', relations: 'Связи', pageLinks: 'Страницы',
 };
 
 /** Поля, изменения которых пишутся в историю как «поле: было → стало». */
-export const TRACKED = ['title', 'notes', 'type', 'templateId', 'priority', 'tags', 'start', 'parentId', 'versionId', 'categoryId', 'relations'];
+export const TRACKED = ['title', 'notes', 'type', 'templateId', 'priority', 'tags', 'start', 'parentId', 'versionId', 'categoryId', 'relations', 'pageLinks'];
 
 /** События истории по каждому полю (кроме тех, что история уже пишет отдельно: статус, исполнитель, проект, срок). */
 export function fieldChanges(old: Record<string, any>, next: Record<string, any>) {

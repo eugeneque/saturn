@@ -423,7 +423,7 @@ function saveTask(t) {
   taskSeq.set(t.id, seq);
   return putRecord('task', t, t.sort).then((r) => {
     if (!r || taskSeq.get(t.id) !== seq) return;
-    for (const k of ['number', 'history', 'comments', 'files', 'status', 'done', 'assignee', 'type', 'fields', 'relations', 'parentId', 'versionId', 'categoryId', 'start']) t[k] = r[k];
+    for (const k of ['number', 'history', 'comments', 'files', 'status', 'done', 'assignee', 'type', 'fields', 'relations', 'pageLinks', 'parentId', 'versionId', 'categoryId', 'start']) t[k] = r[k];
     changed();
   });
 }
@@ -453,6 +453,14 @@ export function deleteTask(id) {
   changed(); deleteRecord('task', id);
 }
 export const taskById = (id) => db.tasks.find((t) => t.id === id);
+
+// MARK: - Корзина проекта и документация задачи
+/** Удалённые задачи и страницы проекта (поле kind): сервер хранит их 30 дней. */
+export const projectTrash = (projectId) => api(`/v1/w/trash?project=${encodeURIComponent(projectId)}`);
+export async function restoreFromTrash(id) { const t = await api(`/v1/w/trash/${encodeURIComponent(id)}/restore`, {}); await reload(); return t; }
+export const purgeFromTrash = (id) => api(`/v1/w/trash/${encodeURIComponent(id)}/purge`, {});
+/** Страницы, связанные с задачей: явные ссылки и упоминания #task:КЛЮЧ в тексте страниц. */
+export const taskPages = (taskId) => api(`/v1/w/items/${encodeURIComponent(taskId)}/pages`);
 
 // MARK: - Пространство: участники и доступ к проектам (только создатель)
 export const spaceAccess = (id) => api(`/v1/w/spaces/${encodeURIComponent(id)}/access`);

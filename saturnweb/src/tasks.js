@@ -6,7 +6,7 @@ import { upload } from './api.js';
 import { fromMarkdown, toJson } from './blocks.js';
 import { newProjectDialog, projectSettings, spaceSettings } from './spacesettings.js';
 import * as S from './store.js';
-import { confirmBox, html, Icon, menu, modal, popover, promptBox, SectionHead, toast, useInterval } from './ui.js';
+import { confirmBox, html, Icon, menu, modal, popover, promptBox, relative, SectionHead, toast, useInterval } from './ui.js';
 import { tileColor, ProjectTile } from './project-tile.js';
 import { activeRoute, open, replace, useWorkspace } from './workspace.js';
 import * as W from './workitems.js';
@@ -608,7 +608,7 @@ function Drawer({ t, space, close, onConvert, readOnly, inline = false, onOpen }
       <${TaskAttachments} t=${t} readOnly=${readOnly} />
 
       <div class="tp-tabs" role="tablist" aria-label="Разделы задачи">
-        ${[['subs', 'Подзадачи', 'list-checks', subs.length], ['links', 'Связи', 'link', (t.relations || []).length + W.incoming(t).length + S.db.tasks.filter((x) => x.parentId === t.id).length], ['comments', 'Комментарии', 'message-square', comments.length], ['history', 'История', 'history', historyCount]].map(([id, title, icon, count]) => html`
+        ${[['subs', 'Подзадачи', 'list-checks', subs.length], ['links', 'Связи', 'link', (t.relations || []).length + W.incoming(t).length + S.db.tasks.filter((x) => x.parentId === t.id).length], ['docs', 'Документация', 'book-open', (t.pageLinks || []).length], ['comments', 'Комментарии', 'message-square', comments.length], ['history', 'История', 'history', historyCount]].map(([id, title, icon, count]) => html`
           <button key=${id} role="tab" aria-selected=${tab === id} class=${'tp-tab' + (tab === id ? ' on' : '')} onClick=${() => setTab(id)}>
             <${Icon} name=${icon} size=${13} /> ${title}${count ? html`<span class="cnt">${count}</span>` : null}
           </button>`)}
@@ -616,6 +616,7 @@ function Drawer({ t, space, close, onConvert, readOnly, inline = false, onOpen }
 
       ${tab === 'subs' ? html`<${SubtasksPanel} t=${t} readOnly=${readOnly} patch=${patch} />` : null}
       ${tab === 'links' ? html`<div role="tabpanel"><${W.RelationsPanel} t=${t} readOnly=${readOnly} patch=${patch} onOpen=${onOpen} /></div>` : null}
+      ${tab === 'docs' ? html`<${W.DocsPanel} t=${t} readOnly=${readOnly} patch=${patch} onOpenPage=${(p) => open({ type: 'page', id: p.id })} />` : null}
       ${tab === 'comments' ? html`<div role="tabpanel"><${TaskComments} t=${t} members=${members} readOnly=${readOnly} /></div>` : null}
       ${tab === 'history' ? html`<div role="tabpanel"><${TaskHistory} t=${t} members=${members} space=${space} /></div>` : null}
 
@@ -624,11 +625,67 @@ function Drawer({ t, space, close, onConvert, readOnly, inline = false, onOpen }
         <span class="grow"></span>
         <span class="task-dates">${t.created ? html`<span>Создана: ${whenLabel(t.created)}</span>` : null}${creator ? html`<span>· ${creator.name || creator.email}</span>` : null}</span>
         ${readOnly ? null : html`<button class="btn danger-ghost" title="Удалить задачу" onClick=${async () => {
-          if (await confirmBox('Удалить задачу?', `«${t.title}» будет удалена без возможности восстановления.`)) { S.deleteTask(t.id); close(); }
+          if (await confirmBox('Удалить задачу?', `«${t.title}» переместится в корзину проекта на 30 дней — её можно будет вернуть.`)) { S.deleteTask(t.id); close(); }
         }}><${Icon} name="trash-2" size=${14} /></button>`}
       </div>
     </div>
   </div>`;
+}
+
+// MARK: - Корзина проекта
+
+/** Корзина у каждого проекта своя: удалённые задачи лежат 30 дней с историей и комментариями и возвращаются с прежним ключом. */
+export const openTrash = (project) => modal((close) => html`<${TrashDialog} project=${project} close=${close} />`, { size: 'task' });
+
+function TrashDialog({ project, close }) {
+  const [items, setItems] = useState(null);
+  const [busy, setBusy] = useState('');
+  const [tab, setTab] = useState('task');
+  const [query, setQuery] = useState('');
+  const load = () => S.projectTrash(project.id).then((r) => setItems(r.items)).catch((e) => { toast(e.message || 'Не удалось загрузить корзину', true); setItems([]); });
+  useEffect(() => { load(); }, [project.id]);
+  // Один запрос ищет и среди задач, и среди страниц: ключ, название, кто удалил.
+  const words = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
+  const matches = (x) => words.every((w) => `${x.key || ''} ${x.title || ''} ${x.deletedBy?.name || ''}`.toLocaleLowerCase().includes(w));
+  const found = { task: (items || []).filter((x) => x.kind === 'task' && matches(x)), page: (items || []).filter((x) => x.kind === 'page' && matches(x)) };
+  // Если на открытой вкладке ничего нет, а на другой есть совпадения — переходим туда.
+  useEffect(() => {
+    if (words.length && !found[tab].length) { const other = tab === 'task' ? 'page' : 'task'; if (found[other].length) setTab(other); }
+  }, [query, items]);
+  const list = found[tab];
+  const restore = async (x) => {
+    setBusy(x.id);
+    try { const r = await S.restoreFromTrash(x.id); toast(x.kind === 'page' ? `Страница «${x.title || 'Без названия'}» возвращена` : `Задача ${r.key || ''} возвращена`); await load(); } catch (e) { toast(e.message || 'Не удалось вернуть', true); }
+    setBusy('');
+  };
+  const purge = async (x) => {
+    if (!await confirmBox('Удалить навсегда?', `«${x.title || 'Без названия'}» будет удалена из корзины без возможности восстановления.`, { ok: 'Удалить навсегда' })) return;
+    setBusy(x.id);
+    try { await S.purgeFromTrash(x.id); await load(); } catch (e) { toast(e.message || 'Не удалось удалить', true); }
+    setBusy('');
+  };
+  const daysLeft = (x) => Math.max(0, Math.ceil((x.expiresAt - Date.now()) / DAY));
+  const total = (items || []).filter((x) => x.kind === tab).length;
+  return html`<div class="modal-head"><div style="font-weight:600;font-size:15px">Корзина · ${project.name}</div>
+      <p class="muted small" style="margin:4px 0 10px">Удалённые задачи и страницы этого проекта хранятся 30 дней: задачи — с историей и комментариями, страницы — с содержимым.</p>
+      <input class="input" type="search" placeholder="Поиск по задачам и страницам" aria-label="Поиск в корзине" value=${query} onInput=${(e) => setQuery(e.target.value)} autofocus />
+      <div class="tp-tabs trash-tabs" role="tablist" aria-label="Что удалено">
+        ${[['task', 'Задачи', 'list-checks'], ['page', 'Страницы', 'file-text']].map(([id, title, icon]) => html`
+          <button key=${id} role="tab" aria-selected=${tab === id} class=${'tp-tab' + (tab === id ? ' on' : '')} onClick=${() => setTab(id)}>
+            <${Icon} name=${icon} size=${13} /> ${title}<span class="cnt">${found[id].length}</span></button>`)}
+      </div></div>
+    <div class="modal-body trash-list" role="tabpanel" aria-label=${tab === 'task' ? 'Удалённые задачи' : 'Удалённые страницы'}>
+      ${items === null ? html`<p class="muted small">Загрузка…</p>` : null}
+      ${items && !list.length ? html`<p class="muted small" style="margin:0">${words.length ? 'Ничего не найдено ни среди задач, ни среди страниц.' : total ? '' : tab === 'task' ? 'Удалённых задач нет.' : 'Удалённых страниц нет.'}</p>` : null}
+      ${list.map((x) => html`<div key=${x.id} class="trash-row" role="listitem">
+        ${x.kind === 'page' ? html`<${Icon} name="file-text" size=${15} />` : html`<span class="task-key">${x.key || '—'}</span>`}
+        <span class="trash-main"><span class="ellipsis trash-title" title=${x.title}>${x.title || 'Без названия'}</span>
+          <span class="muted small">Удалил ${x.deletedBy?.name || 'участник'} · ${relative(x.deletedAt)} · исчезнет через ${daysLeft(x)} дн.</span></span>
+        <button class="btn small" disabled=${busy === x.id} onClick=${() => restore(x)}><${Icon} name="undo-2" size=${13} /> Вернуть</button>
+        <button class="icon-btn" title="Удалить навсегда" aria-label="Удалить навсегда" disabled=${busy === x.id} onClick=${() => purge(x)}><${Icon} name="trash-2" size=${13} /></button>
+      </div>`)}
+    </div>
+    <div class="modal-foot"><button class="btn" onClick=${close}>Закрыть</button></div>`;
 }
 
 // MARK: - Шаблоны
@@ -1038,7 +1095,7 @@ function IssueDetail({ t, space, readOnly, onConvert, onOpen, onDeleted }) {
   const creator = creatorId ? members.find((m) => m.id === creatorId) : null;
   const type = W.typeMeta(W.typeOf(t), project);
   const counts = { comments: (t.comments || []).length, history: (t.history || []).length, subs: (t.subtasks || []).length,
-    links: (t.relations || []).length + W.incoming(t).length + S.db.tasks.filter((x) => x.parentId === t.id).length };
+    links: (t.relations || []).length + W.incoming(t).length + S.db.tasks.filter((x) => x.parentId === t.id).length, docs: (t.pageLinks || []).length };
   const transitions = W.transitionsOf(t);
   const person = (u, empty) => html`<span class="tp-who"><${MemberAvatar} user=${u} size=${22} /><span class="ellipsis">${u ? (u.name || u.email) : empty}</span></span>`;
   const comment = () => {
@@ -1071,7 +1128,7 @@ function IssueDetail({ t, space, readOnly, onConvert, onOpen, onDeleted }) {
         <button class="btn icon-only" title="Ещё" aria-label="Ещё" aria-haspopup="menu" onClick=${(e) => menu(e.currentTarget, [
           { label: 'Превратить в страницу', icon: 'file-plus', action: () => onConvert(t) },
           { label: 'Удалить задачу', icon: 'trash-2', danger: true, action: async () => {
-            if (await confirmBox('Удалить задачу?', `«${t.title}» будет удалена без возможности восстановления.`)) { S.deleteTask(t.id); onDeleted?.(); }
+            if (await confirmBox('Удалить задачу?', `«${t.title}» переместится в корзину проекта на 30 дней — её можно будет вернуть.`)) { S.deleteTask(t.id); onDeleted?.(); }
           } },
         ], { align: 'end', width: 220 })}><${Icon} name="ellipsis" size=${16} /></button>`}
     </div>
@@ -1109,7 +1166,7 @@ function IssueDetail({ t, space, readOnly, onConvert, onOpen, onDeleted }) {
         </section>
 
         <div class="tp-tabs is-tabs" role="tablist" aria-label="Разделы задачи">
-          ${[['comments', 'Комментарии', 'message-square'], ['history', 'История', 'history'], ['subs', 'Подзадачи', 'list-checks'], ['links', 'Связи', 'link']].map(([id, title, icon]) => html`
+          ${[['comments', 'Комментарии', 'message-square'], ['history', 'История', 'history'], ['subs', 'Подзадачи', 'list-checks'], ['links', 'Связи', 'link'], ['docs', 'Документация', 'book-open']].map(([id, title, icon]) => html`
             <button key=${id} role="tab" aria-selected=${tab === id} class=${'tp-tab' + (tab === id ? ' on' : '')} onClick=${() => setTab(id)}>
               <${Icon} name=${icon} size=${14} /> ${title}${counts[id] ? html`<span class="cnt">${counts[id]}</span>` : null}</button>`)}
         </div>
@@ -1117,6 +1174,7 @@ function IssueDetail({ t, space, readOnly, onConvert, onOpen, onDeleted }) {
         ${tab === 'history' ? html`<div role="tabpanel"><${TaskHistory} t=${t} members=${members} space=${space} /></div>` : null}
         ${tab === 'subs' ? html`<${SubtasksPanel} t=${t} readOnly=${ro} patch=${patch} />` : null}
         ${tab === 'links' ? html`<div role="tabpanel"><${W.RelationsPanel} t=${t} readOnly=${ro} patch=${patch} onOpen=${onOpen} /></div>` : null}
+        ${tab === 'docs' ? html`<${W.DocsPanel} t=${t} readOnly=${ro} patch=${patch} onOpenPage=${(p) => open({ type: 'page', id: p.id })} />` : null}
       </div>
 
       <aside class="is-side">
@@ -1260,6 +1318,7 @@ function Board({ space, project }) {
       : { label: myCount ? `Только мои задачи · ${myCount}` : 'Только мои задачи', icon: 'user', action: () => open({ type: 'tasks', id: project.id, mine: true }) },
     readOnly ? null : { label: 'Обложка', icon: 'image', items: coverItems },
     '-',
+    { label: 'Корзина', icon: 'trash-2', action: () => openTrash(project) },
     { label: 'Настройки проекта', icon: 'settings', action: () => projectSettings(project.id) },
   ].filter(Boolean), { align: 'end', width: 230 });
 

@@ -34,12 +34,15 @@ export interface FetchOptions {
     timeout?: number;
     /** Сколько байт ответа читать, остальное отбрасывается. */
     max?: number;
+    /** Если задан, на эти хосты разрешены и запрос, и редиректы — открытым прокси метод не становится. */
+    hosts?: string[];
 }
 
 /** fetch с проверкой каждого адреса (включая редиректы), таймаутом и ограничением размера ответа. */
 export async function safeFetch(input: string, o: FetchOptions = {}) {
     let url = new URL(input);
     for (let hop = 0; hop < 5; hop++) {
+        if (o.hosts && !o.hosts.includes(url.hostname)) throw new HttpError(400, 'Источник не разрешён');
         await assertPublic(url);
         const res = await fetch(url, {
             method: o.method ?? 'GET',

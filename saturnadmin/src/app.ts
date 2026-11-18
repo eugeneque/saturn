@@ -6,7 +6,8 @@ import './admin/database.ts';
 import { html, page } from './admin/html.ts';
 import { api } from './api.ts';
 import { config } from './config.ts';
-import { download, upload } from './files.ts';
+import { upload } from './files.ts';
+import { guardedDownload } from './integration.ts';
 import { link, LINK_HEADERS } from './link.ts';
 import { clientIp, HttpError, json, readBody, redirect, Router, type Ctx } from './http.ts';
 import './mailbox.ts';
@@ -17,6 +18,7 @@ import { ws } from './workspace.ts';
 import { origin } from './events.ts';
 import './discussion.ts';
 import './query.ts';
+import './integration.ts';
 import { openApiSpec } from './openapi.ts';
 
 const ASSETS: Record<string, [string, string]> = {
@@ -32,7 +34,7 @@ const ADMIN_HEADERS = {
 };
 
 /** Файлы веб-версии: загрузка с токеном, выдача — по длинной случайной ссылке. */
-const files = new Router().on('POST', '/v1/w/files', upload).on('GET', '/v1/f/:id', download);
+const files = new Router().on('POST', '/v1/w/files', upload).on('GET', '/v1/f/:id', guardedDownload);
 
 function routerFor(path: string) {
     if (path === '/v1/w/files' || path.startsWith('/v1/f/')) return files;

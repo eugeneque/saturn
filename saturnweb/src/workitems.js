@@ -1,7 +1,7 @@
 // Рабочие элементы проекта (по образцу OpenProject): типы со своим жизненным циклом, собственные поля,
 // иерархия и типизированные связи, версии, категории, сохранённые фильтры с группировкой, таблица с экспортом
 // (CSV, Excel, PDF). Диаграмма Ганта и прогноз — в src/planning.js. Правила проверяет сервер (saturnadmin/src/workitems.ts) — здесь их зеркало для интерфейса.
-import { useState } from '../vendor/preact-htm.js';
+import { useEffect, useState } from '../vendor/preact-htm.js';
 import { api } from './api.js';
 import * as S from './store.js';
 import { confirmBox, html, Icon, menu, popover, promptBox, toast, Toggle } from './ui.js';
@@ -407,6 +407,48 @@ export function RelationsPanel({ t, readOnly, patch, onOpen }) {
   </div>`;
 }
 
+/** Выбор страницы пространства по названию. */
+function pickPage(anchor, { spaceId, exclude = [], onPick }) {
+  popover(anchor, (close) => html`<${PagePicker} spaceId=${spaceId} exclude=${exclude} onPick=${(p) => { close(); onPick(p); }} />`, { width: 340 });
+}
+function PagePicker({ spaceId, exclude, onPick }) {
+  const [q, setQ] = useState('');
+  const words = q.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
+  const list = S.db.pages.filter((p) => p.spaceId === spaceId && !exclude.includes(p.id) && words.every((w) => (p.title || 'Без названия').toLocaleLowerCase().includes(w))).slice(0, 30);
+  return html`<div class="col wi-picker">
+    <input class="input" autofocus placeholder="Страница: название" aria-label="Найти страницу" value=${q} onInput=${(e) => setQ(e.target.value)}
+      onKeyDown=${(e) => { if (e.key === 'Enter' && list[0]) onPick(list[0]); }} />
+    <div class="wi-picker-list">${list.map((p) => html`<button key=${p.id} class="mi" onClick=${() => onPick(p)}>
+      <${Icon} name="file-text" size=${14} /><span class="ellipsis grow">${p.title || 'Без названия'}</span></button>`)}
+      ${!list.length ? html`<p class="muted small" style="margin:6px">Ничего не найдено</p>` : null}</div>
+  </div>`;
+}
+
+/**
+ * Документация задачи: страницы, на которые задача ссылается (поле pageLinks), и страницы, где её ключ упомянут как #task:КЛЮЧ.
+ * Список собирает сервер — так видны упоминания и на страницах, которые не открыты на этом устройстве.
+ */
+export function DocsPanel({ t, readOnly, patch, onOpenPage }) {
+  const links = t.pageLinks || [];
+  const [pages, setPages] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    S.taskPages(t.id).then((r) => alive && setPages(r.pages)).catch(() => alive && setPages([]));
+    return () => { alive = false; };
+  }, [t.id, links.join(','), S.db.pages.length]);
+  const add = (anchor) => pickPage(anchor, { spaceId: t.spaceId, exclude: links, onPick: (p) => patch({ pageLinks: [...links, p.id] }) });
+  return html`<div class="wi-relations" role="tabpanel">
+    <div class="row"><b class="grow small">Документация · ${pages ? pages.length : links.length}</b>${readOnly ? null : html`<button class="btn small" onClick=${(e) => add(e.currentTarget)}><${Icon} name="plus" size=${12} /> Добавить страницу</button>`}</div>
+    ${(pages || []).map((p) => html`<div key=${p.id} class="wi-rel">
+      <${Icon} name="file-text" size=${14} />
+      <button class="wi-rel-link" onClick=${() => onOpenPage?.(p)}><span class="ellipsis">${p.title || 'Без названия'}</span></button>
+      <span class="muted small" title=${p.via === 'mention' ? 'Ключ задачи упомянут в тексте страницы' : p.via === 'both' ? 'Ссылка из задачи и упоминание на странице' : 'Ссылка из задачи'}>${p.via === 'mention' ? 'упоминание' : p.via === 'both' ? 'ссылка и упоминание' : 'ссылка'}</span>
+      ${readOnly || p.via === 'mention' ? null : html`<button class="icon-btn" title="Убрать ссылку" onClick=${() => patch({ pageLinks: links.filter((x) => x !== p.id) })}><${Icon} name="x" size=${11} /></button>`}
+    </div>`)}
+    ${pages && !pages.length ? html`<p class="muted small" style="margin:0">Документации нет. Добавьте страницу — или вставьте ключ ${S.taskKey(t) || 'задачи'} на странице, и она появится здесь.</p>` : null}
+  </div>`;
+}
+
 /** Подпись события истории «поле: было → стало». */
 export function fieldEventText(e, project, space) {
   const key = e.field || '';
@@ -424,10 +466,11 @@ export function fieldEventText(e, project, space) {
     if (key === 'categoryId') return category(project, v)?.name || 'категория удалена';
     if (key === 'parentId') { const p = S.taskById(v); return p ? `${S.taskKey(p)} ${p.title}`.trim() : 'элемент'; }
     if (key === 'tags') return [].concat(v).join(', ');
+    if (key === 'pageLinks') return [].concat(v).map((id) => S.page(id)?.title || 'страница').join(', ');
     if (key === 'relations') return [].concat(v).map((r) => `${RELATIONS[r.type]?.title || r.type} ${S.taskKey(S.taskById(r.to)) || '…'}`).join(', ');
     return String(v);
   };
-  return { name: { title: 'Название', notes: 'Описание', type: 'Тип', templateId: 'Шаблон', priority: 'Приоритет', tags: 'Теги', start: 'Начало', parentId: 'Родитель', versionId: 'Версия', categoryId: 'Категория', relations: 'Связи' }[key] || key,
+  return { name: { title: 'Название', notes: 'Описание', type: 'Тип', templateId: 'Шаблон', priority: 'Приоритет', tags: 'Теги', start: 'Начало', parentId: 'Родитель', versionId: 'Версия', categoryId: 'Категория', relations: 'Связи', pageLinks: 'Документация' }[key] || key,
     from: show(e.from), to: show(e.to) };
 }
 

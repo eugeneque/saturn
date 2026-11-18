@@ -207,7 +207,8 @@ function trackTask(old: Record<string, any> | undefined, next: Record<string, an
     next.done = isDone(next);
 }
 
-export function deleteRecord(userId: string, kind: string, id: string) {
+export function deleteRecord(userId: string, kind: string, id: string, actor = userId) {
+    if (kind === 'task') trashTask(userId, id, actor);
     if (kind === 'task') { const t = record(userId, 'task', id); if (t?.projectId) void deliver(projectOf(userId, t.projectId), 'task.deleted', { task: { id, key: taskKeyOf(userId, t), title: t.title } }); }
     const spaceId = kind === 'space' ? id : kind === 'folder' || kind === 'task' ? record(userId, kind, id)?.spaceId : undefined;
     if (spaceId) notifyDeleted(userId, String(spaceId), kind, id);
@@ -353,7 +354,7 @@ export function deletePage(userId: string, id: string, actor = userId) {
     assertPageWritable(userId, id, actor);
     logPageActivity(userId, id, 'page.deleted', actor);
     const old = pageRow(userId, id);
-    if (old) { notifyDeleted(userId, old.space_id, 'page', id); touch(pageAudience(userId, old)); }
+    if (old) { trashPage(userId, old, actor); notifyDeleted(userId, old.space_id, 'page', id); touch(pageAudience(userId, old)); }
     run('DELETE FROM w_pages WHERE user_id = ? AND id = ?', userId, id);
     run('DELETE FROM w_page_shares WHERE owner_id = ? AND page_id = ?', userId, id);
     run('DELETE FROM w_page_grants WHERE owner_id = ? AND page_id = ?', userId, id);
@@ -385,7 +386,7 @@ function removeRecord(userId: string, kind: string, id: string, actor = userId) 
     } else if (kind === 'mailFolder') {
         run('UPDATE w_mail SET folder_id = NULL WHERE user_id = ? AND folder_id = ?', userId, id);
     }
-    deleteRecord(userId, kind, id);
+    deleteRecord(userId, kind, id, actor);
 }
 
 // MARK: - Поиск
@@ -543,7 +544,7 @@ function prepareTask(owner: string, userId: string, id: string, data: Record<str
     const members = space ? new Set(spaceUsers(owner, space)) : new Set([owner]);
     checkWorkItem(old, data, {
         id, actor: userId, project: project as any, manager: !space || isManager(owner, space, userId),
-        task: (x) => record(owner, 'task', x), children: (x) => records(owner, 'task').filter((t) => t.parentId === x), isMember: (x) => members.has(x),
+        task: (x) => record(owner, 'task', x), page: (x) => { try { const pr = pageRow(pageAccess(userId, x).owner, x); return pr ? { spaceId: pr.space_id } : undefined; } catch { return undefined; } }, children: (x) => records(owner, 'task').filter((t) => t.parentId === x), isMember: (x) => members.has(x),
     });
     if (!data.projectId) { delete data.number; return; }
     if (old && old.projectId === data.projectId && old.number) { data.number = old.number; return; }
@@ -1791,3 +1792,148 @@ ws.on('POST', '/v1/w/join/:token', c => {
     touch([...spaceUsers(l.owner_id, l.space_id), l.creator_id, user.id]);
     json(c.res, 200, { ok: true, spaceId: l.space_id, projectId: l.project_id });
 });
+
+// MARK: - Рабочие элементы для интеграций (items API)
+
+/** Рабочие элементы, видимые пользователю: свои и общих пространств в пределах доступных ему проектов. */
+export function visibleItems(userId: string) {
+    const out: { owner: string; task: Record<string, any> }[] = records(userId, 'task').map((task) => ({ owner: userId, task }));
+    for (const m of shared(userId)) {
+        const sc = scopeOf(m.owner_id, m.space_id, userId);
+        for (const task of records(m.owner_id, 'task'))
+            if (task.spaceId === m.space_id && (!sc.allowed || sc.allowed.includes(String(task.projectId)))) out.push({ owner: m.owner_id, task });
+    }
+    return out;
+}
+
+export const itemKey = (owner: string, t: Record<string, any>) => taskKeyOf(owner, t);
+export const itemProject = (owner: string, id: unknown) => projectOf(owner, id);
+
+/** Создание или частичное изменение элемента теми же проверками, что и `/v1/w/records` (роли, переходы, обязательные поля). */
+export function writeItem(userId: string, id: string, patch: Record<string, unknown>) {
+    const owner = taskOwner(userId, id, patch.spaceId);
+    const old = record(owner, 'task', id);
+    const { id: _id, sort: _s, updated: _u, key: _k, ...rest } = patch as Record<string, any>;
+    const data: Record<string, any> = old ? { ...old, ...rest, fields: rest.fields ? { ...(old.fields || {}), ...rest.fields } : old.fields } : { ...rest };
+    delete data.id; delete data.sort; delete data.updated;
+    // История, комментарии и файлы ведёт сервер; новые комментарии и файлы допускаются только в виде добавления.
+    if (!old) { delete data.history; delete data.comments; } else { data.history = old.history; if (rest.comments === undefined) data.comments = old.comments; if (rest.files === undefined) data.files = old.files; }
+    if (!data.spaceId) throw new HttpError(400, 'Нужно пространство (spaceId)');
+    tx(() => { prepareTask(owner, userId, id, data); putRecord(owner, 'task', id, data, undefined, userId); });
+    return { owner, task: record(owner, 'task', id)! };
+}
+
+// MARK: - Корзина задач
+
+/** Удалённая задача хранится целиком (с историей и комментариями) 30 дней и может быть возвращена с прежним ключом. */
+db.exec(`CREATE TABLE IF NOT EXISTS w_trash (
+    id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, task_id TEXT NOT NULL,
+    space_id TEXT NOT NULL DEFAULT '', project_id TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', task_key TEXT NOT NULL DEFAULT '',
+    data TEXT NOT NULL, deleted_by TEXT NOT NULL, deleted_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS w_trash_owner ON w_trash(owner_id, deleted_at DESC);`);
+addColumn('w_trash', 'kind', "TEXT NOT NULL DEFAULT 'task'");
+export const TRASH_DAYS = 30;
+
+function trashTask(owner: string, id: string, actor: string) {
+    const t = record(owner, 'task', id);
+    if (!t) return;
+    const { id: _i, sort: _s, updated: _u, ...data } = t;
+    const now = Date.now();
+    run('DELETE FROM w_trash WHERE expires_at < ?', now);
+    run('INSERT INTO w_trash (id, owner_id, task_id, space_id, project_id, title, task_key, data, deleted_by, deleted_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        newId(), owner, id, String(t.spaceId || ''), String(t.projectId || ''), String(t.title || '').slice(0, 300), taskKeyOf(owner, t), JSON.stringify(data), actor, now, now + TRASH_DAYS * 86_400_000);
+}
+
+export interface TrashRow { kind: string; id: string; owner_id: string; task_id: string; space_id: string; project_id: string; title: string; task_key: string; deleted_by: string; deleted_at: number; expires_at: number }
+
+/** Корзина, видимая пользователю: своя и общих пространств в пределах доступных проектов. */
+export function trashFor(userId: string, kind?: string) {
+    run('DELETE FROM w_trash WHERE expires_at < ?', Date.now());
+    const cols = 'kind, id, owner_id, task_id, space_id, project_id, title, task_key, deleted_by, deleted_at, expires_at';
+    const out = all<TrashRow>(`SELECT ${cols} FROM w_trash WHERE owner_id = ? ORDER BY deleted_at DESC`, userId);
+    for (const m of shared(userId)) {
+        const sc = scopeOf(m.owner_id, m.space_id, userId);
+        out.push(...all<TrashRow>(`SELECT ${cols} FROM w_trash WHERE owner_id = ? AND space_id = ?`, m.owner_id, m.space_id).filter((r) => !sc.allowed || sc.allowed.includes(r.project_id)));
+    }
+    return out.filter((r) => !kind || r.kind === kind).sort((a, b) => b.deleted_at - a.deleted_at);
+}
+
+/** Возвращает задачу из корзины с прежними id, ключом и историей. Нужны права записи в проект; проект должен существовать. */
+export function restoreTask(userId: string, trashId: string) {
+    const row = trashFor(userId, 'task').find((r) => r.id === trashId);
+    if (!row) throw new HttpError(404, 'В корзине такой задачи нет');
+    const owner = row.owner_id;
+    const full = one<{ data: string }>('SELECT data FROM w_trash WHERE id = ?', trashId)!;
+    const data: Record<string, any> = JSON.parse(full.data);
+    if (record(owner, 'task', row.task_id)) throw new HttpError(409, 'Задача с таким идентификатором уже есть');
+    if (data.projectId && projectOf(owner, data.projectId)?.spaceId !== data.spaceId) throw new HttpError(409, 'Проект задачи удалён — вернуть её некуда');
+    assertRecordWritable(owner, 'task', row.task_id, data, userId);
+    // Номер, который успели занять (задача была последней), заменяется следующим свободным.
+    if (data.projectId && data.number && records(owner, 'task').some((t) => t.projectId === data.projectId && t.number === data.number)) {
+        data.number = records(owner, 'task').filter((t) => t.projectId === data.projectId).reduce((n, t) => Math.max(n, Number(t.number) || 0), 0) + 1;
+    }
+    const by = one<{ name: string; nickname: string; email: string }>('SELECT name, nickname, email FROM users WHERE id=?', userId);
+    data.history = [...(Array.isArray(data.history) ? data.history : []), { id: newId(), type: 'restored', at: Date.now(), by: { id: userId, name: by?.name || by?.nickname || by?.email || 'Участник' } }].slice(-500);
+    tx(() => {
+        run('DELETE FROM w_deleted WHERE user_id = ? AND kind = ? AND id = ?', owner, 'task', row.task_id);
+        run('INSERT INTO w_records (user_id, kind, id, data, sort, updated_at) VALUES (?, ?, ?, ?, ?, ?)', owner, 'task', row.task_id, JSON.stringify(data), Date.now(), Date.now());
+        run('DELETE FROM w_trash WHERE id = ?', trashId);
+    });
+    touch(recordAudience(owner, 'task', row.task_id, data));
+    return { owner, task: record(owner, 'task', row.task_id)! };
+}
+
+/** Окончательное удаление из корзины: удалившему, владельцу пространства и Модераторам. */
+export function purgeTrash(userId: string, trashId: string) {
+    const row = trashFor(userId).find((r) => r.id === trashId);
+    if (!row) throw new HttpError(404, 'В корзине такой задачи нет');
+    if (row.deleted_by !== userId && row.owner_id !== userId && !isManager(row.owner_id, row.space_id, userId)) throw new HttpError(403, 'Очистить корзину могут удаливший, Архитектор и Модераторы');
+    run('DELETE FROM w_trash WHERE id = ?', trashId);
+}
+
+// MARK: - Связь «задача ↔ документация»
+
+/** Страницы, связанные с задачей: явные ссылки (`pageLinks`) и упоминания `#task:КЛЮЧ` в тексте страниц пространства. */
+export function pagesOfTask(userId: string, owner: string, t: Record<string, any>) {
+    const key = taskKeyOf(owner, t).toUpperCase();
+    const space = String(t.spaceId || '');
+    const sc = scopeOf(owner, space, userId);
+    const out = new Map<string, { id: string; title: string; icon: string; via: 'link' | 'mention' | 'both' }>();
+    const add = (p: PageRow, via: 'link' | 'mention') => {
+        if (!sc.pageOk(p.folder_id)) return;
+        const prev = out.get(p.id);
+        out.set(p.id, { id: p.id, title: p.title, icon: p.icon, via: prev && prev.via !== via ? 'both' : via });
+    };
+    for (const id of Array.isArray(t.pageLinks) ? t.pageLinks : []) { const p = pageRow(owner, String(id)); if (p) add(p, 'link'); }
+    if (key) for (const p of all<PageRow>('SELECT * FROM w_pages WHERE user_id = ? AND space_id = ? AND content LIKE ?', owner, space, `%#task:%`))
+        if (contentLinks(p.content || '').tasks.includes(key)) add(p, 'mention');
+    return [...out.values()];
+}
+
+/** Удалённая страница: содержимое, название, значок и обложка хранятся целиком; комментарии страницы остаются в базе и вернутся вместе с ней. */
+function trashPage(owner: string, p: PageRow, actor: string) {
+    const project = scopeOf(owner, p.space_id, owner).projectOf(p.folder_id);
+    const now = Date.now();
+    run('DELETE FROM w_trash WHERE expires_at < ?', now);
+    const { content, ...meta } = p;
+    run("INSERT INTO w_trash (kind, id, owner_id, task_id, space_id, project_id, title, task_key, data, deleted_by, deleted_at, expires_at) VALUES ('page', ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)",
+        newId(), owner, p.id, p.space_id, project ?? '', p.title.slice(0, 300), JSON.stringify({ ...meta, content }), actor, now, now + TRASH_DAYS * 86_400_000);
+}
+
+/** Возвращает страницу из корзины на прежнее место; если папки уже нет — в корень проекта (или пространства). */
+export function restorePage(userId: string, trashId: string) {
+    const row = trashFor(userId, 'page').find((r) => r.id === trashId);
+    if (!row) throw new HttpError(404, 'В корзине такой страницы нет');
+    const owner = row.owner_id;
+    const d: Record<string, any> = JSON.parse(one<{ data: string }>('SELECT data FROM w_trash WHERE id = ?', trashId)!.data);
+    if (!record(owner, 'space', row.space_id)) throw new HttpError(409, 'Пространство удалено — вернуть страницу некуда');
+    if (pageRow(owner, row.task_id)) throw new HttpError(409, 'Страница с таким идентификатором уже есть');
+    let folder: string | null = d.folder_id || null;
+    if (folder && !record(owner, 'folder', folder)) folder = row.project_id && record(owner, 'folder', row.project_id) ? row.project_id : null;
+    const meta = tx(() => {
+        const m = savePage(owner, row.task_id, { spaceId: d.space_id, folderId: folder, title: d.title, icon: d.icon, cover: d.cover, content: d.content, sort: d.sort, created: d.created_at }, d.updated_at, userId);
+        run('DELETE FROM w_trash WHERE id = ?', trashId);
+        return m;
+    });
+    return meta;
+}

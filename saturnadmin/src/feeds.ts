@@ -120,7 +120,7 @@ export async function proxy(raw: string): Promise<[Buffer, string]> {
     if (url.protocol !== 'https:' || !PROXY_HOSTS.includes(url.hostname)) throw new Error('host');
     const hit = proxied.get(raw);
     if (hit && Date.now() - hit.at < 5 * 60_000) return [hit.body, hit.type];
-    const r = await safeFetch(raw, { timeout: 15_000, max: 2 * 1024 * 1024 });
+    const r = await safeFetch(raw, { timeout: 15_000, max: 2 * 1024 * 1024, hosts: PROXY_HOSTS });
     const type = r.headers.get('content-type') ?? 'application/json';
     if (r.status < 400) {
         proxied.set(raw, { at: Date.now(), body: r.body, type });

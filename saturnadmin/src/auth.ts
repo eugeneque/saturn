@@ -145,3 +145,6 @@ export const deleteSession = (token: string) => run('DELETE FROM sessions WHERE 
 export function bearer(header: string | undefined) {
     return header?.startsWith('Bearer ') ? header.slice(7).trim() : undefined;
 }
+
+/** Подпись короткоживущих ссылок на файлы: HMAC от секрета сервера. */
+export const signValue = (value: string) => createHmac('sha256', secret).update('sig:' + value).digest('base64url').slice(0, 32);
