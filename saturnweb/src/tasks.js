@@ -435,6 +435,11 @@ function TaskHistory({ t, members, space }) {
     else if (e.type === 'due') action = e.to ? html`изменил(а) срок: <b>${new Date(e.to).toLocaleDateString('ru', { day: 'numeric', month: 'long' })}</b>` : 'снял(а) срок';
     else if (e.type === 'comment') { action = 'добавил(а) комментарий'; quote = e.text; }
     else if (e.type === 'automation') action = html`сработало условие таскфлоу${e.name ? html` «<b>${e.name}</b>»` : ''}`;
+    else if (e.type === 'link' || e.type === 'link.removed') {
+      const x = S.taskById(e.item), kind = W.RELATIONS[e.rel]?.back || 'связь';
+      const who2 = x ? html`<b>${S.taskKey(x)} ${x.title}</b>${x.projectId !== t.projectId ? html` (${S.folder(x.projectId)?.name || 'другой проект'})` : null}` : html`<i>элемент недоступного проекта</i>`;
+      action = html`${e.type === 'link' ? 'появилась связь' : 'снята связь'} «${kind}»: ${who2}`;
+    }
     else if (e.type === 'file') action = html`прикрепил(а) файл <b>${e.name}</b>`;
     else if (e.type === 'file.removed') action = html`убрал(а) файл <b>${e.name}</b>`;
     else if (e.type === 'field') {

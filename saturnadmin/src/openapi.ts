@@ -59,7 +59,7 @@ export function openApiSpec(routers: Router[]) {
     }
     return {
         openapi: '3.1.0',
-        info: { title: 'Saturn API', version: '1.1.0', description: 'Схема собирается автоматически из зарегистрированных маршрутов сервера. Интеграции: сервисные токены и OAuth2 (client credentials), выборка рабочих элементов, история, вложения, корзина, MCP.' },
+        info: { title: 'Saturn API', version: '1.2.0', description: 'Схема собирается автоматически из зарегистрированных маршрутов сервера. Интеграции: сервисные токены и OAuth2 (client credentials), выборка рабочих элементов со связями и фильтрами, матрица трассировки, история, вложения, корзина, MCP.' },
         servers: [{ url: '/' }],
         security: [{ bearerAuth: [] }, { oauth2: ['read'] }, { oauth2: ['write'] }],
         paths: Object.fromEntries(Object.entries(paths).sort(([a], [b]) => a.localeCompare(b))),

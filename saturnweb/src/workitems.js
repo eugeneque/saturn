@@ -381,8 +381,10 @@ export function FieldInput({ f, value, space, readOnly, onChange }) {
 export const incoming = (t) => S.db.tasks.flatMap((x) => (x.relations || []).filter((r) => r.to === t.id).map((r) => ({ type: r.type, from: x })));
 
 export function RelationsPanel({ t, readOnly, patch, onOpen }) {
+  // Элемент вне доступных проектов не раскрывается: видно только, что связь есть.
   const out = (t.relations || []).map((r) => ({ ...r, item: S.taskById(r.to), label: RELATIONS[r.type]?.title }));
-  const back = incoming(t).map((r) => ({ type: r.type, item: r.from, label: RELATIONS[r.type]?.back, back: true }));
+  const back = [...incoming(t).map((r) => ({ type: r.type, item: r.from, label: RELATIONS[r.type]?.back, back: true })),
+    ...(S.db.closedLinks[t.id] || []).map((r) => ({ type: r.type, item: null, label: RELATIONS[r.type]?.back, back: true }))];
   const children = S.db.tasks.filter((x) => x.parentId === t.id);
   const add = (anchor) => menu(anchor, Object.entries(RELATIONS).map(([type, m]) => ({ label: m.title + '…', icon: m.icon, action: () =>
     pickItem(anchor, { spaceId: t.spaceId, exclude: [t.id], title: m.title, onPick: (x) => patch({ relations: [...(t.relations || []), { type, to: x.id }] }) }) })));
@@ -393,7 +395,7 @@ export function RelationsPanel({ t, readOnly, patch, onOpen }) {
     <${TypeBadge} t=${x} />
     <button class="wi-rel-link" onClick=${() => onOpen?.(x)}><span class="task-key">${S.taskKey(x)}</span><span class="ellipsis">${x.title}</span></button>
     <${StatusDot} t=${x} />
-    ${x.projectId !== t.projectId ? html`<span class="muted small" title="Другой проект">${S.folder(x.projectId)?.name || ''}</span>` : null}
+    ${x.projectId !== t.projectId ? html`<span class="muted small" title="Связь с другим проектом">${S.folder(x.projectId)?.name || ''}</span>` : null}
     ${extra}
   </div>`;
   return html`<div class="wi-relations">
@@ -402,7 +404,10 @@ export function RelationsPanel({ t, readOnly, patch, onOpen }) {
     ${!children.length ? html`<p class="muted small" style="margin:0">Нет — разбейте элемент на части или детализируйте требование.</p>` : null}
     <div class="row" style="margin-top:10px"><b class="grow small">Связи · ${out.length + back.length}</b>${readOnly ? null : html`<button class="btn small" onClick=${(e) => add(e.currentTarget)}><${Icon} name="link" size=${12} /> Связать</button>`}</div>
     ${[...out, ...back].map((r, i) => r.item ? html`<div key=${i} class="wi-rel-group"><span class="wi-rel-kind">${r.label}</span>
-      ${item(r.item, readOnly || r.back ? null : html`<button class="icon-btn" title="Удалить связь" onClick=${() => patch({ relations: (t.relations || []).filter((x) => !(x.type === r.type && x.to === r.to)) })}><${Icon} name="x" size=${11} /></button>`)}</div>` : null)}
+      ${item(r.item, readOnly || r.back ? null : html`<button class="icon-btn" title="Удалить связь" onClick=${() => patch({ relations: (t.relations || []).filter((x) => !(x.type === r.type && x.to === r.to)) })}><${Icon} name="x" size=${11} /></button>`)}</div>`
+      : html`<div key=${i} class="wi-rel-group"><span class="wi-rel-kind">${r.label}</span>
+        <div class="wi-rel" title="Элемент в проекте, к которому у вас нет доступа"><${Icon} name="lock-keyhole" size=${14} /><span class="muted grow">Недоступный элемент</span>
+          ${readOnly || r.back ? null : html`<button class="icon-btn" title="Удалить связь" onClick=${() => patch({ relations: (t.relations || []).filter((x) => !(x.type === r.type && x.to === r.to)) })}><${Icon} name="x" size=${11} /></button>`}</div></div>`)}
     ${!out.length && !back.length ? html`<p class="muted small" style="margin:0">Связей нет. Например: требование → тест-прогон, который его проверяет; дефект → исправляющая задача.</p>` : null}
   </div>`;
 }

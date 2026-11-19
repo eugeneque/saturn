@@ -156,6 +156,8 @@ export interface Ctx {
     project: Project | null;
     /** Задачи владельца пространства: для проверки родителя и связей. */
     task: (id: string) => Record<string, any> | undefined;
+    /** Может ли автор правки читать элемент: новая связь возможна только с доступным ему проектом. */
+    canRead?: (t: Record<string, any>) => boolean;
     /** Потомки элемента: для проверки иерархии при смене типа. */
     children?: (id: string) => Record<string, any>[];
     /** Участник пространства (для полей «пользователь»). */
@@ -496,6 +498,8 @@ export function checkWorkItem(old: Record<string, any> | undefined, next: Record
     const rels = next.relations === undefined ? old?.relations || [] : next.relations;
     if (!Array.isArray(rels)) throw new HttpError(400, 'Связи — список');
     const seen = new Set<string>();
+    // Прежние связи остаются, даже если проект цели стал недоступен; новые — только с доступными автору проектами.
+    const hadRel = new Set<string>((old?.relations || []).map((r: any) => `${r?.type}:${r?.to}`));
     next.relations = rels.slice(0, 200).flatMap((r: any) => {
         const kind = String(r?.type), to = String(r?.to || '');
         if (!RELATIONS.includes(kind)) throw new HttpError(400, 'Неизвестный тип связи');
@@ -503,7 +507,9 @@ export function checkWorkItem(old: Record<string, any> | undefined, next: Record
         if (!to || seen.has(key)) return [];
         if (to === ctx.id) throw new HttpError(400, 'Элемент нельзя связать с самим собой');
         const target = ctx.task(to);
-        if (!target || target.spaceId !== (next.spaceId ?? old?.spaceId)) throw new HttpError(400, 'Связанный элемент не найден');
+        // Удалённый элемент: старая связь молча снимается, новая невозможна.
+        if (!target && hadRel.has(key)) return [];
+        if (!target || target.spaceId !== (next.spaceId ?? old?.spaceId) || (!hadRel.has(key) && ctx.canRead && !ctx.canRead(target))) throw new HttpError(400, 'Связанный элемент не найден');
         seen.add(key);
         return [{ type: kind, to }];
     });

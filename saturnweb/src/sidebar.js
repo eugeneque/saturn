@@ -17,7 +17,7 @@ import { isMeetingPage } from './meetings.js';
 import { DATABASE } from './seed.js';
 import { newProjectDialog, removeFolder, spaceSettings, projectSettings, SpaceIcon } from './spacesettings.js';
 import * as S from './store.js';
-import { highlighted, html, Icon, menu, modal, Mono, Moment, popover, Toggle } from './ui.js';
+import { highlighted, html, Icon, menu, modal, Mono, Moment, popover, promptBox, Toggle } from './ui.js';
 import { activeRoute, open, prune, useWorkspace } from './workspace.js';
 
 const isOn = (r, type, id) => r.type === type && (id == null || r.id === id);
@@ -406,22 +406,38 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
       <button class="tree-add" onClick=${(e) => addMenu(e, sp, root)}><${Icon} name="plus" /><span>Добавить</span></button>`;
   };
 
+  const projRow = (p) => html`<button key=${p.id} class=${'side-row proj-row' + (S.projectOf(routeFolder)?.id === p.id ? ' on' : '')} onClick=${() => go({ type: 'folder', id: p.id })}
+            onContextMenu=${(e) => { e.preventDefault(); menu(e, [
+              { label: 'Открыть', action: () => go({ type: 'folder', id: p.id }) },
+              { label: 'Задачи проекта', action: () => go({ type: 'tasks', id: p.id }) },
+              { label: 'Планирование', action: () => go({ type: 'planning', id: p.id }) },
+              '-', { label: 'Настройки проекта…', action: () => projectSettings(p.id) }, ...(owner ? [{ label: 'В группу…', action: () => groupMenu(e, p) }] : []), ...(owner ? [{ label: 'Удалить проект', danger: true, action: () => remove('folder', p) }] : [])]); }}
+            ...${dropProps(p.id, act.id, p.id)}>
+          <span class="grip" aria-hidden="true"><${Icon} name="grip-vertical" /></span>
+          <${ProjectTile} p=${p} size=${20} /><span class="grow ellipsis">${p.name}</span>
+          ${p.code ? html`<span class="proj-code">${p.code}</span>` : null}
+        </button>`;
+  const groupedProjects = () => {
+    const groups = S.pgroups(act.id), byGroup = (g) => spaceProjects.filter((p) => p.groupId === g.id);
+    return [...groups.filter((g) => byGroup(g).length || owner).map((g) => ({ group: g, items: byGroup(g) })),
+      { group: null, items: spaceProjects.filter((p) => !groups.some((g) => g.id === p.groupId)) }];
+  };
+  const groupMenu = (e, p) => menu(e, [
+    ...S.pgroups(act.id).map((g) => ({ label: g.name, key: p.groupId === g.id ? '✓' : undefined, action: () => S.setProjectGroup(p.id, g.id) })),
+    ...(p.groupId ? [{ label: 'Убрать из группы', action: () => S.setProjectGroup(p.id, null) }] : []),
+    '-', { label: 'Новая группа…', action: async () => { const n = await promptBox('Название группы'); if (n) S.setProjectGroup(p.id, S.createGroup(act.id, n)); } }]);
   const spaceView = () => html`
     ${general()}
     ${act && shows('projects') && (spaceProjects.length || owner) ? html`<${GroupHead} group="projects" ids=${['projects']}>
         ${owner ? html`<button class="icon-btn" style="width:20px;height:20px;font-size:11px" title="Новый проект" onClick=${() => newProject(act.id)}><${Icon} name="plus" /></button>` : null}<//>
       <${Fold} open=${!folded().has('projects')}>
-        ${spaceProjects.map((p) => html`<button key=${p.id} class=${'side-row proj-row' + (S.projectOf(routeFolder)?.id === p.id ? ' on' : '')} onClick=${() => go({ type: 'folder', id: p.id })}
-            onContextMenu=${(e) => { e.preventDefault(); menu(e, [
-              { label: 'Открыть', action: () => go({ type: 'folder', id: p.id }) },
-              { label: 'Задачи проекта', action: () => go({ type: 'tasks', id: p.id }) },
-              { label: 'Планирование', action: () => go({ type: 'planning', id: p.id }) },
-              '-', { label: 'Настройки проекта…', action: () => projectSettings(p.id) }, ...(owner ? [{ label: 'Удалить проект', danger: true, action: () => remove('folder', p) }] : [])]); }}
-            ...${dropProps(p.id, act.id, p.id)}>
-          <span class="grip" aria-hidden="true"><${Icon} name="grip-vertical" /></span>
-          <${ProjectTile} p=${p} size=${20} /><span class="grow ellipsis">${p.name}</span>
-          ${p.code ? html`<span class="proj-code">${p.code}</span>` : null}
-        </button>`)}
+        ${groupedProjects().map(({ group, items }) => group ? html`<div key=${group.id} class="proj-group">
+            <button class="side-row proj-group-head" onClick=${() => fold('pg:' + group.id)}
+              onContextMenu=${(e) => { e.preventDefault(); if (!owner) return; menu(e, [
+                { label: 'Переименовать…', action: async () => { const n = await promptBox('Название группы', group.name); if (n) S.renameGroup(group.id, n); } },
+                { label: 'Удалить группу', danger: true, action: () => S.deleteGroup(group.id) }]); }}>
+              <${Icon} name=${folded().has('pg:' + group.id) ? 'chevron-right' : 'chevron-down'} size=${12} /><span class="grow ellipsis">${group.name}</span><span class="proj-code">${items.length}</span></button>
+            ${folded().has('pg:' + group.id) ? null : items.map(projRow)}</div>` : items.map(projRow))}
         ${!spaceProjects.length ? html`<button class="tree-add" onClick=${() => newProject(act.id)}><${Icon} name="plus" /><span>Создать проект</span></button>` : null}
       <//>` : null}
     ${shows('ext') && db.sharedPages.length ? html`<${GroupHead} group="ext" ids=${['ext']} />

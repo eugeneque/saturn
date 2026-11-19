@@ -99,7 +99,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS w_page_grants (
 
 export const ws = new Router();
 
-const KINDS = new Set(['space', 'folder', 'widget', 'setting', 'event', 'model', 'mailAccount', 'mailFolder', 'calAccount', 'meeting', 'mcpLog', 'task']);
+const KINDS = new Set(['space', 'folder', 'widget', 'setting', 'event', 'model', 'mailAccount', 'mailFolder', 'calAccount', 'meeting', 'mcpLog', 'task', 'pgroup']);
 const kindOf = (v: unknown) => {
     const k = str(v, 40);
     if (!KINDS.has(k)) throw new HttpError(400, 'Неизвестный вид данных');
@@ -144,6 +144,7 @@ export function putRecord(userId: string, kind: string, id: string, data: Record
             : old.projectId !== rest.projectId ? 'task.moved' : '';
         if (type) logProjectActivity(userId, String(rest.projectId || ''), type, id, String(rest.title || ''), actor);
         taskEvents(userId, id, old, rest, actor);
+        linkHistory(userId, id, old, rest, actor);
     }
     touch(recordAudience(userId, kind, id, rest));
 
@@ -503,12 +504,29 @@ function assertWritable(owner: string, spaceId: string, userId: string, folderId
     if (projectPermission(owner, spaceId, userId, s.projectOf(folderId)) !== 'write') throw new HttpError(403, 'Доступ только для чтения или отозван');
 }
 
+/** Группа проектов — только для обзора списка: прав и доступа не меняет. Создаёт и правит владелец пространства. */
+function checkGroup(userId: string, id: string, data: Record<string, any>) {
+    const space = idOf(data.spaceId);
+    if (spaceOwner(userId, space) !== userId) throw new HttpError(403, 'Группы проектов меняет владелец пространства');
+    data.name = str(data.name, 80);
+    if (!data.name) throw new HttpError(400, 'У группы нужно название');
+}
+/** Удаление группы возвращает её проекты в общий список. */
+function ungroup(owner: string, id: string) {
+    for (const f of records(owner, 'folder')) if (f.type === 'project' && f.groupId === id) {
+        const { id: _i, sort: _s, updated: _u, ...rest } = f;
+        delete rest.groupId;
+        run('UPDATE w_records SET data = ?, updated_at = ? WHERE user_id = ? AND kind = ? AND id = ?', JSON.stringify(rest), Date.now(), owner, 'folder', f.id);
+    }
+}
+
 /** Код задач проекта: латиница и цифры, 2–5 символов, с буквы. */
 const PROJECT_CODE = /^[A-Z][A-Z0-9]{1,4}$/;
 function checkProject(owner: string, id: string, data: Record<string, unknown>, actor = owner) {
     if (data.type !== 'project') return;
     const saved = record(owner, 'folder', id);
     cleanProjectConfig(data, saved);
+    if (data.groupId && !record(owner, 'pgroup', String(data.groupId))) data.groupId = null;
     // В роли проекта входят только участники его пространства.
     if (Array.isArray(data.roles) && data.spaceId) {
         const users = new Set(spaceUsers(owner, String(data.spaceId)));
@@ -542,8 +560,10 @@ function prepareTask(owner: string, userId: string, id: string, data: Record<str
     if (data.projectId && (!project || project.type !== 'project' || project.spaceId !== data.spaceId)) throw new HttpError(400, 'Проект не найден');
     const space = String(data.spaceId || old?.spaceId || '');
     const members = space ? new Set(spaceUsers(owner, space)) : new Set([owner]);
+    const readable = space && owner !== userId ? scopeOf(owner, space, userId).allowed : null;
     checkWorkItem(old, data, {
         id, actor: userId, project: project as any, manager: !space || isManager(owner, space, userId),
+        canRead: (t) => !readable || (!!t.projectId && readable.includes(String(t.projectId))),
         task: (x) => record(owner, 'task', x), page: (x) => { try { const pr = pageRow(pageAccess(userId, x).owner, x); return pr ? { spaceId: pr.space_id } : undefined; } catch { return undefined; } }, children: (x) => records(owner, 'task').filter((t) => t.parentId === x), isMember: (x) => members.has(x),
     });
     if (!data.projectId) { delete data.number; return; }
@@ -579,6 +599,69 @@ function notifyTask(user: string, kind: string, actor: string, owner: string, ta
     if (!user || user === actor) return;
     run('INSERT INTO w_task_notifications (id, user_id, kind, actor_id, owner_id, task_id, text, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', newId(), user, kind, actor, owner, task, text.slice(0, 300), Date.now());
 }
+/**
+ * История второй стороны связи: когда у элемента появляется или снимается связь, у элемента на другом конце
+ * пишется событие `link` / `link.removed` (rel — тип связи, item — id того, кто связал). Название и ключ в историю
+ * не кладутся: их разрешает чтение с учётом прав, поэтому недоступный элемент ничем себя не раскрывает.
+ */
+function linkHistory(owner: string, id: string, old: Record<string, any> | undefined, next: Record<string, any>, actor: string) {
+    const key = (r: any) => `${r.type}:${r.to}`;
+    const before = new Map<string, any>((old?.relations || []).map((r: any) => [key(r), r]));
+    const after = new Map<string, any>((next.relations || []).map((r: any) => [key(r), r]));
+    const changes = [...[...after].filter(([k]) => !before.has(k)).map(([, r]) => ['link', r] as const), ...[...before].filter(([k]) => !after.has(k)).map(([, r]) => ['link.removed', r] as const)];
+    if (!changes.length) return;
+    const user = one<{ name: string; nickname: string; email: string }>('SELECT name, nickname, email FROM users WHERE id=?', actor);
+    const by = { id: actor, name: user?.name || user?.nickname || user?.email || 'Участник' };
+    const at = Date.now();
+    for (const [type, r] of changes) {
+        const target = record(owner, 'task', String(r.to));
+        if (!target || target.id === id) continue;
+        const history = [...(Array.isArray(target.history) ? target.history : []), { id: newId(), type, at, by, rel: r.type, item: id, dir: 'in' }].slice(-500);
+        const { id: _i, sort: _s, updated: _u, ...data } = target;
+        run('UPDATE w_records SET data = ?, updated_at = ? WHERE user_id = ? AND kind = ? AND id = ?', JSON.stringify({ ...data, history }), at, owner, 'task', target.id);
+        touch(recordAudience(owner, 'task', target.id, target));
+    }
+}
+
+/** Связь элемента в обе стороны. Элемент вне доступных проектов отдаётся без содержимого: `accessible: false`. */
+export function linksOf(userId: string, owner: string, t: Record<string, any>) {
+    const visible = new Map(visibleItems(userId).map((i) => [i.task.id as string, i]));
+    const space = records(owner, 'task').filter((x) => x.spaceId === t.spaceId);
+    const brief = (x: { owner: string; task: Record<string, any> }) => {
+        const p = projectOf(x.owner, x.task.projectId);
+        return { id: x.task.id, key: taskKeyOf(x.owner, x.task) || null, title: x.task.title ?? '', itemType: x.task.type || 'task', status: x.task.status ?? null,
+            project: p?.id ?? null, projectName: p?.name ?? null, projectCode: p?.code ?? null, versionId: x.task.versionId ?? null };
+    };
+    const out: Record<string, unknown>[] = [];
+    for (const r of t.relations || []) {
+        const x = visible.get(r.to);
+        if (x) out.push({ type: r.type, direction: 'out', accessible: true, ...brief(x) });
+        else if (space.some((a) => a.id === r.to)) out.push({ type: r.type, direction: 'out', accessible: false });
+    }
+    for (const a of space) for (const r of a.relations || []) {
+        if (r.to !== t.id) continue;
+        const x = visible.get(a.id);
+        out.push(x ? { type: r.type, direction: 'in', accessible: true, ...brief(x) } : { type: r.type, direction: 'in', accessible: false });
+    }
+    return out;
+}
+
+/** Для каждого доступного элемента: связи, которые на него ведут от недоступных проектов (тип связи, без содержимого). */
+function closedLinks(userId: string) {
+    const out: Record<string, { type: string }[]> = {};
+    for (const m of shared(userId)) {
+        const sc = scopeOf(m.owner_id, m.space_id, userId);
+        if (!sc.allowed) continue;
+        const tasks = records(m.owner_id, 'task').filter((t) => t.spaceId === m.space_id);
+        const open = new Set(tasks.filter((t) => sc.allowed!.includes(String(t.projectId))).map((t) => t.id as string));
+        for (const t of tasks) {
+            if (open.has(t.id)) continue;
+            for (const r of t.relations || []) if (open.has(r.to)) (out[r.to] ??= []).push({ type: r.type });
+        }
+    }
+    return out;
+}
+
 /** Уведомления участникам (упоминания, назначение, смена статуса) и вебхуки проекта после сохранения задачи. */
 function taskEvents(owner: string, id: string, old: Record<string, any> | undefined, t: Record<string, any>, actor: string) {
     const space = String(t.spaceId || '');
@@ -915,10 +998,14 @@ ws.on('GET', '/v1/w/bootstrap', (c) => {
         const scope = scopeOf(m.owner_id, m.space_id, user.id);
         (out.space as any[]).push({ ...record(m.owner_id, 'space', m.space_id), shared: true, role: memberRole(m.owner_id, m.space_id, user.id), projectPermissions: JSON.parse(membership(m.owner_id, m.space_id, user.id)?.permissions || '{}'), ...(scope.allowed ? { projects: scope.allowed } : {}) });
         (out.folder as any[]).push(...records(m.owner_id, 'folder').filter(f => f.spaceId === m.space_id && scope.folderOk(f.id)));
+        // Группы проектов: участнику с ограниченным доступом видны только те, где есть доступный ему проект.
+        const inGroup = new Set(records(m.owner_id, 'folder').filter(f => f.type === 'project' && f.spaceId === m.space_id && f.groupId && scope.folderOk(f.id)).map(f => f.groupId));
+        (out.pgroup as any[]).push(...records(m.owner_id, 'pgroup').filter(g => g.spaceId === m.space_id && (!scope.allowed || inGroup.has(g.id))));
         (out.pages as any[]).push(...pageList(m.owner_id).filter(p => p.spaceId === m.space_id && scope.pageOk(p.folderId)));
         (out.task as any[]).push(...records(m.owner_id, 'task').filter(t => t.spaceId === m.space_id && (!scope.allowed || scope.allowed.includes(String(t.projectId)))));
     }
     // Записи встреч, упомянутые на страницах моих пространств: открываются по ссылке, только чтение.
+    out.closedLinks = closedLinks(user.id);
     out.linkedPages = grantedPages(user.id);
     // Страницы, куда пригласили напрямую: остаются у владельца в его пространстве, у приглашённого — в «Сторонних».
     out.sharedPages = all<{owner_id: string; page_id: string}>(
@@ -942,6 +1029,7 @@ ws.on('POST', '/v1/w/records', (c) => {
         if (owner !== user.id) throw new HttpError(403, 'Настройки пространства меняет его создатель');
     }
     if (kind === 'task') { owner = taskOwner(user.id, id, data.spaceId); prepareTask(owner, user.id, id, data); }
+    if (kind === 'pgroup') checkGroup(user.id, id, data);
     if (kind === 'folder') {
         const existing = (() => { try { return itemOwner(user.id, 'folder', id); } catch { return null; } })();
         owner = spaceOwner(user.id, idOf(data.spaceId));
@@ -974,7 +1062,7 @@ ws.on('POST', '/v1/w/records/delete', (c) => {
         if (f?.type === 'project') throw new HttpError(403, 'Удалить проект может только владелец пространства');
         assertWritable(owner, String(f?.spaceId), user.id, id);
     }
-    tx(() => { removeRecord(owner, kind, id, user.id); if (kind === 'space') { run('DELETE FROM w_space_members WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_space_invites WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_space_email_invites WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_invite_links WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_page_grants WHERE space_owner=? AND space_id=?', owner, id); } });
+    tx(() => { if (kind === 'pgroup') ungroup(owner, id); removeRecord(owner, kind, id, user.id); if (kind === 'space') { run('DELETE FROM w_space_members WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_space_invites WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_space_email_invites WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_invite_links WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_page_grants WHERE space_owner=? AND space_id=?', owner, id); } });
     json(c.res, 200, { ok: true });
 });
 
@@ -1366,6 +1454,7 @@ ws.on('POST', '/v1/w/sync', (c) => {
                 putRecord(owner, kind, id, clean, typeof op.sort === 'number' ? op.sort : undefined, user.id);
                 continue;
             }
+            if (kind === 'pgroup' && !op.deleted) { try { checkGroup(user.id, id, data); } catch { continue; } }
             if (kind === 'space') {
                 try { owner = spaceOwner(user.id, id); } catch { if (op.deleted) continue; }
                 if (owner !== user.id && op.deleted) throw new HttpError(403, 'Удалить пространство может только владелец');
@@ -1382,6 +1471,7 @@ ws.on('POST', '/v1/w/sync', (c) => {
                 if (data.type === 'project' || record(owner, kind, id)?.type === 'project') checkProject(owner, id, { ...record(owner, kind, id), ...data }, user.id);
             }
             if (op.deleted) {
+                if (kind === 'pgroup') ungroup(owner, id);
                 removeRecord(owner, kind, id, user.id);
                 if (kind === 'space') { run('DELETE FROM w_space_members WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_space_invites WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_space_email_invites WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_invite_links WHERE owner_id=? AND space_id=?', owner, id); run('DELETE FROM w_page_grants WHERE space_owner=? AND space_id=?', owner, id); }
                 continue;

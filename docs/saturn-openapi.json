@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Saturn API",
-    "version": "1.1.0",
-    "description": "Схема собирается автоматически из зарегистрированных маршрутов сервера. Интеграции: сервисные токены и OAuth2 (client credentials), выборка рабочих элементов, история, вложения, корзина, MCP."
+    "version": "1.2.0",
+    "description": "Схема собирается автоматически из зарегистрированных маршрутов сервера. Интеграции: сервисные токены и OAuth2 (client credentials), выборка рабочих элементов со связями и фильтрами, матрица трассировки, история, вложения, корзина, MCP."
   },
   "servers": [
     {
@@ -3423,6 +3423,42 @@
             }
           },
           {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "description": "id версии; несколько — через запятую",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "hasLink",
+            "in": "query",
+            "required": false,
+            "description": "Есть связь: `связь[:тип элемента]`, через запятую (все условия). Связи: any, relates, blocks, blocked-by, follows, followed-by, duplicates, duplicated-by. Учитываются только доступные элементы, в том числе из других проектов",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "noLink",
+            "in": "query",
+            "required": false,
+            "description": "Нет такой связи (формат как у `hasLink`), например `noLink=any:testrun` — требования без тест-прогонов",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "blocksVersion",
+            "in": "query",
+            "required": false,
+            "description": "Элемент блокирует (`blocks`) другой элемент с этой версией, например дефекты, блокирующие версию X",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "sort",
             "in": "query",
             "required": false,
@@ -4082,7 +4118,7 @@
                           },
                           "type": {
                             "type": "string",
-                            "description": "created, status, assignee, project, due, field, comment, file, file.removed, automation"
+                            "description": "created, status, assignee, project, due, field, comment, file, file.removed, automation, link, link.removed (у них `item` — связанный элемент или null, если проект недоступен, и `rel`)"
                           },
                           "at": {
                             "type": "integer",
@@ -4108,6 +4144,158 @@
                         "required": [
                           "type",
                           "at"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Неверный запрос",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет входа или токен недействителен",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет прав",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Не найдено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/w/items/{key}/links": {
+      "get": {
+        "tags": [
+          "Задачи"
+        ],
+        "summary": "Связи элемента в обе стороны",
+        "description": "Связи между проектами одного пространства видны с обеих сторон: `direction: out` — связь идёт от этого элемента, `in` — к нему. Для каждого элемента указан его проект. Если у пользователя нет доступа к проекту на другом конце, приходит только `type`, `direction` и `accessible: false` — без названия, ключа и статуса. Создание и снятие связи пишутся в историю обоих элементов (`link`, `link.removed`).",
+        "operationId": "get_w_items_key_links",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успех",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "links": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "enum": [
+                              "relates",
+                              "blocks",
+                              "follows",
+                              "duplicates"
+                            ]
+                          },
+                          "direction": {
+                            "enum": [
+                              "out",
+                              "in"
+                            ]
+                          },
+                          "accessible": {
+                            "type": "boolean"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "key": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "itemType": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "project": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "projectName": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "projectCode": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "versionId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "direction",
+                          "accessible"
                         ]
                       }
                     }
@@ -10683,6 +10871,235 @@
         }
       }
     },
+    "/v1/w/trace": {
+      "get": {
+        "tags": [
+          "Задачи"
+        ],
+        "summary": "Матрица трассировки между проектами",
+        "description": "Строка — элемент из проектов `from` (и типов `fromType`); в `links` — связанные с ним элементы из проектов `to` (и типов `toType`) по связи `rel`. Элементы без связей тоже возвращаются, так видны пробелы покрытия. `closed` — сколько связей ведёт в недоступные проекты (без подробностей). `format=csv` отдаёт файл: строка на каждую пару, у элемента без связи конец пустой.",
+        "operationId": "get_w_trace",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Проекты строк: id или код, через запятую; без параметра — все доступные",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Проекты связанных элементов; без параметра — все доступные",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fromType",
+            "in": "query",
+            "required": false,
+            "description": "Типы элементов в строках, например `requirement`",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "toType",
+            "in": "query",
+            "required": false,
+            "description": "Типы связанных элементов, например `testrun`",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rel",
+            "in": "query",
+            "required": false,
+            "description": "any (по умолчанию), relates, blocks, blocked-by, follows, followed-by, duplicates, duplicated-by",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "description": "`json` (по умолчанию) или `csv`",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успех",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "integer"
+                    },
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "item": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "key": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "type": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "project": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "projectCode": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "version": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            }
+                          },
+                          "links": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "link": {
+                                  "type": "string"
+                                },
+                                "direction": {
+                                  "enum": [
+                                    "out",
+                                    "in"
+                                  ]
+                                },
+                                "id": {
+                                  "type": "string"
+                                },
+                                "key": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "type": {
+                                  "type": "string"
+                                },
+                                "status": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "project": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "projectCode": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              }
+                            }
+                          },
+                          "closed": {
+                            "type": "integer",
+                            "description": "Связей с недоступными проектами"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Неверный запрос",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет входа или токен недействителен",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет прав",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Не найдено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/w/trash": {
       "get": {
         "tags": [
@@ -11705,7 +12122,7 @@
                 }
               }
             },
-            "description": "Связи с другими элементами; только внутри того же пространства (между проектами — можно)"
+            "description": "Связи с другими элементами того же пространства, в том числе из других проектов. Обратная сторона видна у второго элемента (`/links`). Новую связь можно поставить только на элемент из доступного вам проекта"
           },
           "versionId": {
             "type": "string"

@@ -10,7 +10,7 @@ import { toast } from './ui.js';
 export const db = {
   spaces: [], folders: [], pages: [], invitations: [], team: [], widgets: [], settings: {}, events: [], models: [],
   mailAccounts: [], mailFolders: [], calAccounts: [], meetings: [], secrets: new Set(), tasks: [],
-  sharedPages: [], members: {}, linkedPages: [],
+  sharedPages: [], members: {}, linkedPages: [], pgroups: [], closedLinks: {},
 };
 
 let version = 0;
@@ -67,6 +67,8 @@ export async function reload() {
   db.meetings = b.meeting;
   db.secrets = new Set(b.secrets);
   db.tasks = b.task || [];
+  db.pgroups = (b.pgroup || []).sort(bySort);
+  db.closedLinks = b.closedLinks || {};
   db.sharedPages = b.sharedPages || [];
   db.members = b.members || {};
   // Чужие страницы, открытые мне по приглашению: живут в списке «Сторонние», но открываются как обычные.
@@ -231,6 +233,27 @@ export function moveFolder(id, parentId) {
   const f = folder(id); if (!f || f.type === 'project' || f.id === parentId) return;
   if (parentId && folderPath(parentId).some((x) => x.id === id)) return;
   f.parentId = parentId ?? null; changed(); putRecord('folder', f, f.sort);
+}
+/** Группы проектов пространства: только порядок в списке, права не затрагивают. */
+export const pgroups = (spaceId) => db.pgroups.filter((g) => g.spaceId === spaceId);
+export function createGroup(spaceId, name) {
+  const g = { id: uid(), spaceId, name: name.trim() || 'Группа', sort: Date.now() };
+  db.pgroups.push(g); changed(); putRecord('pgroup', g, g.sort);
+  return g.id;
+}
+export function renameGroup(id, name) {
+  const g = db.pgroups.find((x) => x.id === id); if (!g || !name.trim()) return;
+  g.name = name.trim(); changed(); putRecord('pgroup', g, g.sort);
+}
+export function deleteGroup(id) {
+  db.pgroups = db.pgroups.filter((g) => g.id !== id);
+  for (const f of db.folders) if (f.groupId === id) delete f.groupId;
+  changed(); deleteRecord('pgroup', id);
+}
+export function setProjectGroup(projectId, groupId) {
+  const f = folder(projectId); if (!f) return;
+  if (groupId) f.groupId = groupId; else delete f.groupId;
+  changed(); return putRecord('folder', { ...f, groupId: groupId || null }, f.sort);
 }
 /** Проекты пространства. */
 export const projects = (spaceId) => db.folders.filter((f) => f.spaceId === spaceId && f.type === 'project' && !f.parentId);

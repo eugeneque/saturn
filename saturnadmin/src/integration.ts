@@ -6,7 +6,7 @@ import { download } from './files.ts';
 import { HttpError, json, limit, str, type Ctx } from './http.ts';
 import { createOAuthClient, createServiceToken, issueAccessToken, listOAuthClients, listServiceTokens, MAX_SERVICE_DAYS, revokeOAuthClient, revokeServiceToken, SERVICE_SCOPES, type ServiceScope } from './service-tokens.ts';
 import { getUser } from './store.ts';
-import { contentLinks, itemKey, itemProject, newId, pageAccess, pageRow, pagesOfTask, purgeTrash, restorePage, restoreTask, trashFor, TRASH_DAYS, visibleItems, writeItem, ws } from './workspace.ts';
+import { contentLinks, itemKey, itemProject, linksOf, newId, pageAccess, pageRow, pagesOfTask, purgeTrash, restorePage, restoreTask, trashFor, TRASH_DAYS, visibleItems, writeItem, ws } from './workspace.ts';
 
 /**
  * API для интеграций: сервисные токены, выборка рабочих элементов с фильтрами и постраничным выводом,
@@ -107,6 +107,41 @@ const SORTS: Record<string, (i: { owner: string; task: Record<string, any> }) =>
     created: (i) => (Array.isArray(i.task.history) ? i.task.history.find((e: any) => e.type === 'created')?.at : 0) ?? 0,
 };
 
+// MARK: - Связи: фильтры и трассировка
+
+/** Направленные названия связей: что элемент делает с другим (`blocks`) и что другой делает с ним (`blocked-by`). */
+const LINK_NAMES: Record<string, { type?: string; dir?: 'out' | 'in' }> = {
+    any: {}, relates: { type: 'relates' }, blocks: { type: 'blocks', dir: 'out' }, 'blocked-by': { type: 'blocks', dir: 'in' },
+    follows: { type: 'follows', dir: 'out' }, 'followed-by': { type: 'follows', dir: 'in' },
+    duplicates: { type: 'duplicates', dir: 'out' }, 'duplicated-by': { type: 'duplicates', dir: 'in' },
+};
+type LinkSpec = { rel: string; itemType?: string };
+/** `связь[:тип элемента]` через запятую, например `any:testrun,blocked-by`. */
+function linkSpecs(raw: string | null): LinkSpec[] {
+    return list(raw).map((x) => {
+        const [rel, itemType] = x.split(':');
+        if (!LINK_NAMES[rel]) throw new HttpError(400, `Неизвестная связь «${rel}». Допустимо: ${Object.keys(LINK_NAMES).join(', ')}`);
+        return { rel, itemType: itemType || undefined };
+    });
+}
+type Edge = { type: string; dir: 'out' | 'in'; other: string };
+/** Связи по всем доступным элементам: обратные считаются здесь же, чтобы не зависеть от клиента. */
+function linkGraph(items: { task: Record<string, any> }[]) {
+    const g = new Map<string, Edge[]>();
+    const add = (id: string, e: Edge) => { const l = g.get(id); if (l) l.push(e); else g.set(id, [e]); };
+    for (const { task: t } of items) for (const r of t.relations || []) { add(t.id, { type: r.type, dir: 'out', other: r.to }); add(r.to, { type: r.type, dir: 'in', other: t.id }); }
+    return g;
+}
+/** Доступные элементы, связанные с t выбранной связью. Недоступные не участвуют: по ним ничего не раскрывается. */
+function linked(g: Map<string, Edge[]>, byId: Map<string, { owner: string; task: Record<string, any> }>, t: Record<string, any>, spec: { rel: string; itemType?: string }) {
+    const want = LINK_NAMES[spec.rel];
+    return (g.get(t.id) || []).flatMap((e) => {
+        if ((want.type && e.type !== want.type) || (want.dir && e.dir !== want.dir)) return [];
+        const x = byId.get(e.other)?.task;
+        return x && (!spec.itemType || String(x.type || 'task') === spec.itemType) ? [x] : [];
+    });
+}
+
 /**
  * Выборка: project (id или код), type, status, assignee, q (по названию, описанию и ключу), updatedSince (мс),
  * field.<id>=значение (собственное поле), sort (updated, created, number, title; «-» — по убыванию), limit (до 200), offset.
@@ -125,7 +160,16 @@ ws.on('GET', '/v1/w/items', (c) => {
     const limit = Math.min(200, Math.max(1, Math.floor(Number(q.get('limit'))) || 50));
     const offset = Math.max(0, Math.floor(Number(q.get('offset'))) || 0);
 
-    const rows = visibleItems(user.id).filter(({ owner, task: t }) => {
+    const visible = visibleItems(user.id);
+    const byId = new Map(visible.map((i) => [i.task.id as string, i]));
+    const graph = linkGraph(visible);
+    const hasLink = linkSpecs(q.get('hasLink')), noLink = linkSpecs(q.get('noLink'));
+    const versions = list(q.get('version')), blocksVersion = list(q.get('blocksVersion'));
+    const rows = visible.filter(({ owner, task: t }) => {
+        if (versions.length && !versions.includes(String(t.versionId ?? ''))) return false;
+        if (hasLink.length && !hasLink.every((sp) => linked(graph, byId, t, sp).length)) return false;
+        if (noLink.length && noLink.some((sp) => linked(graph, byId, t, sp).length)) return false;
+        if (blocksVersion.length && !linked(graph, byId, t, { rel: 'blocks' }).some((x) => blocksVersion.includes(String(x.versionId ?? '')))) return false;
         if (projects.length) { const p = itemProject(owner, t.projectId); if (!p || !(projects.includes(p.id) || projects.includes(String(p.code)))) return false; }
         if (types.length && !types.includes(String(t.type || 'task'))) return false;
         if (statuses.length && !statuses.includes(String(t.status))) return false;
@@ -145,10 +189,62 @@ ws.on('GET', '/v1/w/items/:key', (c) => {
 
 /** История изменений: создание, смена статуса, исполнителя, срока, значений полей, комментарии и файлы — с автором и временем. */
 ws.on('GET', '/v1/w/items/:key/history', (c) => {
-    const { task } = find(member(c).id, c.params.key);
+    const user = member(c);
+    const { task } = find(user.id, c.params.key);
     const since = Number(c.url.searchParams.get('since')) || 0;
-    const history: any[] = (Array.isArray(task.history) ? task.history : []).filter((e: any) => e.at >= since);
+    const visible = new Map(visibleItems(user.id).map((i) => [i.task.id as string, i]));
+    // Событие связи называет второй элемент только тому, у кого есть доступ к его проекту.
+    const history: any[] = (Array.isArray(task.history) ? task.history : []).filter((e: any) => e.at >= since).map((e: any) => {
+        if (e.type !== 'link' && e.type !== 'link.removed') return e;
+        const x = visible.get(e.item);
+        return { ...e, item: x ? { id: x.task.id, key: itemKey(x.owner, x.task) || null, title: x.task.title ?? '' } : null, accessible: !!x };
+    });
     json(c.res, 200, { id: task.id, history });
+});
+
+/** Связи элемента в обе стороны (`direction`: out — от него, in — к нему) с проектом каждого; недоступные — `accessible: false`, без содержимого. */
+ws.on('GET', '/v1/w/items/:key/links', (c) => {
+    const user = member(c);
+    const { owner, task } = find(user.id, c.params.key);
+    json(c.res, 200, { id: task.id, links: linksOf(user.id, owner, task) });
+});
+
+const csvCell = (v: unknown) => { const x = String(v ?? ''); return /[",;\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
+const projectRefs = (v: string | null) => { const refs = list(v); return refs.length ? (t: { owner: string; task: Record<string, any> }) => { const p = itemProject(t.owner, t.task.projectId); return !!p && (refs.includes(p.id) || refs.includes(String(p.code))); } : () => true; };
+
+/**
+ * Матрица трассировки: что с чем связано между проектами. from — проекты и fromType — типы строк, to и toType — то, что ищем
+ * на другом конце, rel — связь (any по умолчанию), format=csv — строка на каждую пару, элементы без связи тоже попадают (пустой конец).
+ */
+ws.on('GET', '/v1/w/trace', (c) => {
+    const user = member(c);
+    const q = c.url.searchParams;
+    const inFrom = projectRefs(q.get('from')), inTo = projectRefs(q.get('to'));
+    const fromTypes = list(q.get('fromType')), toTypes = list(q.get('toType'));
+    const [spec] = linkSpecs(q.get('rel') || 'any');
+    const visible = visibleItems(user.id);
+    const byId = new Map(visible.map((i) => [i.task.id as string, i]));
+    const graph = linkGraph(visible);
+    const want = LINK_NAMES[spec.rel];
+    const brief = (x: { owner: string; task: Record<string, any> }) => { const p = itemProject(x.owner, x.task.projectId); return { id: x.task.id, key: itemKey(x.owner, x.task) || null, title: x.task.title ?? '', type: x.task.type || 'task', status: x.task.status ?? null, project: p?.id ?? null, projectCode: p?.code ?? null, version: x.task.versionId ?? null }; };
+    const rows = visible.filter((i) => inFrom(i) && (!fromTypes.length || fromTypes.includes(String(i.task.type || 'task')))).map((i) => {
+        let closed = 0;
+        const links = (graph.get(i.task.id) || []).flatMap((e) => {
+            if ((want.type && e.type !== want.type) || (want.dir && e.dir !== want.dir)) return [];
+            const x = byId.get(e.other);
+            if (!x) { closed++; return []; }
+            if (!inTo(x) || (toTypes.length && !toTypes.includes(String(x.task.type || 'task')))) return [];
+            return [{ link: e.type, direction: e.dir, ...brief(x) }];
+        });
+        return { item: brief(i), links, closed };
+    }).sort((a, b) => String(a.item.key).localeCompare(String(b.item.key), 'en', { numeric: true }));
+    if (str(q.get('format'), 10) === 'csv') {
+        const head = ['Ключ', 'Название', 'Тип', 'Статус', 'Проект', 'Связь', 'Направление', 'Ключ связанного', 'Название связанного', 'Тип связанного', 'Статус связанного', 'Проект связанного'];
+        const lines = rows.flatMap((r) => (r.links.length ? r.links : [null]).map((l) => [r.item.key, r.item.title, r.item.type, r.item.status, r.item.projectCode, l?.link, l?.direction, l?.key, l?.title, l?.type, l?.status, l?.projectCode].map(csvCell).join(',')));
+        c.res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="trace.csv"' });
+        return void c.res.end('\uFEFF' + [head.join(','), ...lines].join('\r\n'));
+    }
+    json(c.res, 200, { total: rows.length, rows });
 });
 
 ws.on('GET', '/v1/w/items/:key/comments', (c) => {
