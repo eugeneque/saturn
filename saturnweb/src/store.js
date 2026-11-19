@@ -10,7 +10,7 @@ import { toast } from './ui.js';
 export const db = {
   spaces: [], folders: [], pages: [], invitations: [], team: [], widgets: [], settings: {}, events: [], models: [],
   mailAccounts: [], mailFolders: [], calAccounts: [], meetings: [], secrets: new Set(), tasks: [],
-  sharedPages: [], members: {}, linkedPages: [], pgroups: [], closedLinks: {},
+  sharedPages: [], members: {}, linkedPages: [], pgroups: [], closedLinks: {}, wikis: [], wikiPages: [],
 };
 
 let version = 0;
@@ -68,6 +68,9 @@ export async function reload() {
   db.secrets = new Set(b.secrets);
   db.tasks = b.task || [];
   db.pgroups = (b.pgroup || []).sort(bySort);
+  // Вики: страницы с несохранёнными правками не затираем ответом сервера.
+  db.wikis = (b.wiki || []).sort(bySort);
+  db.wikiPages = (b.wikiPage || []).map((p) => (wikiTimers.has(p.id) ? db.wikiPages.find((x) => x.id === p.id) || p : p)).sort(bySort);
   db.closedLinks = b.closedLinks || {};
   db.sharedPages = b.sharedPages || [];
   db.members = b.members || {};
@@ -476,6 +479,75 @@ export function deleteTask(id) {
   changed(); deleteRecord('task', id);
 }
 export const taskById = (id) => db.tasks.find((t) => t.id === id);
+
+// MARK: - Saturn Wiki
+// Вики — отдельные от «Документации» и задач сайты базы знаний (saturnadmin/src/wiki.ts): вики проекта или
+// пространства и её страницы из блоков. Комментариев и виджетов на вики нет.
+export const wiki = (id) => db.wikis.find((w) => w.id === id);
+export const wikiPage = (id) => db.wikiPages.find((p) => p.id === id);
+/** Вики пространства (projectId = null) или проекта. */
+export const wikisOf = (spaceId, projectId = null) => db.wikis.filter((w) => w.spaceId === spaceId && (w.projectId ?? null) === (projectId ?? null));
+/** Страницы вики: все или дети одной страницы (parentId = null — верхний уровень). */
+export const wikiPagesOf = (wikiId, parentId) => db.wikiPages.filter((p) => p.wikiId === wikiId && (parentId === undefined || (p.parentId ?? null) === (parentId ?? null)));
+/** Править может участник с правом записи в проект; сервер присылает readOnly для остальных. */
+export const canEditWiki = (w) => !!w && !w.readOnly;
+
+const wikiSeq = new Map();
+const wikiTimers = new Map();
+function saveWiki(kind, item) {
+  const seq = (wikiSeq.get(item.id) || 0) + 1;
+  wikiSeq.set(item.id, seq);
+  return putRecord(kind, item, item.sort).then((r) => {
+    if (!r || wikiSeq.get(item.id) !== seq || wikiTimers.has(item.id)) return;
+    const list = kind === 'wiki' ? db.wikis : db.wikiPages, i = list.findIndex((x) => x.id === item.id);
+    if (i >= 0) { list[i] = { ...list[i], updatedBy: r.updatedBy, updated: r.updated, createdBy: r.createdBy }; changed(); }
+  });
+}
+export function createWiki(spaceId, projectId, data) {
+  const now = Date.now();
+  const w = { name: 'Wiki', description: '', icon: '', ...data, spaceId, projectId: projectId || null, id: uid(), created: now, sort: now, updated: now, createdBy: me()?.id || null };
+  db.wikis.push(w); changed();
+  saveWiki('wiki', w);
+  return w;
+}
+export function updateWiki(id, patch) {
+  const w = wiki(id); if (!w) return;
+  Object.assign(w, patch, { updated: Date.now() }); changed();
+  saveWiki('wiki', w);
+}
+export function deleteWiki(id) {
+  db.wikis = db.wikis.filter((w) => w.id !== id);
+  db.wikiPages = db.wikiPages.filter((p) => p.wikiId !== id);
+  changed(); deleteRecord('wiki', id);
+}
+export function createWikiPage(wikiId, parentId = null, data = {}) {
+  const w = wiki(wikiId); if (!w) return null;
+  const now = Date.now();
+  const p = { title: '', summary: '', icon: '', label: '', cover: '', tags: [], blocks: [], ...data, wikiId, spaceId: w.spaceId, projectId: w.projectId || null, parentId: parentId || null,
+    id: uid(), created: now, sort: now, updated: now, createdBy: me()?.id || null, updatedBy: { id: me()?.id, name: me()?.name || me()?.email || '' } };
+  db.wikiPages.push(p); changed();
+  saveWiki('wikiPage', p);
+  return p;
+}
+/** Правка страницы: на экране сразу, на сервер — пачкой через 600 мс после последнего изменения. */
+export function updateWikiPage(id, patch, { now = false } = {}) {
+  const p = wikiPage(id); if (!p) return;
+  Object.assign(p, patch, { updated: Date.now(), updatedBy: { id: me()?.id, name: me()?.name || me()?.email || '' } }); changed();
+  clearTimeout(wikiTimers.get(id));
+  const go = () => { wikiTimers.delete(id); const cur = wikiPage(id); if (cur) saveWiki('wikiPage', cur); };
+  if (now) go(); else wikiTimers.set(id, setTimeout(go, 600));
+}
+export function flushWikiPages() { for (const [id, t] of [...wikiTimers]) { clearTimeout(t); wikiTimers.delete(id); const p = wikiPage(id); if (p) saveWiki('wikiPage', p); } }
+globalThis.addEventListener?.('beforeunload', flushWikiPages);
+/** Порядок и вложенность: sort — место среди соседей. */
+export function moveWikiPage(id, parentId, sort) { updateWikiPage(id, { parentId: parentId || null, ...(sort != null ? { sort } : {}) }, { now: true }); db.wikiPages.sort(bySort); changed(); }
+export function deleteWikiPage(id) {
+  const gone = new Set([id]);
+  for (let grew = true; grew;) { grew = false; for (const p of db.wikiPages) if (!gone.has(p.id) && gone.has(p.parentId)) { gone.add(p.id); grew = true; } }
+  for (const x of gone) { clearTimeout(wikiTimers.get(x)); wikiTimers.delete(x); }
+  db.wikiPages = db.wikiPages.filter((p) => !gone.has(p.id));
+  changed(); deleteRecord('wikiPage', id);
+}
 
 // MARK: - Корзина проекта и документация задачи
 /** Удалённые задачи и страницы проекта (поле kind): сервер хранит их 30 дней. */

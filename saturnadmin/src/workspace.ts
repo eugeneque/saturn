@@ -9,6 +9,7 @@ import { email as emailOf, HttpError, json, limit, Router, str, type Ctx } from 
 import { open, seal } from './vault.ts';
 import { mergePage } from './merge.ts';
 import { emit, openStream } from './events.ts';
+import { cleanWiki, cleanWikiPage, WIKI_KINDS } from './wiki.ts';
 import { categoryOf, checkWorkItem, cleanProjectConfig, configChanged, deliver, fieldChanges, knownStatus, STATUSES, webhookLog } from './workitems.ts';
 
 /**
@@ -99,7 +100,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS w_page_grants (
 
 export const ws = new Router();
 
-const KINDS = new Set(['space', 'folder', 'widget', 'setting', 'event', 'model', 'mailAccount', 'mailFolder', 'calAccount', 'meeting', 'mcpLog', 'task', 'pgroup']);
+const KINDS = new Set(['space', 'folder', 'widget', 'setting', 'event', 'model', 'mailAccount', 'mailFolder', 'calAccount', 'meeting', 'mcpLog', 'task', 'pgroup', 'wiki', 'wikiPage']);
 const kindOf = (v: unknown) => {
     const k = str(v, 40);
     if (!KINDS.has(k)) throw new HttpError(400, 'Неизвестный вид данных');
@@ -211,7 +212,7 @@ function trackTask(old: Record<string, any> | undefined, next: Record<string, an
 export function deleteRecord(userId: string, kind: string, id: string, actor = userId) {
     if (kind === 'task') trashTask(userId, id, actor);
     if (kind === 'task') { const t = record(userId, 'task', id); if (t?.projectId) void deliver(projectOf(userId, t.projectId), 'task.deleted', { task: { id, key: taskKeyOf(userId, t), title: t.title } }); }
-    const spaceId = kind === 'space' ? id : kind === 'folder' || kind === 'task' ? record(userId, kind, id)?.spaceId : undefined;
+    const spaceId = kind === 'space' ? id : kind === 'folder' || kind === 'task' || WIKI_KINDS.has(kind) ? record(userId, kind, id)?.spaceId : undefined;
     if (spaceId) notifyDeleted(userId, String(spaceId), kind, id);
     touch(spaceId ? spaceUsers(userId, String(spaceId)) : [userId]);
     run('DELETE FROM w_records WHERE user_id = ? AND kind = ? AND id = ?', userId, kind, id);
@@ -381,6 +382,14 @@ function removeRecord(userId: string, kind: string, id: string, actor = userId) 
         deletePagesWhere(userId, 'space_id', id, actor);
     } else if (kind === 'folder') {
         deleteFolders(userId, folderTree(userId, id), actor);
+    } else if (kind === 'wiki') {
+        for (const p of records(userId, 'wikiPage').filter((x) => x.wikiId === id)) deleteRecord(userId, 'wikiPage', p.id, actor);
+    } else if (kind === 'wikiPage') {
+        // Вложенные страницы уходят вместе с родителем.
+        const pages = records(userId, 'wikiPage'), gone = new Set([id]);
+        for (let grew = true; grew;) { grew = false; for (const p of pages) if (!gone.has(p.id) && gone.has(p.parentId)) { gone.add(p.id); grew = true; } }
+        gone.delete(id);
+        for (const x of gone) deleteRecord(userId, 'wikiPage', x, actor);
     } else if (kind === 'mailAccount' || kind === 'calAccount' || kind === 'model') {
         run('DELETE FROM w_secrets WHERE user_id = ? AND key = ?', userId, `${kind}/${id}`);
         if (kind === 'mailAccount') run('DELETE FROM w_mail WHERE user_id = ? AND account_id = ?', userId, id);
@@ -547,6 +556,51 @@ function taskOwner(userId: string, id: string, spaceId: unknown): string {
     if (record(userId, 'task', id)) return userId;
     for (const m of shared(userId)) if (record(m.owner_id, 'task', id)) return m.owner_id;
     return spaceId ? spaceOwner(userId, idOf(spaceId)) : userId;
+}
+
+/** Вики и её страницы хранятся у владельца пространства, как задачи. */
+function wikiOwner(userId: string, kind: string, id: string, spaceId?: unknown): string {
+    if (record(userId, kind, id)) return userId;
+    for (const m of shared(userId)) {
+        const w = record(m.owner_id, kind, id);
+        if (w && w.spaceId === m.space_id) {
+            const allowed = scopeOf(m.owner_id, m.space_id, userId).allowed;
+            if (!allowed || allowed.includes(String(w.projectId))) return m.owner_id;
+        }
+    }
+    if (spaceId) return spaceOwner(userId, idOf(spaceId));
+    throw new HttpError(404, 'Вики не найдена');
+}
+
+/**
+ * Проверка и очистка вики или её страницы. Место (пространство, проект, вики) не меняется после создания;
+ * писать может участник с правом записи в проект (вики пространства — участник без ограничения по проектам).
+ * Возвращает владельца, у которого хранится запись; data заменяется очищенными полями.
+ */
+function prepareWiki(userId: string, kind: string, id: string, data: Record<string, unknown>): string {
+    const owner = wikiOwner(userId, kind, id, data.spaceId);
+    const old = record(owner, kind, id);
+    const clean: Record<string, any> = kind === 'wiki' ? cleanWiki(data) : cleanWikiPage(data);
+    if (old) { clean.spaceId = old.spaceId; clean.projectId = old.projectId || null; if (kind === 'wikiPage') clean.wikiId = old.wikiId; clean.createdBy = old.createdBy || null; }
+    else clean.createdBy = userId;
+    if (!clean.spaceId || !record(owner, 'space', clean.spaceId)) throw new HttpError(400, 'Пространство не найдено');
+    if (kind === 'wikiPage') {
+        const wiki = record(owner, 'wiki', clean.wikiId);
+        if (!wiki || wiki.spaceId !== clean.spaceId) throw new HttpError(400, 'Вики не найдена');
+        clean.projectId = wiki.projectId || null;
+        if (clean.parentId) {
+            const pages = new Map(records(owner, 'wikiPage').filter((p) => p.wikiId === clean.wikiId).map((p) => [p.id as string, p]));
+            if (!pages.has(clean.parentId) || clean.parentId === id) throw new HttpError(400, 'Неверная родительская страница');
+            for (let p = pages.get(clean.parentId), i = 0; p && i < 100; p = pages.get(p.parentId), i++) if (p.id === id) throw new HttpError(400, 'Страницу нельзя вложить в её же подстраницу');
+        }
+    }
+    if (clean.projectId && projectOf(owner, clean.projectId)?.spaceId !== clean.spaceId) throw new HttpError(400, 'Проект не найден');
+    if (owner !== userId) assertWritable(owner, clean.spaceId, userId, clean.projectId);
+    const u = one<{ name: string | null; email: string }>('SELECT name, email FROM users WHERE id=?', userId);
+    clean.updatedBy = { id: userId, name: u?.name || u?.email || '' };
+    for (const k of Object.keys(data)) delete data[k];
+    Object.assign(data, clean);
+    return owner;
 }
 
 /** Номер задачи в проекте: следующий после наибольшего, назначает сервер — так ключи (SYNT-12) не повторяются. */
@@ -1003,6 +1057,8 @@ ws.on('GET', '/v1/w/bootstrap', (c) => {
         (out.pgroup as any[]).push(...records(m.owner_id, 'pgroup').filter(g => g.spaceId === m.space_id && (!scope.allowed || inGroup.has(g.id))));
         (out.pages as any[]).push(...pageList(m.owner_id).filter(p => p.spaceId === m.space_id && scope.pageOk(p.folderId)));
         (out.task as any[]).push(...records(m.owner_id, 'task').filter(t => t.spaceId === m.space_id && (!scope.allowed || scope.allowed.includes(String(t.projectId)))));
+        for (const k of WIKI_KINDS) (out[k] as any[]).push(...records(m.owner_id, k).filter(w => w.spaceId === m.space_id && (!scope.allowed || scope.allowed.includes(String(w.projectId))))
+            .map(w => ({ ...w, readOnly: projectPermission(m.owner_id, m.space_id, user.id, w.projectId || null) !== 'write' })));
     }
     // Записи встреч, упомянутые на страницах моих пространств: открываются по ссылке, только чтение.
     out.closedLinks = closedLinks(user.id);
@@ -1030,6 +1086,11 @@ ws.on('POST', '/v1/w/records', (c) => {
     }
     if (kind === 'task') { owner = taskOwner(user.id, id, data.spaceId); prepareTask(owner, user.id, id, data); }
     if (kind === 'pgroup') checkGroup(user.id, id, data);
+    if (WIKI_KINDS.has(kind)) {
+        owner = prepareWiki(user.id, kind, id, data);
+        putRecord(owner, kind, id, data, typeof c.body.sort === 'number' ? c.body.sort : undefined, user.id);
+        return json(c.res, 200, record(owner, kind, id));
+    }
     if (kind === 'folder') {
         const existing = (() => { try { return itemOwner(user.id, 'folder', id); } catch { return null; } })();
         owner = spaceOwner(user.id, idOf(data.spaceId));
@@ -1055,7 +1116,7 @@ ws.on('POST', '/v1/w/records', (c) => {
 ws.on('POST', '/v1/w/records/delete', (c) => {
     const user = member(c);
     const kind = kindOf(c.body.kind), id = idOf(c.body.id);
-    const owner = kind === 'folder' ? itemOwner(user.id, 'folder', id) : kind === 'task' ? taskOwner(user.id, id, null) : user.id;
+    const owner = kind === 'folder' ? itemOwner(user.id, 'folder', id) : kind === 'task' ? taskOwner(user.id, id, null) : WIKI_KINDS.has(kind) ? wikiOwner(user.id, kind, id) : user.id;
     if (kind === 'space' && !record(user.id, 'space', id)) throw new HttpError(403, 'Удалить пространство может только владелец');
     if (kind === 'folder' && owner !== user.id) {
         const f = record(owner, 'folder', id);
@@ -1081,6 +1142,7 @@ ws.on('POST', '/v1/w/batch', (c) => {
                 savePage(owner, id, data, undefined, user.id);
             } else {
                 const kind = kindOf(op.kind), data = (op.data ?? {}) as Record<string, unknown>;
+                if (WIKI_KINDS.has(kind)) throw new HttpError(400, 'Вики сохраняется через /v1/w/records');
                 let owner = user.id;
                 if (kind === 'space') { try { owner = spaceOwner(user.id, id); } catch { /* новое пространство */ } if (owner !== user.id) continue; }
                 if (kind === 'task') { owner = taskOwner(user.id, id, data.spaceId); prepareTask(owner, user.id, id, data); }
@@ -1441,6 +1503,7 @@ ws.on('POST', '/v1/w/sync', (c) => {
                 continue;
             }
             const kind = kindOf(op.kind);
+            if (WIKI_KINDS.has(kind)) continue; // вики есть только в вебе и сохраняется через /v1/w/records
             let owner = user.id;
             if (kind === 'task') {
                 // Задачи из приложений — по тем же правилам, что из веба: у владельца пространства, номер выдаёт сервер.
@@ -1601,10 +1664,10 @@ export function assertPageWritable(owner: string, id: string, actor: string) {
     if (p && membership(owner, p.space_id, actor)) assertWritable(owner, p.space_id, actor, p.folder_id);
 }
 function assertRecordWritable(owner: string, kind: string, id: string, data: Record<string, any>, actor: string) {
-    if (owner === actor || !['folder', 'task'].includes(kind)) return;
+    if (owner === actor || !['folder', 'task', 'wiki', 'wikiPage'].includes(kind)) return;
     const old = record(owner, kind, id);
     for (const value of [old, data].filter(Boolean)) {
-        const folder = kind === 'task' ? value.projectId : value.type === 'project' ? id : value.parentId;
+        const folder = kind === 'task' || WIKI_KINDS.has(kind) ? value.projectId || null : value.type === 'project' ? id : value.parentId;
         assertWritable(owner, String(value.spaceId || old?.spaceId || ''), actor, folder);
     }
 }

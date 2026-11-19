@@ -5,6 +5,7 @@
 // Проект: открыт проект — вверху плашка проекта (цветная буква, название, код) с выходом в пространство и меню проекта
 // (обзор, задачи, планирование, документация). Сайдбар до «Документации» — только навигация.
 // Документация: отдельный режим (проект или пространство) — кнопка «назад» и дерево папок и страниц.
+// Wiki: открыта вики — свой режим: «назад» к списку вики, главная вики и дерево её разделов.
 // Любой пункт и группу можно спрятать (правый клик или «Настроить сайдбар»); выбор хранится в аккаунте.
 import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
 import { isPro } from './account.js';
@@ -19,6 +20,7 @@ import { newProjectDialog, removeFolder, spaceSettings, projectSettings, SpaceIc
 import * as S from './store.js';
 import { highlighted, html, Icon, menu, modal, Mono, Moment, popover, promptBox, Toggle } from './ui.js';
 import { activeRoute, open, prune, useWorkspace } from './workspace.js';
+import { hubRoute, newWikiPage, WikiTree } from './wiki.js';
 
 const isOn = (r, type, id) => r.type === type && (id == null || r.id === id);
 
@@ -32,6 +34,7 @@ const ITEMS = [
   { id: 'events', group: 'events', icon: 'calendar', title: 'Ближайшие события' },
   { id: 'projects', group: 'projects', icon: 'kanban', title: 'Проекты' },
   { id: 'spaces', group: 'spaces', icon: 'book-open', title: 'Документация' },
+  { id: 'wiki', group: 'general', icon: 'library', title: 'Wiki' },
   { id: 'ext', group: 'ext', icon: 'users', title: 'Сторонние' },
   { id: 'pro', group: 'bottom', icon: 'sparkles', title: 'Карточка Saturn Pro' },
 ];
@@ -323,7 +326,8 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
   }
 
   // Проект, в котором открыта страница или папка: сайдбар показывает только его.
-  const routeFolder = ['folder', 'tasks', 'planning', 'docs'].includes(route.type) ? route.id : route.type === 'page' ? S.page(route.id)?.folderId : null;
+  const wikiNow = route.type === 'wiki' ? S.wiki(route.id) : route.type === 'wikiPage' ? S.wiki(S.wikiPage(route.id)?.wikiId) : null;
+  const routeFolder = ['folder', 'tasks', 'planning', 'docs', 'wikis'].includes(route.type) ? route.id : route.type === 'page' ? S.page(route.id)?.folderId : wikiNow?.projectId || null;
   const project = routeFolder ? S.projectOf(routeFolder) : null;
   // Документация — отдельный режим: страницы, обычные папки, корень документации проекта или пространства.
   const docsMode = route.type === 'space' || route.type === 'docs' || route.type === 'page' || (route.type === 'folder' && S.folder(route.id)?.type !== 'project');
@@ -375,6 +379,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
       ${shows('mail') ? navRow('mail', 'mail', 'Почта', mail.unread()) : null}
       ${shows('calendar') ? navRow('calendar', 'calendar', 'Календарь') : null}
       ${act && shows('spaces') && !limited ? navRow('space', 'book-open', 'Документация', 0, () => go({ type: 'space', id: act.id })) : null}
+      ${act && shows('wiki') && !limited ? navRow('wikis', 'library', 'Wiki', 0, () => go({ type: 'wikis', id: act.id })) : null}
       ${act ? navRow('space-settings', 'users', S.isSpaceOwner(act) ? 'Настройки пространства' : 'О пространстве', 0, () => spaceSettings(act.id, S.spaceType(act) === 'team' ? 'members' : 'general')) : null}
     <//>`;
 
@@ -396,7 +401,8 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
       <button class=${'side-row pill-row' + (isOn(route, 'folder', p.id) ? ' on' : '')} onClick=${() => go({ type: 'folder', id: p.id })}><span class="ico"><${Icon} name="layout-grid" /></span><span class="grow">Обзор</span></button>
       <button class=${'side-row pill-row' + (isOn(route, 'tasks') ? ' on' : '')} onClick=${tasksOf}><span class="ico"><${Icon} name="list-checks" /></span><span class="grow">Задачи</span>${open ? html`<span class="nav-count">${open}</span>` : null}<${Icon} name="chevron-right" class="pill-chev" /></button>
       <button class=${'side-row pill-row' + (isOn(route, 'planning') ? ' on' : '')} onClick=${() => go({ type: 'planning', id: p.id })}><span class="ico"><${Icon} name="chart-gantt" /></span><span class="grow">Планирование</span><${Icon} name="chevron-right" class="pill-chev" /></button>
-      <button class=${'side-row pill-row' + (isOn(route, 'docs') ? ' on' : '')} onClick=${() => go({ type: 'docs', id: p.id })}><span class="ico"><${Icon} name="book-open" /></span><span class="grow">Документация</span><${Icon} name="chevron-right" class="pill-chev" /></button>`;
+      <button class=${'side-row pill-row' + (isOn(route, 'docs') ? ' on' : '')} onClick=${() => go({ type: 'docs', id: p.id })}><span class="ico"><${Icon} name="book-open" /></span><span class="grow">Документация</span><${Icon} name="chevron-right" class="pill-chev" /></button>
+      <button class=${'side-row pill-row' + (['wikis', 'wiki', 'wikiPage'].includes(route.type) ? ' on' : '')} onClick=${() => go({ type: 'wikis', id: p.id })}><span class="ico"><${Icon} name="library" /></span><span class="grow">Wiki</span>${S.wikisOf(p.spaceId, p.id).length ? html`<span class="nav-count">${S.wikisOf(p.spaceId, p.id).length}</span>` : null}<${Icon} name="chevron-right" class="pill-chev" /></button>`;
   };
 
   /** Документация: дерево папок и страниц проекта (или пространства, если страница вне проектов). */
@@ -457,7 +463,12 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
   return html`<aside class=${'sidebar' + (mobileOpen ? ' open' : '') + (hiddenSide ? ' collapsed' : '')} inert=${hiddenSide && !mobileOpen}>
     <div class="side-inner">
     <div class="side-top">
-      ${docsMode ? html`<div class="side-head docs-head">
+      ${wikiNow ? html`<div class="side-head docs-head">
+        <button class="icon-btn head-btn" title="К списку вики" aria-label="Назад" onClick=${() => go(hubRoute(wikiNow))}><${Icon} name="arrow-left" /></button>
+        <span class="grow head-text"><span class="head-name ellipsis">${wikiNow.icon ? wikiNow.icon + ' ' : ''}${wikiNow.name}</span><span class="head-sub ellipsis">Wiki · ${project ? project.name : S.space(wikiNow.spaceId)?.name || ''}</span></span>
+        ${S.canEditWiki(wikiNow) ? html`<button class="icon-btn head-btn" title="Новая страница вики" aria-label="Новая страница" onClick=${() => newWikiPage(wikiNow.id)}><${Icon} name="plus" /></button>` : null}
+        <button class="icon-btn head-btn side-collapse" title="Скрыть сайдбар (⌘\\)" onClick=${onCollapse}><${Icon} name="panel-left" /></button>
+      </div>` : docsMode ? html`<div class="side-head docs-head">
         <button class="icon-btn head-btn" title=${project ? 'Назад в проект' : 'Назад'} aria-label="Назад" onClick=${() => (project ? go({ type: 'folder', id: project.id }) : go({ type: 'dashboard' }))}><${Icon} name="arrow-left" /></button>
         <span class="grow head-text"><span class="head-name ellipsis">Документация</span><span class="head-sub ellipsis">${project ? project.name : act?.name || ''}</span></span>
         <button class="icon-btn head-btn" title="Добавить страницу, базу или папку" aria-label="Добавить" onClick=${(e) => addMenu(e, project ? project.spaceId : act.id, project ? project.id : null)}><${Icon} name="plus" /></button>
@@ -493,7 +504,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
           <div class="row" style="gap:6px">${h.page.icon ? html`<span>${h.page.icon}</span>` : null}<span class="ellipsis" style="font-weight:500;font-size:13px">${S.title(h.page)}</span></div>
           ${h.snippet ? html`<div class="muted" style="font-size:11.5px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${highlighted(h.snippet)}</div>` : null}
         </button>`)}
-      </div>` : docsMode && act ? docsView() : project ? projectNav(project) : spaceView()}
+      </div>` : wikiNow ? html`<${WikiTree} w=${wikiNow} route=${route} go=${go} />` : docsMode && act ? docsView() : project ? projectNav(project) : spaceView()}
     </div>
     <div class="side-bottom">
       <${FirstSteps} go=${go} />

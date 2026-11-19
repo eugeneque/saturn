@@ -15,6 +15,7 @@ import { ProjectSettingsPage, SpaceSettingsPage } from './spacesettings.js';
 import { Sidebar } from './sidebar.js';
 import { createTaskDialog, openTask, TasksView } from './tasks.js';
 import { PlanningView } from './planning.js';
+import { newWikiPage, WikiArticle, WikiHome, WikiHub, wikiPath, wikiPlace, wikiTitle } from './wiki.js';
 import { UserButton } from './usermenu.js';
 import { WhatsNewView } from './whatsnew.js';
 import * as S from './store.js';
@@ -33,6 +34,18 @@ function crumbs(r) {
     case 'tasks': project(r.id) && out.push({ title: 'Задачи', icon: 'list-checks' }); break;
     case 'planning': project(r.id) && out.push({ title: 'Планирование', icon: 'chart-gantt' }); break;
     case 'docs': { const f = S.folder(r.id); if (f) { project(f.id); out.push({ title: 'Документация', icon: 'book-open' }); } break; }
+    case 'wikis': case 'wiki': case 'wikiPage': {
+      // Wiki — отдельный раздел проекта или пространства: «… → Wiki → вики → разделы → статья».
+      const pg = r.type === 'wikiPage' ? S.wikiPage(r.id) : null;
+      const w = r.type === 'wiki' ? S.wiki(r.id) : pg ? S.wiki(pg.wikiId) : null;
+      const placeId = r.type === 'wikis' ? r.id : w ? w.projectId || w.spaceId : null;
+      if (placeId && S.folder(placeId)) project(placeId); else if (placeId) spaceOf(placeId);
+      out.push({ title: 'Wiki', icon: 'library', route: placeId ? { type: 'wikis', id: placeId } : null });
+      if (w) out.push({ title: w.name, emoji: w.icon, route: { type: 'wiki', id: w.id } });
+      if (pg) { wikiPath(pg).forEach((x) => out.push({ title: wikiTitle(x), emoji: x.icon, route: { type: 'wikiPage', id: x.id } })); out.push({ title: wikiTitle(pg), emoji: pg.icon }); }
+      if (!placeId) out.push({ title: 'Недоступно' });
+      break;
+    }
     case 'page': {
       const p = S.page(r.id);
       if (p) { spaceOf(p.spaceId); if (p.folderId) path(p.folderId); out.push({ title: S.title(p), emoji: p.icon, icon: 'file-text' }); }
@@ -58,6 +71,10 @@ function context(r) {
   else if (r.type === 'folder' || r.type === 'docs' || r.type === 'tasks' || r.type === 'planning') {
     const f = S.folder(r.id);
     if (f) { spaceId = f.spaceId; projectId = S.projectOf(f.id)?.id || null; folderId = r.type === 'folder' && f.type !== 'project' ? f.id : projectId; }
+  } else if (r.type === 'wikis' || r.type === 'wiki' || r.type === 'wikiPage') {
+    const w = r.type === 'wiki' ? S.wiki(r.id) : r.type === 'wikiPage' ? S.wiki(S.wikiPage(r.id)?.wikiId) : null;
+    const place = wikiPlace(r.type === 'wikis' ? r.id : w ? w.projectId || w.spaceId : '');
+    if (place) { spaceId = place.spaceId; projectId = place.projectId; folderId = place.projectId; }
   } else if (r.type === 'page') {
     const p = S.page(r.id);
     if (p) { spaceId = p.spaceId; folderId = p.folderId || null; projectId = S.projectOf(folderId)?.id || null; }
@@ -72,7 +89,9 @@ function TopBar({ onMenu, sideHidden, onToggleSide, onSearch }) {
   const route = W.activeRoute();
   const trail = crumbs(route);
   const ctx = context(route);
+  const wikiNow = route.type === 'wiki' ? S.wiki(route.id) : route.type === 'wikiPage' ? S.wiki(S.wikiPage(route.id)?.wikiId) : null;
   const create = (e) => menu(e.currentTarget, [
+    wikiNow && S.canEditWiki(wikiNow) ? { label: 'Страница вики', icon: 'library', action: () => newWikiPage(wikiNow.id, route.type === 'wikiPage' ? S.wikiPage(route.id)?.parentId ?? null : null) } : null,
     { label: 'Страница', icon: 'file-text', action: () => W.open({ type: 'page', id: S.createPage(ctx.spaceId, ctx.folderId) }) },
     ctx.projectId ? { label: 'Задача', icon: 'list-checks', action: () => createTaskDialog(ctx.spaceId, ctx.projectId, (data) => openTask(S.createTask(data))) } : null,
   ].filter(Boolean), { align: 'end', width: 200 });
@@ -113,6 +132,9 @@ function Content() {
       return f ? html`<${CollectionView} key=${r.id} space=${f.spaceId} folder=${f.id} docs />` : html`<div class="empty-state">Проект недоступен</div>`;
     }
     case 'page': return html`<${PageView} key=${r.id} id=${r.id} />`;
+    case 'wikis': return html`<${WikiHub} key=${r.id} id=${r.id} />`;
+    case 'wiki': return html`<${WikiHome} key=${r.id} id=${r.id} />`;
+    case 'wikiPage': return html`<${WikiArticle} key=${r.id} id=${r.id} tab=${r.tab} />`;
     case 'mail': return html`<${MailView} />`;
     case 'calendar': return html`<${CalendarView} />`;
     case 'meetings': return html`<${MeetingsView} id=${r.id} />`;
