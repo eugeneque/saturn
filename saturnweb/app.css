@@ -2423,7 +2423,7 @@ button.wiki-eyebrow:hover { color: var(--ink); }
 .wb-table td + td, .wb-table th + th { border-left: 1px solid var(--line); }
 .wb-table figcaption { margin-top: 8px; color: var(--muted); font-size: 13.5px; text-align: center; }
 .wb-table.edit td { padding: 0; min-width: 120px; }
-.wb-table.edit textarea { display: block; width: 100%; min-height: 38px; padding: 9px 12px; border: 0; resize: vertical; background: transparent; font: inherit; color: inherit; }
+.wb-table.edit textarea { display: block; width: 100%; min-height: 38px; field-sizing: content; padding: 9px 12px; border: 0; resize: vertical; background: transparent; font: inherit; color: inherit; }
 .wb-table.edit tr.head textarea { font-weight: 600; }
 .wb-table.edit .wb-table-act, .wb-table.edit tr.wb-table-act td { min-width: 0; width: 34px; text-align: center; border-left: 0; }
 .wb-table.edit tr.wb-table-act td { width: auto; }
