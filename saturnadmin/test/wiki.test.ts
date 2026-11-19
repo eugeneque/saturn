@@ -56,18 +56,21 @@ test('wiki pages keep only known blocks: no comments, no widgets, safe images', 
             { id: 'd', type: 'image', url: '/v1/f/abc', size: 'huge' },
             { id: 'e', type: 'faq', items: [{ q: 'Вопрос?', a: 'Ответ', comments: ['x'] }] },
             { id: 'f', type: 'cards', pages: ['p3'] },
+            { id: 'g', type: 'table', rows: [['Роль', 'Права'], ['Участник', 'см. [права](wiki:p4)', 'лишняя'], 'не строка'], header: true, comments: ['x'] },
         ],
     } });
     assert.equal(page.projectId, 'proj');
     assert.equal(page.comments, undefined);
     assert.equal(page.widgets, undefined);
     assert.deepEqual(page.tags, ['Основы']);
-    assert.deepEqual(page.blocks.map((b: any) => b.type), ['text', 'image', 'image', 'faq', 'cards']);
+    assert.deepEqual(page.blocks.map((b: any) => b.type), ['text', 'image', 'image', 'faq', 'cards', 'table']);
     assert.equal(page.blocks[1].url, '');
     assert.equal(page.blocks[2].url, '/v1/f/abc');
     assert.equal(page.blocks[2].size, 'normal');
     assert.deepEqual(page.blocks[3].items[0], { id: page.blocks[3].items[0].id, q: 'Вопрос?', a: 'Ответ' });
-    assert.deepEqual(wikiLinks(page).sort(), ['p2', 'p3']);
+    assert.deepEqual(page.blocks[5].rows, [['Роль', 'Права', ''], ['Участник', 'см. [права](wiki:p4)', 'лишняя'], ['', '', '']]);
+    assert.equal(page.blocks[5].comments, undefined);
+    assert.deepEqual(wikiLinks(page).sort(), ['p2', 'p3', 'p4']);
     const wiki = (await call('/v1/w/bootstrap')).wiki.find((w: any) => w.id === 'w1');
     assert.equal(wiki.comments, undefined);
 });

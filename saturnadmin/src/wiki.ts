@@ -7,7 +7,7 @@ import { HttpError } from './http.ts';
 
 export const WIKI_KINDS = new Set(['wiki', 'wikiPage']);
 
-export const WIKI_BLOCKS = ['text', 'h2', 'h3', 'bullets', 'numbers', 'quote', 'callout', 'code', 'image', 'divider', 'faq', 'cards'] as const;
+export const WIKI_BLOCKS = ['text', 'h2', 'h3', 'bullets', 'numbers', 'quote', 'callout', 'code', 'image', 'divider', 'faq', 'cards', 'table'] as const;
 const BLOCKS = new Set<string>(WIKI_BLOCKS);
 const TONES = new Set(['info', 'tip', 'warning', 'note']);
 const SIZES = new Set(['normal', 'wide', 'full']);
@@ -50,6 +50,15 @@ function block(raw: any): Record<string, unknown> | null {
             b.title = line(raw.title, 200);
             b.items = (Array.isArray(raw.items) ? raw.items : []).slice(0, 100).map((x: any) => ({ id: id(x?.id), q: line(x?.q, 500), a: text(x?.a, 10_000) }));
             break;
+        case 'table': {
+            // Таблица: строки ячеек с той же строчной разметкой, что и текст; первая строка — шапка, если header.
+            const rows = (Array.isArray(raw.rows) ? raw.rows : []).slice(0, 200).map((r: unknown) => (Array.isArray(r) ? r : []).slice(0, 20).map((x: unknown) => text(x, 2000)));
+            const cols = Math.max(1, ...rows.map((r: string[]) => r.length));
+            b.rows = rows.map((r: string[]) => [...r, ...Array(cols - r.length).fill('')]);
+            b.header = raw.header !== false;
+            b.caption = line(raw.caption, 500);
+            break;
+        }
         case 'cards':
             b.title = line(raw.title, 200);
             b.pages = (Array.isArray(raw.pages) ? raw.pages : []).slice(0, 60).map((x: unknown) => line(x, 64)).filter(Boolean);
@@ -100,6 +109,7 @@ export function wikiLinks(page: { blocks?: any[] }): string[] {
     for (const b of page.blocks || []) {
         scan(b.text); scan(b.caption);
         for (const x of b.items || []) typeof x === 'string' ? scan(x) : (scan(x?.a), scan(x?.q));
+        for (const r of b.rows || []) for (const x of r) scan(x);
         for (const p of b.pages || []) out.add(p);
     }
     return [...out];

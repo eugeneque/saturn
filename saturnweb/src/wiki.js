@@ -61,6 +61,7 @@ function pageText(p) {
   for (const b of p.blocks || []) {
     parts.push(b.text, b.caption, b.title);
     for (const x of b.items || []) parts.push(typeof x === 'string' ? x : `${x.q} ${x.a}`);
+    for (const r of b.rows || []) parts.push(r.join(' '));
   }
   return plainText(parts.filter(Boolean).join(' '));
 }
@@ -74,6 +75,7 @@ export function linksOf(p) {
   for (const b of p.blocks || []) {
     scan(b.text); scan(b.caption);
     for (const x of b.items || []) typeof x === 'string' ? scan(x) : (scan(x?.q), scan(x?.a));
+    for (const r of b.rows || []) r.forEach(scan);
     for (const id of b.pages || []) out.add(id);
   }
   out.delete(p.id);
@@ -365,6 +367,15 @@ function BlockView({ b, p }) {
       ${(b.items || []).filter((x) => x.q).map((x) => html`<details key=${x.id} class="wb-faq-item"><summary><span class="grow">${x.q}</span><${Icon} name="chevron-down" class="wb-faq-chev" /></summary>
         <div class="wb-faq-a">${paragraphs(x.a).map((t) => html`<p>${inline(t)}</p>`)}</div></details>`)}
     </section>`;
+    case 'table': {
+      const rows = (b.rows || []).filter((r) => r.some((x) => x.trim()));
+      if (!rows.length) return null;
+      const [head, ...body] = b.header === false ? [null, ...rows] : rows;
+      return html`<figure class="wb-table"><div class="wb-table-scroll"><table>
+        ${head ? html`<thead><tr>${head.map((x) => html`<th>${inline(x)}</th>`)}</tr></thead>` : null}
+        <tbody>${body.map((r) => html`<tr>${r.map((x) => html`<td>${inline(x)}</td>`)}</tr>`)}</tbody>
+      </table></div>${b.caption ? html`<figcaption>${inline(b.caption)}</figcaption>` : null}</figure>`;
+    }
     case 'cards': {
       const pages = (b.pages || []).map(S.wikiPage).filter(Boolean);
       if (!pages.length) return null;
@@ -427,6 +438,7 @@ const BLOCK_TYPES = [
   { type: 'image', label: 'Иллюстрация', icon: 'image' },
   { type: 'faq', label: 'FAQ — вопросы и ответы', icon: 'message-circle-question' },
   { type: 'cards', label: 'Карточки страниц', icon: 'layout-grid' },
+  { type: 'table', label: 'Таблица', icon: 'table' },
   { type: 'divider', label: 'Разделитель', icon: 'minus' },
 ];
 const freshBlock = (type) => {
@@ -437,6 +449,7 @@ const freshBlock = (type) => {
   if (type === 'image') Object.assign(b, { url: '', caption: '', size: 'normal' });
   if (type === 'faq') Object.assign(b, { title: 'Частые вопросы', items: [{ id: uid(), q: '', a: '' }] });
   if (type === 'cards') Object.assign(b, { title: '', pages: [] });
+  if (type === 'table') Object.assign(b, { header: true, caption: '', rows: [['', '', ''], ['', '', ''], ['', '', '']] });
   return b;
 };
 /** Текст переносится между блоками со строками и со списками. */
@@ -605,6 +618,7 @@ function BlockEditor({ b, p, patch, addImageAfter, autofocus }) {
     case 'image': return html`<${ImageEditor} b=${b} patch=${patch} />`;
     case 'faq': return html`<${FaqEditor} b=${b} p=${p} patch=${patch} />`;
     case 'cards': return html`<${CardsEditor} b=${b} p=${p} patch=${patch} />`;
+    case 'table': return html`<${TableEditor} b=${b} patch=${patch} />`;
   }
   return null;
 }
@@ -653,6 +667,28 @@ function FaqEditor({ b, p, patch }) {
     </div>`)}
     <button class="tree-add" onClick=${() => setItems([...items, { id: uid(), q: '', a: '' }])}><${Icon} name="plus" /><span>Добавить вопрос</span></button>
   </div>`;
+}
+
+/** Таблица: ячейки с разметкой текста ([текст](wiki:id) — ссылка), строки и столбцы добавляются и убираются кнопками. */
+function TableEditor({ b, patch }) {
+  const rows = b.rows?.length ? b.rows : [['']];
+  const cols = Math.max(1, ...rows.map((r) => r.length));
+  const set = (next) => patch({ rows: next });
+  const cell = (i, j, v) => set(rows.map((r, a) => (a === i ? r.map((x, c) => (c === j ? v : x)) : r)));
+  return html`<figure class="wb-table edit"><div class="wb-table-scroll"><table>
+    <tbody>${rows.map((r, i) => html`<tr key=${i} class=${i === 0 && b.header !== false ? 'head' : ''}>
+      ${r.map((x, j) => html`<td key=${j}><textarea rows="1" value=${x} placeholder=${i === 0 && b.header !== false ? 'Заголовок' : ''} onInput=${(e) => cell(i, j, e.target.value)} /></td>`)}
+      <td class="wb-table-act"><button class="icon-btn" title="Удалить строку" disabled=${rows.length < 2} onClick=${() => set(rows.filter((_, a) => a !== i))}><${Icon} name="x" /></button></td>
+    </tr>`)}
+    <tr class="wb-table-act">${Array.from({ length: cols }, (_, j) => html`<td key=${j}><button class="icon-btn" title="Удалить столбец" disabled=${cols < 2} onClick=${() => set(rows.map((r) => r.filter((_, c) => c !== j)))}><${Icon} name="x" /></button></td>`)}<td></td></tr>
+    </tbody></table></div>
+    <div class="wiki-image-bar">
+      <button class="btn small" onClick=${() => set([...rows, Array(cols).fill('')])}><${Icon} name="plus" size=${13} /> Строка</button>
+      <button class="btn small" disabled=${cols >= 20} onClick=${() => set(rows.map((r) => [...r, '']))}><${Icon} name="plus" size=${13} /> Столбец</button>
+      <label class="row" style="gap:6px"><input type="checkbox" checked=${b.header !== false} onChange=${(e) => patch({ header: e.target.checked })} /> Строка заголовков</label>
+    </div>
+    <input class="wiki-caption" value=${b.caption || ''} placeholder="Подпись к таблице" maxlength="500" onInput=${(e) => patch({ caption: e.target.value })} />
+  </figure>`;
 }
 
 function CardsEditor({ b, p, patch }) {
