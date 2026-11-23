@@ -1,9 +1,10 @@
-// Пользователь в правом верхнем углу: аватар с именем, по клику — карточка-меню (профиль, входящие,
-// приглашения, подписка, настройки, выход). «Входящие» собирают события Artifact — новую версию и готовые записи
+// Пользователь внизу сайдбара: аватар, имя и текущее пространство, по клику — меню (пространства, входящие,
+// приглашения, настройки, выход). «Входящие» собирают события Artifact — новую версию и готовые записи
 // встреч и приглашения в общие пространства.
 import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
 import { api } from './api.js';
-import { isPro, signOut, useAccount } from './account.js';
+import { signOut, useAccount } from './account.js';
+import { SpaceIcon } from './spacesettings.js';
 import { dateTitle, latest, SEEN_KEY } from './changelog.js';
 import * as S from './store.js';
 import { Avatar, html, Icon, modal, popover, relative, toast } from './ui.js';
@@ -90,28 +91,36 @@ function Invitations({ close }) {
 }
 export const openInvitations = () => modal((c) => html`<${Invitations} close=${c} />`);
 
-function UserMenu({ close, anchor }) {
+/**
+ * Меню пользователя внизу сайдбара: кто вы, пространства (переключение, ⌃1…⌃9, новое), входящие, приглашения,
+ * настройки (профиль и подписка — их разделы) и выход.
+ */
+function UserMenu({ close, anchor, spaces, activeId, subtitle, pickSpace, newSpace }) {
   const db = S.useData();
   const user = useAccount().me?.user || {};
-  const pro = isPro();
   const unread = unreadInbox();
   const go = (route) => { close(); open(route); };
   const Item = ({ icon, label, onClick, children, danger }) => html`<button class=${'um-item' + (danger ? ' danger' : '')} onClick=${onClick}>
     <span class="um-ico"><${Icon} name=${icon} /></span><span class="grow ellipsis">${label}</span>${children}</button>`;
   return html`<div class="um">
-    <button class="um-card" onClick=${() => go({ type: 'settings', id: 'profile' })}>
+    <div class="um-card">
+      <${Avatar} name=${user.name} color=${db.settings['profile.color']} photo=${db.settings['profile.avatar']} size=${36} />
       <span class="grow"><span class="um-name ellipsis">${user.name || 'Без имени'}</span><span class="um-mail ellipsis">${user.email}</span></span>
-      <span class="um-avatar"><${Avatar} name=${user.name} color=${db.settings['profile.color']} photo=${db.settings['profile.avatar']} size=${40} /></span>
-    </button>
+    </div>
+    <div class="um-h">Пространства</div>
+    <div class="um-list um-spaces">
+      ${spaces.map((sp, i) => html`<button key=${sp.id} class=${'um-space' + (sp.id === activeId ? ' on' : '')} onClick=${() => { close(); pickSpace(sp.id); }}>
+        <${SpaceIcon} s=${sp} size=${26} />
+        <span class="grow um-space-text"><span class="ellipsis um-space-name">${sp.name}</span><span class="ellipsis um-space-sub">${subtitle(sp)}</span></span>
+        ${sp.id === activeId ? html`<${Icon} name="check" />` : i < 9 ? html`<kbd class="sw-key">⌃${i + 1}</kbd>` : null}</button>`)}
+      <${Item} icon="plus" label="Новое пространство" onClick=${() => { close(); newSpace(); }} />
+    </div>
+    <div class="um-sep"></div>
     <div class="um-list">
-      <${Item} icon="badge-check" label="Профиль" onClick=${() => go({ type: 'settings', id: 'profile' })} />
-      <${Item} icon="inbox" label="Входящие" onClick=${() => { close(); popover(anchor, (c) => html`<${Inbox} close=${c} />`, { align: 'end', width: 360, padding: 6 }); }}>
+      <${Item} icon="inbox" label="Входящие" onClick=${() => { close(); popover(anchor, (c) => html`<${Inbox} close=${c} />`, { width: 360, padding: 6 }); }}>
         ${unread ? html`<span class="um-count">${unread}</span>` : null}<//>
-      <${Item} icon="user-plus" label="Приглашения" onClick=${() => { close(); openInvitations(); }}>
-        <span class="um-plus"><${Icon} name="plus" /></span><//>
-      <${Item} icon="credit-card" label="Подписка" onClick=${() => go({ type: 'pro' })}>
-        <span class=${'um-plan' + (pro ? ' pro' : '')}><${Icon} name="zap" />${pro ? 'PRO' : 'FREE'}</span><//>
-      <${Item} icon="toggle-left" label="Настройки" onClick=${() => go({ type: 'settings', id: 'general' })} />
+      <${Item} icon="user-plus" label="Пригласить в пространство" onClick=${() => { close(); openInvitations(); }} />
+      <${Item} icon="settings" label="Настройки" onClick=${() => go({ type: 'settings', id: 'profile' })} />
     </div>
     <div class="um-sep"></div>
     <div class="um-list">
@@ -120,26 +129,28 @@ function UserMenu({ close, anchor }) {
   </div>`;
 }
 
-/** Кнопка в правом верхнем углу окна. */
-export function UserButton() {
+/** Пользователь внизу сайдбара: аватар, имя и текущее пространство; по клику — меню с пространствами. */
+export function SidebarUser(props) {
   const db = S.useData();
   const user = useAccount().me?.user || {};
   const [openNow, setOpen] = useState(false);
   const closedAt = useRef(0);
   useEffect(startNotifications, []);
   const unread = unreadInbox();
+  const act = props.spaces.find((s) => s.id === props.activeId);
   const show = (e) => {
     // Клик по кнопке при открытом меню сначала закрывает его (mousedown снаружи) — не открываем заново.
     if (Date.now() - closedAt.current < 250) return;
     const anchor = e.currentTarget;
     setOpen(true);
-    popover(anchor, (c) => html`<${UserMenu} close=${c} anchor=${anchor} />`,
-      { align: 'end', width: 300, padding: 6, onClose: () => { closedAt.current = Date.now(); setOpen(false); } });
+    popover(anchor, (c) => html`<${UserMenu} close=${c} anchor=${anchor} ...${props} />`,
+      { width: Math.max(260, anchor.offsetWidth), padding: 6, onClose: () => { closedAt.current = Date.now(); setOpen(false); } });
   };
-  return html`<button class=${'user-btn' + (openNow ? ' on' : '')} onClick=${show} title=${user.email}>
-    <span class="user-av"><${Avatar} name=${user.name} color=${db.settings['profile.color']} photo=${db.settings['profile.avatar']} size=${24} pro=${isPro()} />
+  return html`<button ref=${props.buttonRef} class=${'side-user' + (openNow ? ' on' : '')} onClick=${show} title=${user.email} aria-haspopup="menu">
+    <span class="user-av"><${Avatar} name=${user.name} color=${db.settings['profile.color']} photo=${db.settings['profile.avatar']} size=${30} />
       ${unread ? html`<span class="user-dot"></span>` : null}</span>
-    <span class="user-name ellipsis">${(user.name || user.email || '').split(' ')[0]}</span>
-    <${Icon} name="chevron-down" class="user-chev" />
+    <span class="grow side-user-text"><span class="ellipsis side-user-name">${user.name || user.email || 'Аккаунт'}</span>
+      <span class="ellipsis side-user-sub">${act ? act.name : 'Выберите пространство'}</span></span>
+    <${Icon} name="chevrons-up-down" class="side-user-chev" />
   </button>`;
 }

@@ -1,10 +1,9 @@
-// Сайдбар: вверху логотип Artifact и кнопка «скрыть», под ним плашка выбора — проект или всё пространство
-// (там же другие пространства, ⌃1…⌃9). Ниже — «Общее» (главная, почта, календарь; в «⋯» — встречи, приложения,
+// Сайдбар: вверху логотип Artifact и кнопка «скрыть», в проекте под ним — плашка проекта (другой проект или всё
+// пространство). Внизу — пользователь: по клику меню с пространствами (⌃1…⌃9), входящими и настройками. Ниже — «Общее» (главная, почта, календарь; в «⋯» — встречи, приложения,
 // Artifact MCP, «Что нового?»), разделы выбранного проекта или пространства и, в пространстве, список проектов.
 // Документация и Wiki раскрываются деревом прямо на месте — без отдельных экранов сайдбара и кнопок «назад».
 // Любой пункт и группу можно спрятать (правый клик или «Настроить сайдбар»); выбор хранится в аккаунте.
 import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
-import { isPro } from './account.js';
 import { latest, SEEN_KEY } from './changelog.js';
 import { calendars, useCalendars } from './calendar/center.js';
 import { connectCalendar } from './calendar/sheets.js';
@@ -14,16 +13,17 @@ import { isMeetingPage } from './meetings.js';
 import { DATABASE } from './seed.js';
 import { newProjectDialog, removeFolder, spaceSettings, projectSettings, SpaceIcon } from './spacesettings.js';
 import * as S from './store.js';
-import { highlighted, html, Icon, menu, modal, Mono, Moment, popover, promptBox, Toggle } from './ui.js';
+import { highlighted, html, Icon, menu, modal, Mono, popover, promptBox, Toggle } from './ui.js';
 import { activeRoute, open, prune, useWorkspace } from './workspace.js';
 import { WikiTree } from './wiki.js';
+import { SidebarUser } from './usermenu.js';
 
 const isOn = (r, type, id) => r.type === type && (id == null || r.id === id);
 
 // MARK: - Что можно спрятать
 
-const GROUPS = { general: 'Общее', events: 'Ближайшие события', projects: 'Проекты', spaces: 'Документация', ext: 'Сторонние', bottom: 'Внизу' };
-/** «Главная» и настройки не прячутся: через них всё возвращают. Встречи, приложения, MCP — в «⋯» группы «Общее». */
+const GROUPS = { general: 'Общее', events: 'Ближайшие события', projects: 'Проекты', spaces: 'Документация', ext: 'Сторонние' };
+/** «Обзор» и настройки не прячутся: через них всё возвращают. Встречи, приложения, MCP — в «⋯» группы «Общее». */
 const ITEMS = [
   { id: 'mail', group: 'general', icon: 'mail', title: 'Почта' },
   { id: 'calendar', group: 'general', icon: 'calendar', title: 'Календарь' },
@@ -32,7 +32,6 @@ const ITEMS = [
   { id: 'spaces', group: 'spaces', icon: 'book-open', title: 'Документация' },
   { id: 'wiki', group: 'general', icon: 'library', title: 'Wiki' },
   { id: 'ext', group: 'ext', icon: 'users', title: 'Сторонние' },
-  { id: 'pro', group: 'bottom', icon: 'sparkles', title: 'Карточка Artifact Pro' },
 ];
 /** Иконки на выбор при создании пространства. */
 const SPACE_ICONS = ['🪐', '💼', '🏠', '🚀', '📚', '🎯', '🌿', '🧪', '🎨', '🛠️'];
@@ -68,7 +67,7 @@ function Customizer() {
         <${Toggle} on=${!h.has(i.id)} onChange=${(v) => setVisible([i.id], v)} />
       </label>`)}`)}
     <div class="row" style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px">
-      <span class="grow faint" style="font-size:11.5px">Главная и настройки всегда на месте</span>
+      <span class="grow faint" style="font-size:11.5px">Обзор и настройки всегда на месте</span>
       <button class="btn small" disabled=${!h.size} onClick=${() => save('sidebar.hidden', new Set())}>Показать всё</button>
     </div>
   </div>`;
@@ -142,22 +141,20 @@ const plural = (n, one, few, many) => (n % 10 === 1 && n % 100 !== 11 ? one : n 
  * Одна плашка вверху сайдбара выбирает, с чем работаем: всё пространство или один из его проектов.
  * Ниже — другие пространства (⌃1…⌃9), внизу — новый проект, новое пространство и настройки.
  */
-function ContextSwitcher({ close, current, pickSpace, pickWhole, pickProject }) {
+function ContextSwitcher({ close, current, pickWhole, pickProject }) {
   S.useData();
   const [q, setQ] = useState('');
   const act = S.activeSpace();
-  const spaces = orderedSpaces();
   const projects = act ? S.projects(act.id) : [];
   const needle = q.trim().toLowerCase();
   const match = (...t) => !needle || t.some((x) => (x || '').toLowerCase().includes(needle));
   const ps = projects.filter((p) => match(p.name, p.code));
-  const ss = spaces.filter((s) => match(s.name));
   const owner = S.isSpaceOwner(act);
   const limited = !!act?.projects;
   const choose = (fn) => () => { close(); fn(); };
   const openTasks = (p) => S.db.tasks.filter((t) => t.projectId === p.id && !t.done && !['failed', 'rejected'].includes(t.status)).length;
   return html`<div class="switcher ctx-switcher">
-    ${projects.length + spaces.length > 6 ? html`<label class="field sw-search"><${Icon} name="search" /><input value=${q} onInput=${(e) => setQ(e.target.value)} placeholder="Найти проект или пространство" autofocus /></label>` : null}
+    ${projects.length > 6 ? html`<label class="field sw-search"><${Icon} name="search" /><input value=${q} onInput=${(e) => setQ(e.target.value)} placeholder="Найти проект" autofocus /></label>` : null}
     ${act ? html`<div class="sw-h">${act.name}</div>
       ${!limited && match(act.name, 'всё пространство') ? html`<button class=${'sw-row' + (!current ? ' on' : '')} onClick=${choose(pickWhole)}>
         <${SpaceIcon} s=${act} size=${26} />
@@ -168,15 +165,9 @@ function ContextSwitcher({ close, current, pickSpace, pickWhole, pickProject }) 
         <span class="grow sw-text"><span class="ellipsis sw-name">${p.name}</span><span class="ellipsis sw-sub">${[p.code, n ? `${n} ${plural(n, 'открытая задача', 'открытые задачи', 'открытых задач')}` : 'Нет открытых задач'].filter(Boolean).join(' · ')}</span></span>
         ${current?.id === p.id ? html`<${Icon} name="check" />` : null}</button>`; })}
       ${!projects.length && owner ? html`<button class="sw-row sw-muted" onClick=${choose(() => newProjectDialog(act.id, (id) => pickProject(S.folder(id))))}><span class="sw-plus"><${Icon} name="plus" /></span><span class="grow sw-name">Создать первый проект</span></button>` : null}` : null}
-    ${ss.filter((s) => s.id !== act?.id).length ? html`<div class="sw-h">Другие пространства</div>
-      ${ss.filter((s) => s.id !== act?.id).map((s) => { const n = spaces.indexOf(s) + 1; return html`<button key=${s.id} class="sw-row" onClick=${choose(() => pickSpace(s.id))}>
-        <${SpaceIcon} s=${s} size=${26} />
-        <span class="grow sw-text"><span class="ellipsis sw-name">${s.name}</span><span class="ellipsis sw-sub">${spaceSub(s)}</span></span>
-        ${n <= 9 ? html`<kbd class="sw-key">⌃${n}</kbd>` : null}</button>`; })}` : null}
-    ${needle && !ps.length && !ss.length ? html`<div class="tree-empty" style="padding:8px 10px">Ничего не нашлось</div>` : null}
+    ${needle && !ps.length ? html`<div class="tree-empty" style="padding:8px 10px">Ничего не нашлось</div>` : null}
     <div class="sw-foot">
       ${act && owner ? html`<button class="sw-act" onClick=${choose(() => newProjectDialog(act.id, (id) => pickProject(S.folder(id))))}><${Icon} name="kanban" />Новый проект</button>` : null}
-      <button class="sw-act" onClick=${choose(() => newSpaceDialog(pickSpace))}><${Icon} name="plus" />Новое пространство</button>
       ${current ? html`<button class="sw-act" onClick=${choose(() => projectSettings(current.id))}><${Icon} name="settings" />Настройки проекта</button>`
         : act ? html`<button class="sw-act" onClick=${choose(() => spaceSettings(act.id))}><${Icon} name="settings" />${owner ? 'Настройки пространства' : 'О пространстве'}</button>` : null}
     </div>
@@ -385,7 +376,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
   const pickSpace = (id) => { setPinned(''); S.setActiveSpace(id); setCollapsed(new Set()); go({ type: 'dashboard' }); };
   const pickWhole = () => { setPinned(''); if (project) go({ type: 'dashboard' }); };
   const pickProject = (p) => { if (!p) return; setPinned(p.id); go({ type: 'folder', id: p.id }); };
-  const switchCtx = (e) => popover(e.currentTarget, (close) => html`<${ContextSwitcher} close=${close} current=${ctx} pickSpace=${pickSpace} pickWhole=${pickWhole} pickProject=${pickProject} />`, { width: 300, padding: 6 });
+  const switchCtx = (e) => popover(e.currentTarget, (close) => html`<${ContextSwitcher} close=${close} current=${ctx} pickWhole=${pickWhole} pickProject=${pickProject} />`, { width: 300, padding: 6 });
   // ⌃1…⌃9 — сразу в пространство по порядку в панели.
   useEffect(() => {
     const key = (e) => {
@@ -458,7 +449,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
   const general = () => html`<${GroupHead} group="general" ids=${[]} >
       <button class="icon-btn" style="width:22px;height:20px" title="Ещё: встречи, приложения, Artifact MCP" onClick=${more}><${Icon} name="ellipsis" />${S.setting(SEEN_KEY) !== latest.version ? html`<span class="more-dot"></span>` : null}</button><//>
     <${Fold} open=${!folded().has('general')}>
-      ${navRow('dashboard', 'house', 'Главная')}
+      ${navRow('dashboard', 'layout-grid', 'Обзор')}
       ${shows('mail') ? navRow('mail', 'mail', 'Почта', mail.unread()) : null}
       ${shows('calendar') ? navRow('calendar', 'calendar', 'Календарь') : null}
     <//>`;
@@ -478,7 +469,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
           ${shows('wiki') ? wikiSection() : null}
         <//>`;
     }
-    return html`<${GroupHead} group="context" ids=${[]} title="Пространство" />
+    return html`<${GroupHead} group="context" ids=${[]} title=${act.name} />
       <${Fold} open=${!folded().has('context')}>
         ${shows('spaces') && !limited ? docsSection() : null}
         ${shows('wiki') && !limited ? wikiSection() : null}
@@ -486,7 +477,6 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
       <//>`;
   };
 
-  const pro = isPro();
   const spaceProjects = act ? S.projects(act.id) : [];
 
   const projRow = (p) => html`<button key=${p.id} class=${'side-row proj-row' + (ctx?.id === p.id ? ' on' : '')} onClick=${() => pickProject(p)}
@@ -548,14 +538,14 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
         <span class="grow"></span>
         <button class="icon-btn side-collapse" title="Скрыть сайдбар (⌘\\)" aria-label="Скрыть сайдбар" onClick=${onCollapse}><${Icon} name="chevrons-left" /></button>
       </div>
-      <button class="ctx-card" onClick=${switchCtx} title="Проект или пространство (⌃1…⌃9 — пространства)" aria-haspopup="dialog">
-        ${ctx ? html`<${ProjectTile} p=${ctx} size=${24} />` : html`<${SpaceIcon} s=${act} size=${24} />`}
+      ${ctx ? html`<button class="ctx-card" onClick=${switchCtx} title="Другой проект или всё пространство" aria-haspopup="dialog">
+        <${ProjectTile} p=${ctx} size=${24} />
         <span class="grow ctx-text">
-          <span class="ctx-name ellipsis">${ctx ? ctx.name : act?.name || 'Пространство'}</span>
-          <span class="ctx-sub ellipsis">${ctx ? [ctx.code, act?.name].filter(Boolean).join(' · ') : act ? spaceSub(act) : ''}</span>
+          <span class="ctx-name ellipsis">${ctx.name}</span>
+          <span class="ctx-sub ellipsis">${[ctx.code, act?.name].filter(Boolean).join(' · ')}</span>
         </span>
         <${Icon} name="chevrons-up-down" class="ctx-chev" />
-      </button>
+      </button>` : null}
       <label class="field side-search"><${Icon} name="search" style=${{ color: 'var(--muted)', fontSize: '13px' }} />
         <input value=${query} onInput=${(e) => setQuery(e.target.value)} placeholder="Поиск" onKeyDown=${(e) => { if (e.key === 'Escape') { setQuery(''); e.target.blur(); } }} />
         ${query ? html`<button class="icon-btn" style="width:18px;height:18px" onClick=${() => setQuery('')}><${Icon} name="x" /></button>` : html`<kbd>⌘K</kbd>`}
@@ -572,11 +562,8 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
     </div>
     <div class="side-bottom">
       <${FirstSteps} go=${go} />
-      ${!pro && shows('pro') ? html`<button class="pro-card" onClick=${() => go({ type: 'pro' })}
-        onContextMenu=${(e) => { e.preventDefault(); menu(e, [{ label: 'Скрыть «Карточка Artifact Pro»', action: () => setVisible(['pro'], false) }]); }}>
-        <${Moment}><div class="pro-strip"><span>Artifact <em>Pro</em></span><span class="grow"></span><span class="pro-note">ИИ и синхронизация</span><${Icon} name="arrow-up-right" /></div><//>
-      </button>` : null}
-      <button class="side-row side-customize" ref=${customBtn} onClick=${customizeSidebar}><span class="ico"><${Icon} name="sliders-horizontal" /></span><span class="grow ellipsis">Настроить сайдбар</span></button>
+      <${SidebarUser} buttonRef=${customBtn} spaces=${orderedSpaces()} activeId=${act?.id} subtitle=${spaceSub}
+        pickSpace=${pickSpace} newSpace=${() => newSpaceDialog(pickSpace)} />
     </div>
     </div>
   </aside>`;

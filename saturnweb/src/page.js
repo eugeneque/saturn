@@ -27,7 +27,7 @@ const pageIndex = () => S.db.pages.map((p) => ({
 
 /** Папки — для виджета «Папки проекта» в Widget Polygon. */
 const folderIndex = () => S.db.folders.map((f) => ({
-  id: f.id, name: f.name, parent: f.parentId || '', space: f.spaceId, project: f.type === 'project' && !f.parentId ? '1' : '', pages: String(S.pageCount(f.id)),
+  id: f.id, name: f.name, parent: f.parentId || '', space: f.spaceId, spaceName: S.space(f.spaceId)?.name || '', project: f.type === 'project' && !f.parentId ? '1' : '', pages: String(S.pageCount(f.id)),
 }));
 
 /**

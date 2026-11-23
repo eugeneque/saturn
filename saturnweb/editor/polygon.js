@@ -41,14 +41,36 @@
 
   /** Проект текущей страницы — задачи и прогресс по умолчанию берутся из него. */
   const currentProject = () => Pages.get(Pages.current)?.project || '';
+  /** '*' — все проекты из всех доступных пространств; пусто — проект страницы (вне проекта — тоже все). */
+  const ALL = '*';
+  const projectOf = (w) => (w.project === ALL ? '' : w.project || currentProject());
   const projectTasks = (w) => {
-    const p = w.project || currentProject();
-    return Tasks.list.filter((t) => !p || t.projectId === p);
+    const p = projectOf(w);
+    return Tasks.list.filter((t) => (p ? t.projectId === p : !!t.projectId));
   };
   const projectName = (w) => {
-    const p = w.project || currentProject();
-    return Tasks.list.find((t) => t.projectId === p)?.project || '';
+    const p = projectOf(w);
+    if (!p) return 'Все проекты';
+    return Folders.list.find((f) => f.id === p)?.name || Tasks.list.find((t) => t.projectId === p)?.project || '';
   };
+  /** Виджеты, которые смотрят на проект: в настройках — выбор проекта из любого доступного пространства. */
+  const PROJECT_KINDS = { activity: false, tasks: true, progress: true, deadlines: true, folders: false, graph: false };
+  function projectChoices(w, pick) {
+    const own = currentProject(), current = w.project || (PROJECT_KINDS[w.kind] && !own ? ALL : own);
+    const projects = Folders.list.filter((f) => f.project === '1');
+    const spaces = [...new Set(projects.map((f) => f.spaceName || ''))];
+    return [
+      { header: 'Проект' },
+      ...(own ? [{ label: 'Проект этой страницы', checked: !w.project || w.project === own, onClick: () => pick('') }] : []),
+      ...(PROJECT_KINDS[w.kind] ? [{ label: 'Все проекты', hint: 'из всех пространств', checked: current === ALL, onClick: () => pick(ALL) }] : []),
+      ...spaces.flatMap((sp) => [
+        ...(spaces.length > 1 || sp ? [{ header: sp || 'Пространство' }] : []),
+        ...projects.filter((f) => (f.spaceName || '') === sp).sort((a, b) => a.name.localeCompare(b.name, 'ru'))
+          .map((f) => ({ label: f.name, checked: current === f.id && f.id !== own, onClick: () => pick(f.id) })),
+      ]),
+      ...(!projects.length ? [{ label: 'Проектов пока нет', onClick: () => {} }] : []),
+    ];
+  }
   const dayMs = 86400000;
   const startOfDay = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x.getTime(); };
   const dueText = (ms) => {
@@ -526,13 +548,13 @@
     activity: {
       title: 'Лента активности', desc: 'События только этого проекта: страницы, комментарии и задачи', w: 12, h: 6, min: [4, 3],
       render(body, w) {
-        const project = currentProject();
-        if (!project) { body.innerHTML = '<div class="wg-empty">Лента доступна на страницах проекта</div>'; return; }
+        const project = projectOf(w);
+        if (!project) { body.innerHTML = '<div class="wg-empty">Выберите проект в настройках виджета (⋯)</div>'; return; }
         if (body.dataset.project !== project) { body.innerHTML = ''; body.dataset.project = project; }
         const token = body.activityToken = {};
         if (!body.childElementCount) body.innerHTML = '<div class="wg-empty" role="status">Загружаем события…</div>';
         activityFor(project, w).then(events => {
-          if (body.activityToken !== token || !body.isConnected || currentProject() !== project) return;
+          if (body.activityToken !== token || !body.isConnected || projectOf(w) !== project) return;
           const list = events.filter(e => e.project === project && EVENT_TYPES[e.type] && (!Array.isArray(w.events) || w.events.includes(e.type))).slice(0, w.limit || 50);
           let day = '';
           body.innerHTML = '<div class="wg-timeline">' + (list.length ? list.map(e => {
@@ -679,7 +701,8 @@
     folders: {
       title: 'Папки проекта', desc: 'Папки проекта плитками — сколько помещается в виджет', w: 12, h: 3, min: [3, 2],
       render(body, w, ctx) {
-        const project = w.project || currentProject();
+        const project = projectOf(w);
+        if (!project) { body.innerHTML = '<div class="wg-empty">Выберите проект в настройках виджета (⋯)</div>'; return; }
         const list = Folders.children(project);
         if (!list.length) { body.innerHTML = '<div class="wg-empty">В проекте пока нет папок</div>'; return; }
         body.innerHTML = '<div class="wg-folder-grid"></div>';
@@ -708,8 +731,8 @@
       group: 'Smart Graph',
       title: 'Graph View', desc: 'Записи проекта и связи между ними', w: 12, h: 6, min: [4, 3],
       render(body, w, ctx) {
-        const project = w.project || currentProject();
-        if (!project) { body.gv = null; body.innerHTML = '<div class="wg-empty">Граф доступен на страницах проекта</div>'; return; }
+        const project = projectOf(w);
+        if (!project) { body.gv = null; body.innerHTML = '<div class="wg-empty">Выберите проект в настройках виджета (⋯)</div>'; return; }
         if (!body.gv || body.gv.project !== project || !body.contains(body.gv.el)) body.gv = new GraphView(body, project);
         const gv = body.gv;
         ctx.observe(gv.svg, () => gv.paint());
@@ -886,7 +909,8 @@
       node.dataset.color = w.color || '';
       this.place(node, w);
       // Проект подписываем, только если виджет смотрит не на проект этой страницы.
-      const sub = w.project && w.project !== currentProject() ? projectName(w) : '';
+      const shown = projectOf(w);
+      const sub = !(w.kind in PROJECT_KINDS) ? '' : !shown ? (PROJECT_KINDS[w.kind] ? 'Все проекты' : '') : shown !== currentProject() ? projectName(w) : '';
       node.innerHTML = `
         <div class="wg-head">
           <span class="wg-ic">${ICON[w.kind] || ICON.metric}</span><span class="wg-title">${esc(kind.title)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}
@@ -953,7 +977,9 @@
     }
 
     widgetMenu(anchor, w, node) {
-      const extra = KINDS[w.kind].settings?.(w, this.ctx(w, node)) || [];
+      const own = KINDS[w.kind].settings?.(w, this.ctx(w, node)) || [];
+      // Проект можно взять из любого пространства, к которому есть доступ: на «Обзоре» — следить за задачами всех проектов.
+      const extra = w.kind in PROJECT_KINDS ? [...projectChoices(w, (id) => { if (id) w.project = id; else delete w.project; this.layout(); this.changed(); }), ...(own.length ? [{ sep: true }, ...own] : [])] : own;
       menu(anchor, [
         ...extra, ...(extra.length ? [{ sep: true }] : []),
         { label: 'Удалить виджет', danger: true, icon: ICON.close, onClick: () => {

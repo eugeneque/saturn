@@ -16,7 +16,6 @@ import { Sidebar } from './sidebar.js';
 import { createTaskDialog, openTask, TasksView } from './tasks.js';
 import { PlanningView } from './planning.js';
 import { newWikiPage, WikiArticle, WikiHome, WikiHub, wikiPath, wikiPlace, wikiTitle } from './wiki.js';
-import { UserButton } from './usermenu.js';
 import { WhatsNewView } from './whatsnew.js';
 import * as S from './store.js';
 import { html, Icon, menu } from './ui.js';
@@ -59,7 +58,7 @@ function crumbs(r) {
     case 'mcp': out.push({ title: 'Artifact MCP', icon: 'waypoints' }); break;
     case 'pro': out.push({ title: 'Artifact Pro', icon: 'sparkles' }); break;
     case 'whatsNew': out.push({ title: 'Что нового?', icon: 'gift' }); break;
-    default: out.push({ title: 'Главная', icon: 'house' });
+    default: { const sp = S.activeSpace(); if (sp) out.push({ title: sp.name, emoji: sp.icon }); out.push({ title: 'Обзор', icon: 'layout-grid' }); }
   }
   return out;
 }
@@ -107,7 +106,6 @@ function TopBar({ onMenu, sideHidden, onToggleSide, onSearch }) {
     <span class="grow"></span>
     <button class="top-search" onClick=${onSearch} title="Поиск по страницам (⌘K)"><${Icon} name="search" /><span>Поиск</span><kbd>⌘K</kbd></button>
     <button class="btn top-create" onClick=${create} aria-haspopup="menu"><${Icon} name="plus" size=${14} /> Создать</button>
-    <${UserButton} />
   </div>`;
 }
 
@@ -146,6 +144,20 @@ function Content() {
     case 'mcp': return html`<${MCPView} />`;
     case 'pro': return html`<${ProView} />`;
     case 'whatsNew': return html`<${WhatsNewView} focus=${r.id} />`;
+  }
+  return html`<${Overview} />`;
+}
+
+/**
+ * «Обзор». Личное пространство — ваш дашборд: страница с Widget Polygon, виджеты которой следят за проектами любых
+ * пространств, где у вас есть доступ. Общее пространство — общий для всех экран с инструментами дня.
+ */
+function Overview() {
+  S.useData();
+  const sp = S.activeSpace();
+  if (sp && S.spaceType(sp) === 'personal') {
+    const id = S.overviewPage(sp);
+    return html`<${PageView} key=${id} id=${id} />`;
   }
   return html`<${DashboardView} />`;
 }

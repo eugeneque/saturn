@@ -264,7 +264,6 @@ a { color: var(--accent); }
 
 /* Аватар */
 .avatar { border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #fff; font-weight: 600; flex: none; background-size: cover; background-position: center; position: relative; }
-.avatar.pro { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.6px #ff9f0a; }
 
 /* Всплывающие меню и окна */
 .pop { position: fixed; z-index: 1000; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 5px; min-width: 200px; max-height: 70vh; overflow: auto; animation: pop-in .18s var(--ease); transform-origin: top; }
@@ -674,8 +673,26 @@ a { color: var(--accent); }
 .um-card .grow { display: flex; flex-direction: column; }
 .um-name { font-weight: 600; font-size: 14.5px; }
 .um-mail { font-size: 12.5px; color: var(--muted); margin-top: 1px; }
-.um-avatar { padding: 3.5px; border-radius: 50%; background: conic-gradient(from 200deg, #ff7a9a, #ffb35c, #ffd65c, #8f80ff, #ff7a9a); display: flex; }
-.um-avatar .avatar { box-shadow: 0 0 0 2px var(--surface); }
+.um-card { padding: 10px 12px; }
+.um-h { font-size: 11.5px; font-weight: 500; color: var(--faint); padding: 10px 12px 2px; }
+.um-space { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 6px 10px 6px 8px; border: 0; border-radius: 10px; background: none; text-align: left; color: var(--ink); transition: background-color .12s; }
+.um-space:hover { background: var(--hover); }
+.um-space.on { background: color-mix(in srgb, var(--accent) 11%, transparent); }
+.um-space.on > .svg-i, .um-space.on > svg { color: var(--accent); }
+.um-space-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.um-space-name { font-size: 13.5px; font-weight: 500; }
+.um-space-sub { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+.um-spaces { max-height: 280px; overflow-y: auto; }
+
+/* Пользователь внизу сайдбара */
+.side-user { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 7px 9px 7px 7px; border: 1px solid transparent; border-radius: 12px; background: none; color: var(--ink); text-align: left;
+  transition: background-color .15s, border-color .15s, transform .12s; }
+.side-user:hover, .side-user.on { background: var(--surface); border-color: var(--line); }
+.side-user:active { transform: scale(.99); }
+.side-user-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.side-user-name { font-weight: 600; font-size: 13.5px; }
+.side-user-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.side-user-chev { color: var(--muted); font-size: 14px; flex: none; }
 .um-list { display: flex; flex-direction: column; gap: 1px; padding: 6px 0; }
 .um-item { display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 10px 0 12px; border: 0; border-radius: 10px; background: none; font-size: 13.5px; text-align: left;
   color: var(--ink); transition: background-color .15s; animation: side-in .28s var(--ease) both; }
@@ -1284,7 +1301,7 @@ body { font-size: 13.5px; }
 @media (max-width: 860px) {
   .nav { position: fixed; z-index: 800; top: 0; bottom: 0; left: 0; transform: translateX(-104%); transition: transform .34s var(--ease); box-shadow: var(--shadow); }
   .nav.open { transform: none; }
-  .nav .sidebar, .nav .sidebar.collapsed { position: static; transform: none; box-shadow: none; width: 248px; }
+  .nav .sidebar, .nav .sidebar.collapsed { position: static; transform: none; box-shadow: none; width: 268px; }
 }
 .task-projects { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 14px; }
 .task-projects .code-chip { font-family: var(--sans); font-weight: 500; letter-spacing: 0; display: inline-flex; align-items: center; gap: 4px; }
@@ -1297,8 +1314,8 @@ body { font-size: 13.5px; }
 .section-head > .row:last-child { flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 
 /* MARK: - Сайдбар: логотип, плашка выбора проекта, разделы с деревьями на месте */
-.sidebar { width: 248px; }
-.side-inner { width: 248px; }
+.sidebar { width: 268px; }
+.side-inner { width: 268px; }
 .side-top { padding: 14px 12px 0; }
 .side-brand { display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 0 0 6px; margin-bottom: 12px; }
 .side-logo { width: 22px; height: 22px; }

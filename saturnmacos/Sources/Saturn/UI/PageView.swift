@@ -218,7 +218,7 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
     /// Папки — для виджета «Папки проекта» в Widget Polygon: имя, родитель, число страниц внутри.
     private func folderIndex(_ library: Library) -> [[String: String]] {
         library.folders.map { f in
-            ["id": f.id, "name": f.name, "parent": f.parentId ?? "", "space": f.spaceId, "project": f.isProject ? "1" : "", "pages": String(library.pageCount(folder: f.id))]
+            ["id": f.id, "name": f.name, "parent": f.parentId ?? "", "space": f.spaceId, "spaceName": library.space(f.spaceId)?.name ?? "", "project": f.isProject ? "1" : "", "pages": String(library.pageCount(folder: f.id))]
         }
     }
 
