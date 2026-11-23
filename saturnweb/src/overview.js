@@ -3,8 +3,8 @@
 // доступ. Снизу выезжает панель с недавно открытыми страницами карточками с превью.
 import { useState } from '../vendor/preact-htm.js';
 import { useAccount } from './account.js';
-import { latest } from './changelog.js';
 import { isMeetingPage } from './meetings.js';
+import { OverviewCapsule } from './overview-capsule.js';
 import { currentBg, imageOf, OverviewBackground } from './overview-bg.js';
 import { PageView } from './page.js';
 import * as S from './store.js';
@@ -70,7 +70,7 @@ export function OverviewView({ sp }) {
   return html`<div class="ov scroll">
     <section class=${'ov-hero' + (imageOf(bg) ? ' on-photo' : '')}>
       <${OverviewBackground} id=${bg} />
-      <button class="ov-chip" onClick=${() => open({ type: 'whatsNew' })}><span class="ov-chip-dot"><${Icon} name="gift" /></span><span class="ellipsis">Что нового: ${latest.title}</span><${Icon} name="chevron-right" /></button>
+      <${OverviewCapsule} />
       <h1 class="ov-title">${greeting()}${first ? ', ' + first : ''}</h1>
       <div class="ov-widgets">
         <${PageView} key=${pageId} id=${pageId} bare />

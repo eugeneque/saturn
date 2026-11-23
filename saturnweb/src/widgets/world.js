@@ -79,8 +79,8 @@ export function tempColor(t) {
 }
 /** Небо за карточкой — по погоде и времени суток. */
 export function sky(f) {
-  if (!f) return 'linear-gradient(180deg,#2A3A5A,#16171C)';
-  if (!f.isDay) return 'linear-gradient(180deg,#0B1530,#1B2547 70%,#16171C)';
+  if (!f) return 'linear-gradient(180deg,#2A3A5A,#1C1C1C)';
+  if (!f.isDay) return 'linear-gradient(180deg,#0B1530,#1B2547 70%,#1C1C1C)';
   if (f.code >= 61) return 'linear-gradient(180deg,#3B4A5E,#5D6C80)';
   if (f.code >= 3) return 'linear-gradient(180deg,#58708F,#8296AE)';
   return 'linear-gradient(180deg,#2E7CD6,#5AA8EE)';
