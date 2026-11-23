@@ -51,7 +51,7 @@ export async function ollamaModels(baseURL) {
 }
 
 export async function complete(system, prompt, model = defaultModel()) {
-  if (!model) throw new Error('Подключите модель в «Приложениях» — и Saturn сможет обрабатывать текст.');
+  if (!model) throw new Error('Подключите модель в «Приложениях» — и Artifact сможет обрабатывать текст.');
   if (model.provider === 'ollama') {
     let r;
     try {

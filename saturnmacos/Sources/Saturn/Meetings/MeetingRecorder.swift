@@ -25,7 +25,7 @@ final class MeetingRecorder: ObservableObject {
     @Published private(set) var started: Date?
     @Published private(set) var progress: Double = 0
     @Published private(set) var stage = "Расшифровываю встречу"
-    /// Saturn сам переписал страницу встречи — открытый редактор перечитывает её, чтобы не затереть.
+    /// Artifact сам переписал страницу встречи — открытый редактор перечитывает её, чтобы не затереть.
     struct Touch: Equatable { var page = ""; var count = 0 }
     @Published private(set) var touched = Touch()
 
@@ -154,7 +154,7 @@ final class MeetingRecorder: ObservableObject {
                 self.tap = tap
             } catch {
                 // Без звука собеседников всё равно пишем себя — лучше половина встречи, чем ничего.
-                NSLog("Saturn: system audio tap failed: \(error.localizedDescription)")
+                NSLog("Artifact: system audio tap failed: \(error.localizedDescription)")
             }
             self.mic = mic
         } catch {
@@ -254,7 +254,7 @@ final class MeetingRecorder: ObservableObject {
                 if Diarizer.available, !others.isEmpty {
                     stage = "Различаю голоса"
                     do { others = Diarizer.assign(others, turns: try await Diarizer.turns(othersURL)) } catch {
-                        NSLog("Saturn: diarization failed: \(error.localizedDescription)")
+                        NSLog("Artifact: diarization failed: \(error.localizedDescription)")
                     }
                     stage = "Расшифровываю встречу"
                 }

@@ -1,4 +1,4 @@
-// XLSX разбирается локально. В документ попадают только блоки и inline-разметка Saturn.
+// XLSX разбирается локально. В документ попадают только блоки и inline-разметка Artifact.
 (() => {
   const { esc, Pop, Bridge } = window.SaturnUI;
   const MAX_BYTES = 10 * 1024 * 1024;
@@ -114,7 +114,7 @@
     const owner = editor.blocks.getBlockByIndex(0)?.holder.closest('.codex-editor');
     const available = () => owner?.isConnected && !document.body.classList.contains('read-only');
     const root = document.createElement('div'); root.className = 'sat-xlsx';
-    root.innerHTML = '<strong>Импорт XLSX</strong><p>Лист станет редактируемой таблицей. Формулы — сохранёнными значениями, оформление — в стиле Saturn.</p><button type="button" class="xlsx-pick">Выбрать файл .xlsx</button><input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden><label hidden>Лист<select aria-label="Лист Excel"></select></label><label><input type="checkbox" class="xlsx-heading" checked> Первая строка — шапка</label><p class="xlsx-status" role="status"></p><button type="button" class="xlsx-insert" disabled>Вставить таблицу</button>';
+    root.innerHTML = '<strong>Импорт XLSX</strong><p>Лист станет редактируемой таблицей. Формулы — сохранёнными значениями, оформление — в стиле Artifact.</p><button type="button" class="xlsx-pick">Выбрать файл .xlsx</button><input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden><label hidden>Лист<select aria-label="Лист Excel"></select></label><label><input type="checkbox" class="xlsx-heading" checked> Первая строка — шапка</label><p class="xlsx-status" role="status"></p><button type="button" class="xlsx-insert" disabled>Вставить таблицу</button>';
     let closed = false, workbook, request = 0;
     const pop = new Pop(anchor, root, { width: 340, onClose: () => { closed = true; } });
     const pick = root.querySelector('.xlsx-pick'), input = root.querySelector('input[type=file]');

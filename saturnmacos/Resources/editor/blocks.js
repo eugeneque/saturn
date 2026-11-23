@@ -182,7 +182,7 @@
     file: { title: 'Файл', add: 'Добавить файл', icon: ICON.file, accept: 'file' },
   };
 
-  /** Файл из папки профиля отдаёт сам Saturn (см. MediaSchemeHandler). */
+  /** Файл из папки профиля отдаёт сам Artifact (см. MediaSchemeHandler). */
   const mediaSrc = (d) => (d.file ? `saturn-media://local/${encodeURIComponent(d.file)}` : d.url);
   const fmtSize = (n) => !n ? '' : n < 1024 ? `${n} Б` : n < 1048576 ? `${(n / 1024).toFixed(0)} КБ` : `${(n / 1048576).toFixed(1).replace('.', ',')} МБ`;
 

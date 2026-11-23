@@ -1,5 +1,5 @@
 'use strict';
-// Запускает приложение и проверяет, что окно Saturn и оверлей загрузились без ошибок: node scripts/smoke.js
+// Запускает приложение и проверяет, что окно Artifact и оверлей загрузились без ошибок: node scripts/smoke.js
 const { spawn } = require('node:child_process');
 const os = require('node:os');
 const path = require('node:path');

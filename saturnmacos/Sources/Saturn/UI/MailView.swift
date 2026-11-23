@@ -86,7 +86,7 @@ struct MailView: View {
                 Button(p.rename == nil ? "Создать" : "Сохранить") { commit(p) }
                 Button("Отмена", role: .cancel) {}
             } message: { _ in
-                Text("Папки живут только в Saturn — на сервере письма остаются во «Входящих».")
+                Text("Папки живут только в Artifact — на сервере письма остаются во «Входящих».")
             }
         }
     }
@@ -160,7 +160,7 @@ struct MailView: View {
             }
             .padding(.leading, 9).padding(.top, 18).padding(.bottom, 2)
             if mail.folders.isEmpty {
-                Text("Создайте папку и перетащите в неё письма — они уйдут из «Входящих» только в Saturn.")
+                Text("Создайте папку и перетащите в неё письма — они уйдут из «Входящих» только в Artifact.")
                     .font(Theme.text(11.5)).foregroundStyle(Theme.faint).padding(.horizontal, 9)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -303,7 +303,7 @@ struct MailView: View {
                         Spacer()
                         Menu { moveMenu(m) } label: { Label("В папку", systemImage: "folder") }
                             .menuStyle(.borderlessButton).fixedSize()
-                            .help("Разложить письмо по папкам Saturn")
+                            .help("Разложить письмо по папкам Artifact")
                         Button { saveToPage(m) } label: { Label("В страницу", systemImage: "doc.badge.plus") }
                             .buttonStyle(QuietButtonStyle())
                             .help("Сохранить письмо страницей в базе")
@@ -598,7 +598,7 @@ struct AddMailSheet: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(provider.hint).font(Theme.text(12)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                     if let url = provider.helpURL { Link("Открыть страницу паролей", destination: url).font(Theme.text(12, weight: .medium)) }
-                    Text("Пароль хранится в Связке ключей macOS, в базу Saturn он не попадает.").font(Theme.text(11.5)).foregroundStyle(Theme.faint)
+                    Text("Пароль хранится в Связке ключей macOS, в базу Artifact он не попадает.").font(Theme.text(11.5)).foregroundStyle(Theme.faint)
                 }
             }
             .padding(12)

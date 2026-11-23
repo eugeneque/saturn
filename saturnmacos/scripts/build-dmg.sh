@@ -1,18 +1,18 @@
 #!/bin/bash
-# Собирает установщик build/Saturn.dmg: окно с фоном, иконка Saturn слева,
-# ярлык «Программы» справа — перетащить одно на другое. Нужен уже собранный build/Saturn.app
+# Собирает установщик build/Artifact.dmg: окно с фоном, иконка Artifact слева,
+# ярлык «Программы» справа — перетащить одно на другое. Нужен уже собранный build/Artifact.app
 # (scripts/build-app.sh). Вид окна настраивает сам Finder через AppleScript: .DS_Store,
 # записанный сторонними утилитами (dmgbuild), новые macOS читают без фона.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-APP=build/Saturn.app
+APP=build/Artifact.app
 [ -d "$APP" ] || { echo "Нет $APP — сначала scripts/build-app.sh" >&2; exit 1; }
 VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$APP/Contents/Info.plist")
-VOL="Saturn $VERSION"
+VOL="Artifact $VERSION"
 MNT="/Volumes/$VOL"
 WORK=build/dmg
-OUT=build/Saturn.dmg
+OUT=build/Artifact.dmg
 
 [ -d "$MNT" ] && hdiutil detach "$MNT" -quiet
 rm -rf "$WORK" "$OUT" && mkdir -p "$WORK"
@@ -27,11 +27,11 @@ hdiutil create -quiet -size "${SIZE_MB}m" -fs HFS+ -volname "$VOL" -type UDIF "$
 hdiutil attach "$WORK/rw.dmg" -quiet -nobrowse -noautoopen -mountpoint "$MNT"
 trap '[ -d "$MNT" ] && hdiutil detach "$MNT" -quiet -force' EXIT
 
-ditto "$APP" "$MNT/Saturn.app"
+ditto "$APP" "$MNT/Artifact.app"
 ln -s /Applications "$MNT/Applications"
 mkdir "$MNT/.background"
 cp "$WORK/background.tiff" "$MNT/.background/background.tiff"
-cp "$APP/Contents/Resources/Saturn.icns" "$MNT/.VolumeIcon.icns"
+cp "$APP/Contents/Resources/Artifact.icns" "$MNT/.VolumeIcon.icns"
 SetFile -a C "$MNT"
 
 # Координаты иконок совпадают с scripts/gen-dmg-background.py (центры иконок).
@@ -49,7 +49,7 @@ tell application "Finder"
         set icon size of opts to 128
         set text size of opts to 13
         set background picture of opts to file ".background:background.tiff"
-        set position of item "Saturn.app" of container window to {170, 215}
+        set position of item "Artifact.app" of container window to {170, 215}
         set position of item "Applications" of container window to {490, 215}
         close
         open

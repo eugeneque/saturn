@@ -1,6 +1,6 @@
-# Saturn Admin
+# Artifact Admin
 
-Сервер аккаунтов Saturn и админ-панель. Один процесс на Node 24 без сборки (TypeScript запускается напрямую),
+Сервер аккаунтов Artifact и админ-панель. Один процесс на Node 24 без сборки (TypeScript запускается напрямую),
 база — встроенный в Node SQLite, из зависимостей только `nodemailer`.
 
 - **Закрытая бета**: анкета на лендинге (`saturnsite`) → заявка в админке → «Пустить» (письмо со ссылкой на установщик) →
@@ -57,7 +57,7 @@ ADMIN_EMAILS=you@example.com npm run dev
 ссылка `DOWNLOAD_URL` (по умолчанию `PUBLIC_URL/download/Saturn.dmg`) уходит в письме об одобрении:
 
 ```bash
-scp saturnmacos/build/Saturn.dmg deploy@139.100.236.186:/opt/saturn/downloads/Saturn.dmg
+scp saturnmacos/build/Artifact.dmg deploy@139.100.236.186:/opt/saturn/downloads/Saturn.dmg
 ```
 Сменить домен: A-запись на сервер, поменять `DOMAIN` и `PUBLIC_URL` в `.env`, `docker compose up -d`.
 
@@ -75,7 +75,7 @@ ssh deploy@139.100.236.186 'cd /opt/saturn/app/deploy && docker compose logs -f 
 ## Веб-версия
 
 `saturnweb` хранит данные здесь: `/v1/w/*` (страницы, пространства, виджеты, настройки, события, файлы, почта по IMAP,
-прокси CalDAV, модели, новости) и `/v1/mcp` — Saturn MCP по HTTP. Нужен одобренный доступ в бету.
+прокси CalDAV, модели, новости) и `/v1/mcp` — Artifact MCP по HTTP. Нужен одобренный доступ в бету.
 Пароли и ключи — в `w_secrets`, зашифрованы ключом `DATA_DIR/vault-key` (**бэкапить вместе с базой**).
 Файлы — `DATA_DIR/files`, кэш писем — `DATA_DIR/mail`. Для разработки `WEB_DIR=../saturnweb` — сервер сам отдаёт `/app/`.
 
@@ -112,7 +112,7 @@ ssh deploy@139.100.236.186 'cd /opt/saturn/app/deploy && docker compose logs -f 
 ```
 
 Приложение проверяет подпись вшитым ключом и считает план действующим, пока `now < exp` и (`until == null` или `now < until`).
-`exp` — через `LICENSE_DAYS` дней: столько Saturn работает без сети. Время — миллисекунды Unix.
+`exp` — через `LICENSE_DAYS` дней: столько Artifact работает без сети. Время — миллисекунды Unix.
 
 Проверка на Swift (CryptoKit):
 

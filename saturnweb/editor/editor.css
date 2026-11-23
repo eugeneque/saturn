@@ -325,7 +325,7 @@ mark[class^="sc-bg-"] { color: inherit; border-radius: 4px; padding: 0 3px; marg
 .sc-code-body textarea::placeholder { color: var(--faint); -webkit-text-fill-color: var(--faint); }
 .sc-code-body textarea::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); -webkit-text-fill-color: transparent; }
 
-/* Подсветка: спокойная палитра под токены Saturn */
+/* Подсветка: спокойная палитра под токены Artifact */
 .hljs { color: var(--ink); }
 .hljs-comment, .hljs-quote { color: var(--faint); font-style: italic; }
 .hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-doctag { color: var(--c-purple); }

@@ -1,13 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// Saturn MCP: подключение своих агентов (Claude Code, Codex, Cursor…) к базе знаний.
+/// Artifact MCP: подключение своих агентов (Claude Code, Codex, Cursor…) к базе знаний.
 struct MCPView: View {
     @EnvironmentObject var library: Library
     @State private var log: [(Date, String, String, String, Bool)] = []
     @State private var copied: String?
 
-    private var command: String { Bundle.main.executablePath ?? "/Applications/Saturn.app/Contents/MacOS/Saturn" }
+    private var command: String { Bundle.main.executablePath ?? "/Applications/Artifact.app/Contents/MacOS/Saturn" }
     private var enabled: Bool { library.setting("mcp.enabled") != "0" }
     private var writable: Bool { library.setting("mcp.write") == "1" }
 
@@ -16,12 +16,12 @@ struct MCPView: View {
         let json = """
         {
           "mcpServers": {
-            "saturn": { "command": "\(command)", "args": ["--mcp"] }
+            "artifact": { "command": "\(command)", "args": ["--mcp"] }
           }
         }
         """
         return [
-            ("Claude Code", "Выполните в терминале:", "claude mcp add saturn --scope user -- \(q) --mcp"),
+            ("Claude Code", "Выполните в терминале:", "claude mcp add artifact --scope user -- \(q) --mcp"),
             ("Codex", "Добавьте в ~/.codex/config.toml:", "[mcp_servers.saturn]\ncommand = \"\(command)\"\nargs = [\"--mcp\"]"),
             ("Cursor, Claude Desktop и другие", "Добавьте в конфиг MCP-серверов:", json),
         ]
@@ -32,7 +32,7 @@ struct MCPView: View {
             VStack(alignment: .leading, spacing: 30) {
                 Moment(corners: ("Model", "Context", "Protocol")) {
                     VStack(alignment: .leading, spacing: 12) {
-                        MonoLabel("Saturn MCP", color: .white.opacity(0.55))
+                        MonoLabel("Artifact MCP", color: .white.opacity(0.55))
                         SerifTitle("Ваши агенты", italic: "знают то же, что и вы.", size: 34).foregroundStyle(.white)
                         Text("Подключите Claude Code, Codex или любого MCP-клиента — они смогут искать по базе, читать страницы и, если разрешите, записывать новые.")
                             .font(Theme.text(13.5)).foregroundStyle(.white.opacity(0.6)).frame(maxWidth: 560, alignment: .leading)
@@ -80,7 +80,7 @@ struct MCPView: View {
                         }
                         .card(padding: 16)
                     }
-                    Text("Сервер работает с профилем, который сейчас открыт в Saturn. Агент запускает его сам — держать приложение открытым не нужно.")
+                    Text("Сервер работает с профилем, который сейчас открыт в Artifact. Агент запускает его сам — держать приложение открытым не нужно.")
                         .font(Theme.text(12)).foregroundStyle(Theme.faint)
                 }
 
@@ -103,7 +103,7 @@ struct MCPView: View {
                         Button { reloadLog() } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(IconButtonStyle())
                     }
                     if log.isEmpty {
-                        Text("Агенты ещё не обращались к Saturn.").font(Theme.text(13)).foregroundStyle(Theme.muted)
+                        Text("Агенты ещё не обращались к Artifact.").font(Theme.text(13)).foregroundStyle(Theme.muted)
                             .frame(maxWidth: .infinity).padding(.vertical, 24).card()
                     } else {
                         VStack(spacing: 0) {

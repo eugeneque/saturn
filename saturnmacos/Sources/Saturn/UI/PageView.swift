@@ -379,7 +379,7 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
             return reply(id, ["error": "Недопустимый запрос"])
         }
         guard let token = discussionToken?() else {
-            return reply(id, ["error": "Войдите в аккаунт Saturn и включите синхронизацию, чтобы обсуждать страницы с участниками", "status": 401])
+            return reply(id, ["error": "Войдите в аккаунт Artifact и включите синхронизацию, чтобы обсуждать страницы с участниками", "status": 401])
         }
         let payload = method == "POST" ? (body["body"] as? [String: Any] ?? [:]) : nil
         Task {
@@ -475,7 +475,7 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
             case "openTask": if let key = body["key"] as? String { onOpenTask?(key) }
             case "openFolder": if let id = body["id"] as? String, library?.folder(id) != nil { onOpenFolder?(id) }
             case "print":
-                // Печать страницы из панели редактора: системное окно печати поверх окна Saturn.
+                // Печать страницы из панели редактора: системное окно печати поверх окна Artifact.
                 let info = NSPrintInfo.shared
                 info.horizontalPagination = .fit
                 info.isVerticallyCentered = false
@@ -497,7 +497,7 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
             case "openCalendar": onOpenCalendar?()
             case "discussion": discussion(body)
             case "graph": graph(body["ids"] as? [String] ?? [], id: body["requestId"] as? String ?? "")
-            case "jsError": NSLog("Saturn: editor \(text)")
+            case "jsError": NSLog("Artifact: editor \(text)")
             case "open": if let url = URL(string: body["url"] as? String ?? ""), url.scheme != "file" { NSWorkspace.shared.open(url) }
             default: break
             }
@@ -516,7 +516,7 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
                     error = e.localizedDescription
                 }
             } else {
-                error = "Подключите модель в «Приложениях» — и Saturn сможет переписывать текст."
+                error = "Подключите модель в «Приложениях» — и Artifact сможет переписывать текст."
             }
             guard let data = try? JSONSerialization.data(withJSONObject: [id, result as Any? ?? NSNull(), error as Any? ?? NSNull()] as [Any]) else { return }
             let args = String(decoding: data, as: UTF8.self).dropFirst().dropLast()

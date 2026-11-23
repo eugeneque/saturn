@@ -1,5 +1,5 @@
 // Пользователь в правом верхнем углу: аватар с именем, по клику — карточка-меню (профиль, входящие,
-// приглашения, подписка, настройки, выход). «Входящие» собирают события Saturn — новую версию и готовые записи
+// приглашения, подписка, настройки, выход). «Входящие» собирают события Artifact — новую версию и готовые записи
 // встреч и приглашения в общие пространства.
 import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
 import { api } from './api.js';
@@ -20,7 +20,7 @@ function inboxItems() {
     title: `Приглашение в «${i.spaceName}»`, detail: i.senderName || i.senderEmail, fresh: true }));
   const shown = S.setting(SEEN_KEY) === latest.version;
   items.push({ id: 'release-' + latest.version, icon: 'gift', time: +new Date(latest.date + 'T09:00:00'),
-    title: `Saturn ${latest.version}: ${latest.title}`, detail: dateTitle(latest), fresh: !shown, route: { type: 'whatsNew' } });
+    title: `Artifact ${latest.version}: ${latest.title}`, detail: dateTitle(latest), fresh: !shown, route: { type: 'whatsNew' } });
   const weekAgo = Date.now() - 14 * 86400_000;
   for (const m of S.db.meetings) {
     if (!m.ended || m.ended < weekAgo) continue;
@@ -85,7 +85,7 @@ function Invitations({ close }) {
     <div class="modal-body"><div class="side-custom-h" style="margin-top:0">Пригласить в пространство</div>
       <label class="label" for="invite-space">Пространство</label><select id="invite-space" class="winput" value=${spaceId} onChange=${e => setSpaceId(e.target.value)}>${db.spaces.map(s => html`<option value=${s.id}>${s.icon} ${s.name}</option>`)}</select>
       <div class="row" style="margin-top:12px"><input aria-label="Почта пользователя" class="winput grow" type="email" placeholder="Почта пользователя" value=${email} onInput=${e => setEmail(e.target.value)} /><button class="btn primary" disabled=${!spaceId || !email.trim() || busy} onClick=${invite}>Пригласить</button></div>
-      <div class="muted" style="margin-top:8px">Приглашение появится во входящих пользователя Saturn.</div>
+      <div class="muted" style="margin-top:8px">Приглашение появится во входящих пользователя Artifact.</div>
     </div><div class="modal-foot"><button class="btn" onClick=${close}>Закрыть</button></div>`;
 }
 export const openInvitations = () => modal((c) => html`<${Invitations} close=${c} />`);

@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// Календарь: месяц сверху (с точками событий) и почасовая шкала выбранного дня снизу.
-/// События Saturn (из заметок и встреч, со ссылкой на страницу) и подключённых календарей.
-/// Отсюда события Saturn уходят в Яндекс Календарь или другой CalDAV.
+/// События Artifact (из заметок и встреч, со ссылкой на страницу) и подключённых календарей.
+/// Отсюда события Artifact уходят в Яндекс Календарь или другой CalDAV.
 struct CalendarView: View {
     @EnvironmentObject var calendars: CalendarCenter
     @EnvironmentObject var library: Library
@@ -62,7 +62,7 @@ struct CalendarView: View {
                 Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 16, weight: .medium))
                     .foregroundStyle(Theme.accent(planet))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("\(local.count) \(plural(local.count, "событие", "события", "событий")) только в Saturn")
+                    Text("\(local.count) \(plural(local.count, "событие", "события", "событий")) только в Artifact")
                         .font(Theme.text(14, weight: .semibold))
                     Text(calendars.targets.isEmpty
                          ? "Подключите iCloud, Яндекс Календарь или CalDAV — и события будут видны на телефоне и коллегам."
@@ -240,7 +240,7 @@ struct CalendarView: View {
                 VStack(spacing: 8) {
                     Image(systemName: "calendar").font(.system(size: 24, weight: .medium)).foregroundStyle(Theme.faint)
                     Text("В этот день событий нет").font(Theme.text(14, weight: .medium))
-                    Text("Напишите дату в заметке — Saturn подсветит её и предложит добавить сюда.")
+                    Text("Напишите дату в заметке — Artifact подсветит её и предложит добавить сюда.")
                         .font(Theme.text(12.5)).foregroundStyle(Theme.muted)
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 36)
@@ -302,7 +302,7 @@ private struct EventActions: ViewModifier {
             parts.append(event.start.formatted(.dateTime.hour().minute()) + "–" + event.end.formatted(.dateTime.hour().minute()))
         }
         if event.isLocal {
-            parts.append(event.remoteName.isEmpty ? "Saturn" : "Saturn → \(event.remoteName)")
+            parts.append(event.remoteName.isEmpty ? "Artifact" : "Artifact → \(event.remoteName)")
         } else {
             parts.append(event.location.isEmpty ? event.calendar : "\(event.calendar) · \(event.location)")
         }

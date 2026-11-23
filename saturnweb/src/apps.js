@@ -19,9 +19,9 @@ const CONNECTORS = [
     ['Используйте любую модель из вашего аккаунта OpenAI', 'Пересказывайте, редактируйте и разбирайте страницы на задачи'], { developer: 'OpenAI', website: 'https://openai.com' }),
   C('ollama', 'Ollama', 'ollama', { model: 'ollama' }, 'models', 'Локальные модели — текст не уходит в облако',
     ['Llama, Qwen, Mistral и другие модели на вашем компьютере', 'Браузер обращается к Ollama напрямую — запустите её с OLLAMA_ORIGINS, разрешающим этот сайт'], { developer: 'Ollama', website: 'https://ollama.com' }),
-  ...Object.entries(MAIL_PROVIDERS).filter(([k]) => k !== 'custom').map(([k, p]) => C('mail-' + k, p.title, p.logo, { mail: k }, 'mail', `Письма ${p.title} в едином списке Saturn`,
+  ...Object.entries(MAIL_PROVIDERS).filter(([k]) => k !== 'custom').map(([k, p]) => C('mail-' + k, p.title, p.logo, { mail: k }, 'mail', `Письма ${p.title} в едином списке Artifact`,
     ['Входящие рядом с вашими страницами', 'Локальные папки и сохранение писем страницами', 'Только чтение — на сервере почты ничего не меняется'], { disabled: p.disabled, popular: k === 'yandex' || k === 'gmail' })),
-  C('mail-custom', 'Другой IMAP', null, { mail: 'custom' }, 'mail', 'Любой почтовый сервер с IMAP по TLS', ['Укажите сервер и порт — Saturn проверит вход']),
+  C('mail-custom', 'Другой IMAP', null, { mail: 'custom' }, 'mail', 'Любой почтовый сервер с IMAP по TLS', ['Укажите сервер и порт — Artifact проверит вход']),
   C('cal-yandex', 'Яндекс Календарь', 'yandex', { calendar: 'yandex' }, 'calendars', 'Встречи на дашборде и события из заметок',
     ['Все календари аккаунта, повторы и переносы', 'События из дат в заметках отправляются в календарь', 'Встречи дня — на виджете «Календарь»'], { popular: true }),
   C('cal-google', 'Google Календарь', 'googlecalendar', { calendar: 'google' }, 'calendars', 'Встречи Google на дашборде — по секретной ссылке iCal',
@@ -30,11 +30,11 @@ const CONNECTORS = [
     ['Все календари аккаунта, повторы и переносы', 'События из дат в заметках отправляются в календарь', 'Встречи дня — на виджете «Календарь»']),
   C('cal-outlook', 'Outlook', 'outlook', { calendar: 'outlook' }, 'calendars', 'Календарь Outlook — по опубликованной ссылке ICS',
     ['Все события календаря, повторы и переносы', 'Только чтение: Outlook не поддерживает CalDAV', 'Встречи дня — на виджете «Календарь»']),
-  C('cal-custom', 'CalDAV', null, { calendar: 'custom' }, 'calendars', 'Nextcloud, Fastmail и любой CalDAV', ['Адрес сервера и пароль приложения — календари Saturn найдёт сам']),
+  C('cal-custom', 'CalDAV', null, { calendar: 'custom' }, 'calendars', 'Nextcloud, Fastmail и любой CalDAV', ['Адрес сервера и пароль приложения — календари Artifact найдёт сам']),
   C('markdown', 'Markdown / Obsidian', 'obsidian', { importing: true }, 'importing', 'Импорт папки .md или хранилища Obsidian',
     ['Структура папок сохраняется', '[[Ссылки]] Obsidian превращаются в текст, фронтматтер отбрасывается'], { popular: true }),
   ...[['notion', 'Notion'], ['googledrive', 'Google Drive'], ['github', 'GitHub'], ['telegram', 'Telegram']]
-    .map(([l, n]) => C('soon-' + l, n, l, { upcoming: true }, 'upcoming', 'Скоро в Saturn', ['Интеграция в разработке'])),
+    .map(([l, n]) => C('soon-' + l, n, l, { upcoming: true }, 'upcoming', 'Скоро в Artifact', ['Интеграция в разработке'])),
 ];
 const CATS = { models: ['Модели ИИ', 'sparkles'], mail: ['Почта', 'mail'], calendars: ['Календари', 'calendar'], importing: ['Импорт', 'download'], upcoming: ['Скоро', 'clock'] };
 
@@ -79,7 +79,7 @@ function AddModel({ provider, close }) {
       <div><label class="label">Модель</label><input class="input" list="models" value=${model} onInput=${(e) => setModel(e.target.value)} placeholder=${provider === 'openai' ? 'gpt-…' : 'qwen3:4b'} />
         <datalist id="models">${[...p.models, ...found].map((m) => html`<option value=${m}>${modelTitle({ model: m })}</option>`)}</datalist></div>
       ${p.needsKey ? html`<div><label class="label">Ключ API</label><input class="input" type="password" value=${key} onInput=${(e) => setKey(e.target.value)} placeholder="sk-…" />
-        <div class="hint">Ключ проверяется и хранится на сервере Saturn зашифрованным; в браузер он не возвращается.</div></div>`
+        <div class="hint">Ключ проверяется и хранится на сервере Artifact зашифрованным; в браузер он не возвращается.</div></div>`
         : html`<div><label class="label">Адрес Ollama</label><input class="input" value=${baseURL} onInput=${(e) => setBaseURL(e.target.value)} placeholder="http://localhost:11434" />
         <div class="hint">${found.length ? `Найдено моделей: ${found.length}` : `Не отвечает. Запустите: OLLAMA_ORIGINS="${location.origin}" ollama serve`}</div></div>`}
       ${error ? html`<div class="error-text">${error}</div>` : null}
@@ -144,7 +144,7 @@ function Card({ c, close }) {
         ${c.kind.mail ? html`<button class="btn small" onClick=${() => editMailSheet(x.id)}>Настроить</button><button class="btn small" onClick=${() => mail.sync(x.id)}>Обновить</button>` : null}
         ${c.kind.calendar ? html`<button class="btn small" onClick=${() => calendars.sync(x.id)}>${calendars.syncing.has(x.id) ? html`<${Spinner} />` : 'Обновить'}</button>` : null}
         <button class="btn small danger" onClick=${async () => {
-          if (!await confirmBox(`Отключить «${x.email || modelTitle(x)}»?`, 'Пароль или ключ будет удалён с сервера Saturn.', { ok: 'Отключить' })) return;
+          if (!await confirmBox(`Отключить «${x.email || modelTitle(x)}»?`, 'Пароль или ключ будет удалён с сервера Artifact.', { ok: 'Отключить' })) return;
           if (c.kind.calendar) calendars.remove(x.id); else await S.remove(c.kind.model ? 'model' : 'mailAccount', x.id);
           if (provider && S.setting('ai.default') === x.id) S.setSetting('ai.default', null);
           if (c.kind.mail) mail.reload();
@@ -164,7 +164,7 @@ export function AppsView() {
   const list = CONNECTORS.filter((c) => (cat === 'all' || c.category === cat) && (!q || (c.name + c.summary).toLowerCase().includes(q.toLowerCase())));
   const popular = CONNECTORS.filter((c) => c.popular);
   return html`<div class="scroll"><div class="section">
-    <${SectionHead} label="Приложения" title="Подключите" italic="своё" subtitle="Модели, почта, календари и импорт — всё собирается в Saturn." />
+    <${SectionHead} label="Приложения" title="Подключите" italic="своё" subtitle="Модели, почта, календари и импорт — всё собирается в Artifact." />
     <div class="row" style="flex-wrap:wrap;margin-bottom:20px"><div style="width:260px"><${SearchField} value=${q} onInput=${setQ} placeholder="Поиск по каталогу" /></div>
       <div class="seg">${[['all', 'Все'], ...Object.entries(CATS).map(([k, [t]]) => [k, t])].map(([k, t]) => html`<button class=${cat === k ? 'on' : ''} onClick=${() => setCat(k)}>${t}</button>`)}</div></div>
     ${cat === 'all' && !q ? html`<div class="set-title">Популярное</div><div class="conn-grid" style="margin-bottom:26px">${popular.map((c) => tile(c))}</div>` : null}

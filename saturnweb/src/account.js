@@ -1,4 +1,4 @@
-// Аккаунт Saturn: вход по письму (кнопка или код), закрытая бета, план. Аналог Account/AccountCenter.swift.
+// Аккаунт Artifact: вход по письму (кнопка или код), закрытая бета, план. Аналог Account/AccountCenter.swift.
 import { useEffect, useState } from '../vendor/preact-htm.js';
 import { api, ApiError, store, token } from './api.js';
 

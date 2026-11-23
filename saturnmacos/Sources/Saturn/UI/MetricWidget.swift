@@ -74,7 +74,7 @@ struct MetricWidget: View {
 
     private func refresh(_ sql: String) async {
         guard !sql.isEmpty else { result = nil; error = "Запрос пуст"; return }
-        guard let token = account.syncAuth?.token else { error = "Войдите в аккаунт Saturn — метрики считает сервер"; return }
+        guard let token = account.syncAuth?.token else { error = "Войдите в аккаунт Artifact — метрики считает сервер"; return }
         do { result = try await MetricQuery.run(sql, token: token); error = nil } catch { self.error = error.localizedDescription }
     }
 
@@ -224,7 +224,7 @@ struct MetricEditor: View {
         .frame(width: 720, height: 720)
         .task(id: sql) {
             check = nil; error = nil
-            guard !sql.isEmpty, let token = account.syncAuth?.token else { if account.syncAuth == nil { error = "Войдите в аккаунт Saturn — запросы выполняет сервер" }; return }
+            guard !sql.isEmpty, let token = account.syncAuth?.token else { if account.syncAuth == nil { error = "Войдите в аккаунт Artifact — запросы выполняет сервер" }; return }
             try? await Task.sleep(for: .milliseconds(700))
             guard !Task.isCancelled else { return }
             do { check = try await MetricQuery.run(sql, token: token) } catch { if !Task.isCancelled { self.error = error.localizedDescription } }

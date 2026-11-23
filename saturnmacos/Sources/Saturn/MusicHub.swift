@@ -19,7 +19,7 @@ struct NowPlaying: Equatable {
 
     enum Kind { case spotify, yandex, apple, vk, youtubeMusic, browser, video, other }
 
-    /// Музыкальный сервис — Saturn танцует; видео в браузере или плеере — смотрит.
+    /// Музыкальный сервис — Artifact танцует; видео в браузере или плеере — смотрит.
     var isMusic: Bool {
         switch kind {
         case .browser, .video: return false

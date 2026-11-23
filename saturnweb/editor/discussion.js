@@ -37,7 +37,7 @@
 
   async function call(method, path, body) {
     const r = await UI.Bridge.request({ type: 'discussion', method, path, body }, 20000);
-    if (!r) throw new Error('Нет связи с Saturn');
+    if (!r) throw new Error('Нет связи с Artifact');
     if (r.error) throw Object.assign(new Error(r.error), { status: r.status || 0 });
     if (r.base) base = r.base;
     return r.data;

@@ -86,7 +86,7 @@ static void *read_commands(void *unused) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), queue, ^{ emit(); });
         }
     }
-    // Saturn закрылся — stdin кончился.
+    // Artifact закрылся — stdin кончился.
     exit(0);
 }
 

@@ -14,7 +14,7 @@ class UpdateTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = pathlib.Path(self.tmp.name)
-        self.app = self.root / 'Saturn.app'
+        self.app = self.root / 'Artifact.app'
         (self.app / 'Contents').mkdir(parents=True)
         info = dict(CFBundleVersion='20261101230000', CFBundleShortVersionString='0.2.3',
                     SUFeedURL='https://example.com/download/appcast.xml', SaturnSourceRevision='a'*40)

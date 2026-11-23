@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 
 /// Разделение дорожки собеседников по голосам: sherpa-onnx (сегментация pyannote 3.0 + отпечаток голоса WeSpeaker ResNet34).
-/// Программа едет внутри Saturn.app (см. scripts/vendor-llm.sh), модели (~32 МБ) Saturn докачивает сам при первой встрече.
+/// Программа едет внутри Artifact.app (см. scripts/vendor-llm.sh), модели (~32 МБ) Artifact докачивает сам при первой встрече.
 /// Звук никуда не уходит: всё считается на Mac. Результат — номер голоса у каждой реплики («Собеседник 1», «Собеседник 2»…).
 enum Diarizer {
     private static var binary: URL? { Bundle.main.url(forAuxiliaryExecutable: "sherpa-onnx-offline-speaker-diarization") }

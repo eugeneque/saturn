@@ -1,7 +1,7 @@
 // Страницы первого входа — те же, что Blocks.welcome и seed() в macOS.
 import { fromMarkdown, toJson } from './blocks.js';
 
-export const WELCOME = toJson(fromMarkdown(`Saturn — ваша личная база знаний. Пространства слева, внутри — папки и страницы. Каждая страница открывается во вкладке сверху.
+export const WELCOME = toJson(fromMarkdown(`Artifact — ваша личная база знаний. Пространства слева, внутри — папки и страницы. Каждая страница открывается во вкладке сверху.
 
 ## Что умеет редактор
 Нажмите «/» в пустой строке или «+» слева от неё, чтобы выбрать блок.
@@ -20,7 +20,7 @@ export const WELCOME = toJson(fromMarkdown(`Saturn — ваша личная б�
 
 ---
 
-Подключите почту на странице «Почта», модели — в «Приложениях», а своих агентов — через Saturn MCP.`));
+Подключите почту на странице «Почта», модели — в «Приложениях», а своих агентов — через Artifact MCP.`));
 
 export const READING_LIST = toJson([
   { type: 'list', data: { style: 'checklist', meta: {}, items: [{ content: 'Добавить первую книгу', meta: { checked: false }, items: [] }] } },

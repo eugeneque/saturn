@@ -1,17 +1,17 @@
 // Виды виджетов дашборда — как Data/Widgets.swift. span: 1 — компактный (1 колонка), 2 — стандартный (2), 3 — широкий (4).
 export const SIZES = { 1: { title: 'Компактный', cols: 1 }, 2: { title: 'Стандартный', cols: 2 }, 3: { title: 'Широкий', cols: 4 } };
 
-export const CATEGORIES = { world: 'Мир', knowledge: 'Знания', productivity: 'Продуктивность', communication: 'Почта', saturn: 'Saturn' };
+export const CATEGORIES = { world: 'Мир', knowledge: 'Знания', productivity: 'Продуктивность', communication: 'Почта', saturn: 'Artifact' };
 
 // [название, подзаголовок, значок, категория, акцент, размер по умолчанию]
 export const KINDS = {
-  greeting: ['Приветствие', 'Настроение Saturn и контекст дня', 'sunrise', 'saturn', '#FF9F0A', 2],
+  greeting: ['Приветствие', 'Настроение Artifact и контекст дня', 'sunrise', 'saturn', '#FF9F0A', 2],
   recent: ['Недавние страницы', 'Продолжайте работу без лишнего поиска', 'history', 'knowledge', '#0A84FF', 2],
   quickNote: ['Быстрая запись', 'Сохраняйте мысль сразу в нужное пространство', 'square-pen', 'knowledge', '#BF5AF2', 2],
   mail: ['Почта', 'Новые письма из всех подключённых ящиков', 'mail', 'communication', '#64D2FF', 3],
   spaces: ['Пространства', 'Быстрый доступ к разделам базы знаний', 'layout-grid', 'knowledge', '#7D7AFF', 1],
   calendar: ['Календарь', 'Месяц, сегодняшняя дата и встречи дня', 'calendar', 'knowledge', '#FF453A', 1],
-  saturn: ['Saturn', 'Состояние агента и текущий этап работы', 'sparkles', 'saturn', '#30D5C8', 1],
+  saturn: ['Artifact', 'Состояние агента и текущий этап работы', 'sparkles', 'saturn', '#30D5C8', 1],
   stats: ['Статистика', 'Объём страниц, папок, слов и писем', 'chart-column', 'knowledge', '#30D158', 1],
   tasks: ['Задачи', 'Отдельные задачи с дедлайнами и чек-листы со всех страниц', 'list-checks', 'productivity', '#63E6BE', 2],
   search: ['Поиск по базе', 'Полнотекстовый поиск по вашей базе', 'search', 'knowledge', '#8E9BFF', 2],

@@ -20,7 +20,7 @@ enum Theme {
     /// Запись, удаление, непрочитанное.
     static let danger = Color(hex: 0xD9453B)
 
-    /// Акцент приложения — основной цвет Saturn; «по агенту» — фирменная бирюза.
+    /// Акцент приложения — основной цвет Artifact; «по агенту» — фирменная бирюза.
     static func accent(_ paint: Paint) -> Color {
         switch paint {
         case .agent: return Color(hex: 0x1F8A8A)
@@ -307,33 +307,42 @@ struct SidebarRow: View {
     }
 }
 
-/// Знак с лендинга: окружность, наклонное кольцо и спутник.
-struct SaturnBrandMark: View {
+/// Знак Artifact: восьмилучевая звёздочка из двух контуров с узким вырезом (координаты — из SVG-логотипа, поле 108×108).
+struct ArtifactBrandMark: View {
     var size: CGFloat = 32
     var color: Color = Theme.ink
+
+    static let path: Path = {
+        var p = Path()
+        func poly(_ pts: [(CGFloat, CGFloat)]) { for (x, y) in pts { p.addLine(to: CGPoint(x: x, y: y)) } }
+        p.move(to: CGPoint(x: 71.1, y: 26))
+        poly([(81.3, 26), (81.3, 56.8289), (102.7165, 35.4124), (109.7876, 42.4835), (88.3711, 63.9), (119.2, 63.9),
+              (119.2, 74.1), (88.3711, 74.1), (109.7876, 95.5165), (102.7165, 102.5876), (83.1, 82.9711), (83.1, 68.4)])
+        p.addCurve(to: CGPoint(x: 76.8, y: 62.1), control1: CGPoint(x: 83.1, y: 64.9206), control2: CGPoint(x: 80.2794, y: 62.1))
+        poly([(62.2289, 62.1), (42.6124, 42.4835), (49.6835, 35.4124), (71.1, 56.8289)])
+        p.closeSubpath()
+        p.move(to: CGPoint(x: 33.2, y: 63.9))
+        p.addLine(to: CGPoint(x: 76.8, y: 63.9))
+        p.addCurve(to: CGPoint(x: 81.3, y: 68.4), control1: CGPoint(x: 79.2853, y: 63.9), control2: CGPoint(x: 81.3, y: 65.9147))
+        poly([(81.3, 112), (71.1, 112), (71.1, 81.1711), (49.6835, 102.5876), (42.6124, 95.5165), (64.0289, 74.1), (33.2, 74.1)])
+        p.closeSubpath()
+        return p.applying(CGAffineTransform(translationX: -22.2, y: -15))
+    }()
 
     var body: some View {
         Canvas { ctx, bounds in
             let side = min(bounds.width, bounds.height)
-            let scale = side / 40
-            let x = (bounds.width - side) / 2, y = (bounds.height - side) / 2
             var mark = ctx
-            mark.translateBy(x: x, y: y)
-            mark.scaleBy(x: scale, y: scale)
-            mark.stroke(Path(ellipseIn: CGRect(x: 11, y: 11, width: 18, height: 18)), with: .color(color), lineWidth: 2.2)
-            let ring = Path(ellipseIn: CGRect(x: 3, y: 14.5, width: 34, height: 11))
-            let transform = CGAffineTransform(translationX: 20, y: 20)
-                .rotated(by: -27 * .pi / 180)
-                .translatedBy(x: -20, y: -20)
-            mark.stroke(ring.applying(transform), with: .color(color), lineWidth: 2.2)
-            mark.fill(Path(ellipseIn: CGRect(x: 29, y: 4, width: 4, height: 4)), with: .color(color))
+            mark.translateBy(x: (bounds.width - side) / 2, y: (bounds.height - side) / 2)
+            mark.scaleBy(x: side / 108, y: side / 108)
+            mark.fill(Self.path, with: .color(color))
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
 }
 
-/// Аватар — Saturn в градиентном кольце своих двух цветов.
+/// Аватар — Artifact в градиентном кольце своих двух цветов.
 struct SaturnAvatar: View {
     var size: CGFloat = 32
     var mood: ActivityHub.Mood = .idle

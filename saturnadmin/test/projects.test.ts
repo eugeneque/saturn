@@ -105,7 +105,7 @@ test('проекты: коды, номера задач и доступ учас
     await assert.rejects(call('/v1/w/pages/syn-page', undefined, guest), { status: 404 });
 });
 
-test('Saturn MCP: создатель закрывает пространство, проект или страницу', async () => {
+test('Artifact MCP: создатель закрывает пространство, проект или страницу', async () => {
     await call('/v1/w/records', { kind: 'space', id: 'm', data: { name: 'Знания', type: 'personal' } });
     await call('/v1/w/records', { kind: 'folder', id: 'mp', data: { spaceId: 'm', parentId: null, name: 'Секретный', type: 'project', code: 'SEC' } });
     await call('/v1/w/pages/m-open', { spaceId: 'm', title: 'Открытая заметка' });

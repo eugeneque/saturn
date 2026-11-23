@@ -59,7 +59,7 @@ test('лендинг → подтверждение почты → ожидан�
         await page.getByRole('button', { name: 'Дальше', exact: true }).click();
         await expect(page.getByRole('button', { name: 'Назад', exact: true })).toBeVisible();
         await page.getByRole('button', { name: 'Дальше', exact: true }).click();
-        await page.getByRole('button', { name: 'Открыть Saturn', exact: true }).click();
+        await page.getByRole('button', { name: 'Открыть Artifact', exact: true }).click();
         await expect(page.locator('.shell')).toBeVisible();
         await page.setViewportSize({ width: 390, height: 844 });
         await page.goto(origin + '/?api=' + encodeURIComponent(origin));
@@ -68,7 +68,7 @@ test('лендинг → подтверждение почты → ожидан�
         await login.click();
         await expect(page.locator('.gate .sub')).toContainText('Вы вошли как waiting@example.test.');
         await expect(page.locator('.shell')).not.toBeVisible();
-        await page.getByRole('button', { name: 'Открыть Saturn', exact: true }).click();
+        await page.getByRole('button', { name: 'Открыть Artifact', exact: true }).click();
         await expect(page.locator('.shell')).toBeVisible();
         await page.goto(origin + '/app/#/login');
         await page.getByRole('button', { name: 'Выйти и войти с другой почтой' }).click();

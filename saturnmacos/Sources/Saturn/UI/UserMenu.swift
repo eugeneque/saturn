@@ -188,7 +188,7 @@ private struct MenuRow<Trailing: View>: View {
 
 // MARK: - Входящие
 
-/// События Saturn для «Входящих»: новая версия и готовые записи встреч за две недели.
+/// События Artifact для «Входящих»: новая версия и готовые записи встреч за две недели.
 enum Inbox {
     static let seenKey = "saturn.inbox.seen"
 
@@ -206,7 +206,7 @@ enum Inbox {
     static func items(meetings: MeetingRecorder, seenRelease: String, seen: Double) -> [Item] {
         let latest = Changelog.latest
         var out = [Item(id: "release-" + latest.version, symbol: "gift", time: latest.day,
-                        title: "Saturn \(latest.version): \(latest.title)", detail: latest.dateTitle,
+                        title: "Artifact \(latest.version): \(latest.title)", detail: latest.dateTitle,
                         fresh: seenRelease != latest.version, route: .whatsNew)]
         let since = Date().addingTimeInterval(-14 * 86_400)
         for r in meetings.records() where r.meta.ended > since {
@@ -255,7 +255,7 @@ private struct InboxView: View {
         .frame(width: 360)
         .task { await account.refreshInvitations(); await account.refreshCommentReplies() }
     }
-    /// События Saturn и ответы на ваши комментарии — вместе, свежие сверху.
+    /// События Artifact и ответы на ваши комментарии — вместе, свежие сверху.
     private func merged(_ items: [Inbox.Item]) -> [Inbox.Item] {
         let replies = account.commentReplies.map { r in
             Inbox.Item(id: "note-" + r.id, symbol: "arrowshape.turn.up.left", time: Date(timeIntervalSince1970: r.created / 1000),
@@ -327,20 +327,20 @@ private struct InvitationsSheet: View {
                 TextField("Почта пользователя", text: $email).textFieldStyle(.roundedBorder)
                 Button("Пригласить") { Task { await invite() } }.disabled(selected.isEmpty || email.trimmingCharacters(in: .whitespaces).isEmpty || busy)
             }
-            Text("Приглашение появится во входящих пользователя Saturn.").font(Theme.text(11.5)).foregroundStyle(Theme.muted)
+            Text("Приглашение появится во входящих пользователя Artifact.").font(Theme.text(11.5)).foregroundStyle(Theme.muted)
             if !message.isEmpty { Text(message).font(Theme.text(11.5)).foregroundStyle(Theme.muted) }
             HStack { Spacer(); Button("Закрыть") { dismiss() }.keyboardShortcut(.cancelAction) }
         }.padding(20).frame(width: 480).task { await load() }
     }
     private func load() async {
-        guard let token = account.syncAuth?.token else { message = "Войдите в аккаунт Saturn"; return }
+        guard let token = account.syncAuth?.token else { message = "Войдите в аккаунт Artifact"; return }
         do {
             let result: Bootstrap = try await AccountAPI.call("GET", "v1/w/bootstrap", token: token)
             spaces = result.space; selected = spaces.first?.id ?? ""
         } catch { message = error.localizedDescription }
     }
     private func invite() async {
-        guard let token = account.syncAuth?.token else { message = "Войдите в аккаунт Saturn"; return }
+        guard let token = account.syncAuth?.token else { message = "Войдите в аккаунт Artifact"; return }
         busy = true; defer { busy = false }
         do {
             let _: Sent = try await AccountAPI.call("POST", "v1/w/invites", body: ["spaceId": selected, "email": email], token: token)

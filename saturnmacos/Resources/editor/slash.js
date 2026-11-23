@@ -54,10 +54,10 @@
       preview: '<table class="pv-table"><tr><th>Имя</th><th>Роль</th></tr><tr><td>Аня</td><td>Дизайн</td></tr><tr><td>Олег</td><td>Код</td></tr></table>' },
     { key: 'polygon', title: 'Widget Polygon', icon: window.SaturnPolygon.ICON.polygon, kw: 'widget polygon grid dashboard виджет сетка полигон дашборд панель', block: ['polygon', {}], desc: 'Сетка во всю ширину текста для виджетов',
       preview: '<div class="pv-wp"><i class="w2"></i><i></i><i></i><i class="w3"></i><i></i><i></i><i></i><i></i></div>' },
-    { key: 'xlsx', title: 'Импорт XLSX', icon: ICON.table, kw: 'excel xlsx импорт таблица', run: ctx => window.SaturnXlsx.open(ctx.editor, caretAnchor(ctx), ctx.block?.id), desc: 'Лист Excel в формате таблицы Saturn', preview: '<p>Текст, объединения и оформление ячеек</p>' },
+    { key: 'xlsx', title: 'Импорт XLSX', icon: ICON.table, kw: 'excel xlsx импорт таблица', run: ctx => window.SaturnXlsx.open(ctx.editor, caretAnchor(ctx), ctx.block?.id), desc: 'Лист Excel в формате таблицы Artifact', preview: '<p>Текст, объединения и оформление ячеек</p>' },
     { key: 'divider', title: 'Разделитель', hint: '---', icon: ICON.divider, kw: 'divider delimiter hr line разделитель линия', block: ['delimiter', {}], desc: 'Делит страницу на части',
       preview: '<p>Первая часть</p><hr class="pv-hr"><p class="pv-mute">Вторая часть</p>' },
-    { key: 'pageLink', title: 'Ссылка на страницу', icon: ICON.link, kw: 'link to page ссылка на страницу', block: ['pageLink', {}], desc: 'Ссылка на другую страницу Saturn',
+    { key: 'pageLink', title: 'Ссылка на страницу', icon: ICON.link, kw: 'link to page ссылка на страницу', block: ['pageLink', {}], desc: 'Ссылка на другую страницу Artifact',
       preview: '<div class="pv-page">↗ <u>Планы на год</u></div><div class="pv-page">↗ <u>Книги</u></div>' },
 
     { section: 'Медиа' },
@@ -69,7 +69,7 @@
     { key: 'file', title: 'Файл', icon: ICON.file, kw: 'file attachment pdf файл вложение', block: ['media', { kind: 'file' }], desc: 'Загрузить или вставить ссылкой',
       preview: '<div class="pv-file">📎 <span>отчёт.pdf</span><small>2,4 МБ</small></div>' },
     { key: 'bookmark', title: 'Закладка', icon: ICON.bookmark, kw: 'web bookmark link закладка ссылка превью', block: ['bookmark', {}], desc: 'Ссылка с превью сайта',
-      preview: '<div class="pv-bm"><div><b>Saturn — заметки</b><small>Всё для учёбы в одном месте</small><small>🌐 saturn.app</small></div><i></i></div>' },
+      preview: '<div class="pv-bm"><div><b>Artifact — заметки</b><small>Всё для учёбы в одном месте</small><small>🌐 saturn.app</small></div><i></i></div>' },
 
     { section: 'База данных' },
     { key: 'dbTable', title: 'Таблица', icon: DB.table, kw: 'database table view база данных таблица', block: ['database', { start: 'table' }], desc: 'База данных в виде таблицы',

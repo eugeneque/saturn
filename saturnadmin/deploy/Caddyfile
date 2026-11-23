@@ -28,7 +28,7 @@
         reverse_proxy saturnadmin:8787
     }
 
-    # Веб-версия Saturn: статические файлы, данные — через /v1/ того же домена.
+    # Веб-версия Artifact: статические файлы, данные — через /v1/ того же домена.
     redir /app /app/ 308
     handle_path /app/* {
         root * /srv/web

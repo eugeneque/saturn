@@ -1,12 +1,12 @@
 #!/bin/bash
-# Собирает Saturn.app в ./build (release, иконка рисуется самим приложением).
+# Собирает Artifact.app в ./build (release, иконка рисуется самим приложением).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 BUNDLE_MODELS="${BUNDLE_MODELS:-0}" ./scripts/vendor-llm.sh
 swift build -c release
 
-APP=build/Saturn.app
+APP=build/Artifact.app
 rm -rf build/Dreams.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -19,7 +19,7 @@ ditto "$(dirname "$BIN")/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.fr
 cp "$(dirname "$BIN")/libMusicBridge.dylib" "$APP/Contents/Resources/libMusicBridge.dylib"
 
 # Программы для локальных моделей (см. scripts/vendor-llm.sh) — рядом с бинарником.
-# Сами модели (~3 ГБ) в сборку не входят: Saturn скачивает их в Настройках → «Автоматизация и ИИ».
+# Сами модели (~3 ГБ) в сборку не входят: Artifact скачивает их в Настройках → «Автоматизация и ИИ».
 # BUNDLE_MODELS=1 кладёт их внутрь (для разработки без загрузки) — тогда остаётся только активировать.
 cp vendor/whisper.cpp/build/bin/whisper-cli "$APP/Contents/MacOS/whisper-cli"
 cp vendor/llama.cpp/build/bin/llama-server "$APP/Contents/MacOS/llama-server"
@@ -39,14 +39,14 @@ cp -R Resources/connectors "$APP/Contents/Resources/connectors"
 cp -R Resources/Companions "$APP/Contents/Resources/Companions"
 
 # Иконка: 1024 PNG от приложения → набор размеров → .icns.
-ICONSET="$(mktemp -d)/Saturn.iconset"
+ICONSET="$(mktemp -d)/Artifact.iconset"
 mkdir -p "$ICONSET"
 "$BIN" --icon "$ICONSET/icon_512x512@2x.png"
 for s in 16 32 128 256 512; do
     sips -z $s $s "$ICONSET/icon_512x512@2x.png" --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
     sips -z $((s * 2)) $((s * 2)) "$ICONSET/icon_512x512@2x.png" --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
 done
-iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Saturn.icns"
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Artifact.icns"
 
 # Сервер аккаунтов и его публичный ключ подписи (GET /v1/license/public-key) — по умолчанию боевые (см. README в корне).
 # Свой сервер: SATURN_SERVER=http://localhost:8787 SATURN_LICENSE_KEY= ./scripts/build-app.sh — ключ возьмётся при входе.
@@ -54,7 +54,7 @@ SATURN_SERVER="${SATURN_SERVER-https://139-100-236-186.sslip.io}"
 SATURN_LICENSE_KEY="${SATURN_LICENSE_KEY-rXrqOo75JXc3987MH/5VAz72dbhSAxvlfJGfbNkWdg8=}"
 # Обновления: лента версий на том же сервере и публичный ключ, которым Sparkle проверяет подпись обновления.
 # Закрытый ключ — в Связке ключей Мака, где выпускают версии (scripts/release.sh). Потеряете его — тестерам
-# придётся скачать Saturn заново вручную.
+# придётся скачать Artifact заново вручную.
 # DOWNLOADS — откуда раздаются установщики и лента (для проверки обновлений можно указать локальный сервер).
 DOWNLOADS="${DOWNLOADS:-$SATURN_SERVER/download}"
 SPARKLE_FEED="$DOWNLOADS/appcast.xml"
@@ -69,11 +69,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>Saturn</string>
-    <key>CFBundleDisplayName</key><string>Saturn</string>
+    <key>CFBundleName</key><string>Artifact</string>
+    <key>CFBundleDisplayName</key><string>Artifact</string>
     <key>CFBundleIdentifier</key><string>local.saturn.app</string>
     <key>CFBundleExecutable</key><string>Saturn</string>
-    <key>CFBundleIconFile</key><string>Saturn</string>
+    <key>CFBundleIconFile</key><string>Artifact</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>CFBundleVersion</key><string>$BUILD</string>
@@ -94,19 +94,19 @@ cat > "$APP/Contents/Info.plist" <<PLIST
             <key>CFBundleURLSchemes</key><array><string>saturn</string></array>
         </dict>
     </array>
-    <key>NSLocationUsageDescription</key><string>Saturn показывает погоду там, где вы находитесь.</string>
-    <key>NSLocationWhenInUseUsageDescription</key><string>Saturn показывает погоду там, где вы находитесь.</string>
-    <key>NSMicrophoneUsageDescription</key><string>Saturn записывает ваш голос на встречах, которые вы попросили записать.</string>
-    <key>NSAudioCaptureUsageDescription</key><string>Saturn записывает собеседников на встречах, которые вы попросили записать.</string>
-    <key>NSSpeechRecognitionUsageDescription</key><string>Saturn расшифровывает записанные встречи прямо на устройстве.</string>
-    <key>NSAppleEventsUsageDescription</key><string>Saturn смотрит адреса вкладок, чтобы узнать звонок в Телемосте, Zoom или Element в браузере.</string>
+    <key>NSLocationUsageDescription</key><string>Artifact показывает погоду там, где вы находитесь.</string>
+    <key>NSLocationWhenInUseUsageDescription</key><string>Artifact показывает погоду там, где вы находитесь.</string>
+    <key>NSMicrophoneUsageDescription</key><string>Artifact записывает ваш голос на встречах, которые вы попросили записать.</string>
+    <key>NSAudioCaptureUsageDescription</key><string>Artifact записывает собеседников на встречах, которые вы попросили записать.</string>
+    <key>NSSpeechRecognitionUsageDescription</key><string>Artifact расшифровывает записанные встречи прямо на устройстве.</string>
+    <key>NSAppleEventsUsageDescription</key><string>Artifact смотрит адреса вкладок, чтобы узнать звонок в Телемосте, Zoom или Element в браузере.</string>
     <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>
 PLIST
 
 # Подпись постоянным сертификатом (Apple Development): тогда связка ключей и разрешения macOS
-# узнают Saturn после пересборки. Ad-hoc подпись меняется с каждой сборкой — и macOS каждый раз
+# узнают Artifact после пересборки. Ad-hoc подпись меняется с каждой сборкой — и macOS каждый раз
 # заново спрашивает пароль. Свой сертификат можно задать через SIGN_ID.
 SIGN_ID="${SIGN_ID:-$(security find-identity -v -p codesigning | awk '/Apple Development/ {print $2; exit}')}"
 if [ -z "$SIGN_ID" ]; then

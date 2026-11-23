@@ -12,7 +12,7 @@ const STEPS = [
   { id: 'page', icon: 'file-text', title: 'Первая страница', action: 'Создать', detail: 'Запишите мысль, задачу или план: всё лежит в ваших пространствах.' },
   { id: 'mail', icon: 'mail', title: 'Подключите почту', action: 'Подключить', detail: 'Письма из всех ящиков будут рядом со страницами и встречами.' },
   { id: 'calendar', icon: 'calendar', title: 'Подключите календарь', action: 'Подключить', detail: 'События появятся на главной и в сайдбаре.' },
-  { id: 'look', icon: 'palette', title: 'Выберите планету', action: 'Выбрать', detail: 'Акцентный цвет и образ Saturn — под ваше настроение.' },
+  { id: 'look', icon: 'palette', title: 'Выберите планету', action: 'Выбрать', detail: 'Акцентный цвет и образ Artifact — под ваше настроение.' },
 ];
 
 export const startFirstSteps = () => S.setSetting(ON, '1');

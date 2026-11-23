@@ -1,4 +1,4 @@
-// Saturn Wiki — конструктор вики-систем. Отдельно от «Документации» (страницы редактора) и от задач:
+// Artifact Wiki — конструктор вики-систем. Отдельно от «Документации» (страницы редактора) и от задач:
 // вики — сайт базы знаний проекта или пространства, как справочный центр: главная со списком статей, фильтр по
 // тегам и поиск, слева — дерево разделов, статья — заголовок, вводная, теги, время чтения и блоки.
 // Блоки: текст, заголовки, списки, цитата, выноска, код, иллюстрация, разделитель, FAQ и карточки страниц.
@@ -195,7 +195,7 @@ export function WikiHub({ id }) {
   const space = S.space(place.spaceId);
   const canCreate = place.project ? !(space?.shared && space.projectPermissions?.[place.projectId] === 'read') : !space?.shared || !space.projects;
   return html`<div class="wiki-scroll"><div class="wiki-hub">
-    <div class="wiki-eyebrow">Saturn Wiki · ${place.name}</div>
+    <div class="wiki-eyebrow">Artifact Wiki · ${place.name}</div>
     <h1 class="wiki-h1">Вики</h1>
     <p class="wiki-lead">Базы знаний ${place.project ? 'проекта' : 'пространства'}: руководства, справка и ответы на частые вопросы. Отдельно от документации и задач — со своими разделами, ссылками между страницами и иллюстрациями.</p>
     <div class="wiki-hub-grid">
@@ -239,7 +239,7 @@ export function WikiHome({ id }) {
     '-', { label: 'Удалить вики', icon: 'trash-2', danger: true, action: () => removeWiki(w) }], { align: 'end', width: 220 });
   return html`<div class="wiki-scroll"><div class="wiki-home">
     <div class="wiki-home-top">
-      <button class="wiki-eyebrow link" onClick=${() => open(hubRoute(w))}>Saturn Wiki · ${place?.name || ''}</button>
+      <button class="wiki-eyebrow link" onClick=${() => open(hubRoute(w))}>Artifact Wiki · ${place?.name || ''}</button>
       <span class="grow"></span>
       ${edit ? html`<button class="btn small" onClick=${() => newWikiPage(w.id)}><${Icon} name="plus" size=${13} /> Страница</button>
         <button class="icon-btn" title="Ещё" onClick=${more}><${Icon} name="ellipsis" /></button>` : html`<span class="wiki-badge"><${Icon} name="eye-off" size=${12} /> Только чтение</span>`}

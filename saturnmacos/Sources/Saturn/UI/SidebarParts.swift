@@ -19,7 +19,7 @@ enum SidebarGroup: String, CaseIterable, Identifiable {
     }
 }
 
-/// Пункт сайдбара, который можно спрятать. «Главная» и настройки не прячутся; встречи, приложения и Saturn MCP — в «⋯» группы «Общее».
+/// Пункт сайдбара, который можно спрятать. «Главная» и настройки не прячутся; встречи, приложения и Artifact MCP — в «⋯» группы «Общее».
 enum SidebarItem: String, CaseIterable, Identifiable {
     case mail, calendar, projects, spaces, events, pro
 
@@ -32,7 +32,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .projects: return "Проекты"
         case .spaces: return "Страницы"
         case .events: return "Ближайшие события"
-        case .pro: return "Карточка Saturn Pro"
+        case .pro: return "Карточка Artifact Pro"
         }
     }
 
@@ -155,7 +155,7 @@ extension GroupHeader where Trailing == EmptyView {
 // MARK: - Плашка обновления
 
 /// «Доступно обновление»: аккуратная карточка над настройками. Версия уже скачана (`ready`) — клик ставит её
-/// и перезапускает Saturn (иначе она встанет сама при выходе); ещё не скачана — клик открывает окно Sparkle.
+/// и перезапускает Artifact (иначе она встанет сама при выходе); ещё не скачана — клик открывает окно Sparkle.
 struct UpdateBanner: View {
     let version: String
     let ready: Bool
@@ -177,7 +177,7 @@ struct UpdateBanner: View {
                 .frame(width: 28, height: 28)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Доступно обновление").font(Theme.text(12.5, weight: .semibold)).foregroundStyle(Theme.ink)
-                    Text(ready ? "Saturn \(version) · перезапустить" : "Saturn \(version) · установить").font(Theme.text(11.5)).foregroundStyle(Theme.muted)
+                    Text(ready ? "Artifact \(version) · перезапустить" : "Artifact \(version) · установить").font(Theme.text(11.5)).foregroundStyle(Theme.muted)
                 }
                 Spacer(minLength: 0)
             }
@@ -195,7 +195,7 @@ struct UpdateBanner: View {
                     .background(Circle().fill(Theme.hover))
             }
             .buttonStyle(.plain)
-            .help(ready ? "Установится при выходе из Saturn" : "Напомнить позже")
+            .help(ready ? "Установится при выходе из Artifact" : "Напомнить позже")
             .padding(6)
             .opacity(hovering ? 1 : 0)
         }

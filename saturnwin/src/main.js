@@ -10,6 +10,9 @@ const { MediaWatcher } = require('./media.js');
 const { MeetingDetector } = require('./meetingdetect.js');
 const { createUpdater } = require('./updater.js');
 
+// Приложение переименовано в Artifact, данные остаются в прежней папке %APPDATA%/Saturn.
+app.setPath('userData', path.join(app.getPath('appData'), 'Saturn'));
+
 const PAINTS = { agent: '#1F8A8A', white: '#F2F0FF', graphite: '#6B6E85', violet: '#8F80FF', coral: '#FF6B5C', mint: '#4DDB94', amber: '#FFCC4D', sky: '#4DA8FF', rose: '#FF6BC2' };
 const ACCENTS = { agent: '#1F8A8A', white: '#F2F0FF', graphite: '#6B6E85', violet: '#8F80FF', coral: '#FF6B5C', mint: '#2FB877', amber: '#E0A21B', sky: '#3D8EF0', rose: '#F0559F' };
 
@@ -30,7 +33,7 @@ const web = bridge(() => win);
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1280, height: 820, minWidth: 900, minHeight: 600, show: false, title: 'Saturn', icon: ICON, backgroundColor: '#0b0b12', autoHideMenuBar: true,
+    width: 1280, height: 820, minWidth: 900, minHeight: 600, show: false, title: 'Artifact', icon: ICON, backgroundColor: '#0b0b12', autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, partition: 'persist:saturn', spellcheck: true },
   });
   win.removeMenu();
@@ -39,14 +42,14 @@ function createWindow() {
   win.webContents.on('will-navigate', (e, url) => { if (new URL(url).origin !== SERVER) { e.preventDefault(); openExternal(url); } });
   win.webContents.on('did-fail-load', (_e, code, _d, url, isMain) => { if (isMain && code !== -3) showOffline(url); });
   win.webContents.on('did-finish-load', () => { if (pendingLink) { handleLink(pendingLink); pendingLink = null; } });
-  // Закрытие окна оставляет Saturn в трее (как в строке меню macOS), выход — из меню.
+  // Закрытие окна оставляет Artifact в трее (как в строке меню macOS), выход — из меню.
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
   win.loadURL(APP_URL);
 }
 
 function showOffline(url) {
   const html = `<meta charset="utf-8"><body style="margin:0;height:100vh;display:grid;place-items:center;background:#0b0b12;color:#f2f0ff;font:15px 'Segoe UI',sans-serif;text-align:center">
-    <div><div style="font-size:22px;margin-bottom:8px">Нет связи с сервером Saturn</div><div style="opacity:.6;margin-bottom:18px">${SERVER.replace(/[<&]/g, '')}</div>
+    <div><div style="font-size:22px;margin-bottom:8px">Нет связи с сервером Artifact</div><div style="opacity:.6;margin-bottom:18px">${SERVER.replace(/[<&]/g, '')}</div>
     <a href="${APP_URL}" style="color:#fff;background:#3D8EF0;padding:10px 22px;border-radius:10px;text-decoration:none">Повторить</a></div>`;
   win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
 }
@@ -140,7 +143,7 @@ function startSources() {
   meetingDetector = new MeetingDetector((m) => {
     meeting = m; push();
     if (m && rec.phase === 'idle' && Notification.isSupported()) {
-      const n = new Notification({ title: 'Saturn', body: `Идёт звонок в ${m.title}. Записать встречу?`, silent: true });
+      const n = new Notification({ title: 'Artifact', body: `Идёт звонок в ${m.title}. Записать встречу?`, silent: true });
       n.on('click', () => web.startRecording().then(refreshAppearance));
       n.show();
     }
@@ -157,15 +160,15 @@ function rebuildTray() {
   if (!tray) return;
   const recording = rec.phase === 'recording';
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Открыть Saturn', click: showMain },
+    { label: 'Открыть Artifact', click: showMain },
     { label: 'Новая страница', click: newPage },
     { type: 'separator' },
     ...(recording ? [{ label: 'Остановить запись встречи', click: () => web.stopRecording().then(refreshAppearance) }] : [{ label: 'Записать встречу', click: () => web.startRecording().then(refreshAppearance) }]),
-    { label: 'Saturn в верхнем краю экрана', type: 'checkbox', checked: config.get('overlay'), click: (i) => { config.set('overlay', i.checked); overlay.setVisible(i.checked); } },
+    { label: 'Artifact в верхнем краю экрана', type: 'checkbox', checked: config.get('overlay'), click: (i) => { config.set('overlay', i.checked); overlay.setVisible(i.checked); } },
     { type: 'separator' },
     { label: 'Настройки…', click: () => { showMain(); web.open({ type: 'settings' }); } },
-    { label: 'Что нового в Saturn', click: () => { showMain(); web.open({ type: 'whatsNew' }); } },
-    { label: updateVersion ? `Установить Saturn ${updateVersion}…` : 'Проверить обновления…', click: () => (updateVersion ? updater.install() : updater.check()) },
+    { label: 'Что нового в Artifact', click: () => { showMain(); web.open({ type: 'whatsNew' }); } },
+    { label: updateVersion ? `Установить Artifact ${updateVersion}…` : 'Проверить обновления…', click: () => (updateVersion ? updater.install() : updater.check()) },
     { label: 'Запускать при входе в Windows', type: 'checkbox', checked: config.get('autostart'), click: (i) => { config.set('autostart', i.checked); app.setLoginItemSettings({ openAtLogin: i.checked }); } },
     { type: 'separator' },
     { label: 'Выход', click: () => app.quit() },
@@ -196,7 +199,7 @@ app.whenReady().then(() => {
   if (config.get('overlay')) overlay.setVisible(true);
 
   tray = new Tray(trayImage());
-  tray.setToolTip('Saturn');
+  tray.setToolTip('Artifact');
   tray.on('click', showMain);
   updater = createUpdater({ app, onAvailable: (v) => { updateVersion = v; rebuildTray(); push(); }, onError: () => {} });
   rebuildTray();

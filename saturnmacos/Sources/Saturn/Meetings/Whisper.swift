@@ -1,7 +1,7 @@
 import AVFoundation
 
 /// Расшифровка через whisper.cpp (large-v3-turbo Q5_0) — точнее Apple на русском и расставляет знаки препинания.
-/// `whisper-cli` и модели едут внутри Saturn.app (см. scripts/vendor-llm.sh); тот же whisper.cpp стоит на сервере веб-версии.
+/// `whisper-cli` и модели едут внутри Artifact.app (см. scripts/vendor-llm.sh); тот же whisper.cpp стоит на сервере веб-версии.
 /// Детектор речи Silero отрезает тишину — на ней Whisper любит выдумывать «Продолжение следует…».
 enum Whisper {
     private static var binary: URL? { Bundle.main.url(forAuxiliaryExecutable: "whisper-cli") }

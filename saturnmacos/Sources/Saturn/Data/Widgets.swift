@@ -59,7 +59,7 @@ enum WidgetKind: String, CaseIterable, Identifiable {
         case .mail: return "Почта"
         case .spaces: return "Пространства"
         case .calendar: return "Календарь"
-        case .saturn: return "Saturn"
+        case .saturn: return "Artifact"
         case .stats: return "Статистика"
         case .tasks: return "Задачи"
         case .search: return "Поиск по базе"
@@ -78,7 +78,7 @@ enum WidgetKind: String, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .greeting: return "Настроение Saturn и контекст дня"
+        case .greeting: return "Настроение Artifact и контекст дня"
         case .recent: return "Продолжайте работу без лишнего поиска"
         case .quickNote: return "Сохраняйте мысль сразу в нужное пространство"
         case .mail: return "Новые письма из всех подключённых ящиков"
@@ -181,7 +181,7 @@ enum WidgetCategory: String, CaseIterable, Identifiable {
         case .knowledge: return "Знания"
         case .productivity: return "Продуктивность"
         case .communication: return "Почта"
-        case .saturn: return "Saturn"
+        case .saturn: return "Artifact"
         }
     }
 }

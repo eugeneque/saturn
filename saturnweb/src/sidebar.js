@@ -1,6 +1,6 @@
-// Сайдбар: вверху логотип Saturn и кнопка «скрыть», под ним плашка выбора — проект или всё пространство
+// Сайдбар: вверху логотип Artifact и кнопка «скрыть», под ним плашка выбора — проект или всё пространство
 // (там же другие пространства, ⌃1…⌃9). Ниже — «Общее» (главная, почта, календарь; в «⋯» — встречи, приложения,
-// Saturn MCP, «Что нового?»), разделы выбранного проекта или пространства и, в пространстве, список проектов.
+// Artifact MCP, «Что нового?»), разделы выбранного проекта или пространства и, в пространстве, список проектов.
 // Документация и Wiki раскрываются деревом прямо на месте — без отдельных экранов сайдбара и кнопок «назад».
 // Любой пункт и группу можно спрятать (правый клик или «Настроить сайдбар»); выбор хранится в аккаунте.
 import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
@@ -32,7 +32,7 @@ const ITEMS = [
   { id: 'spaces', group: 'spaces', icon: 'book-open', title: 'Документация' },
   { id: 'wiki', group: 'general', icon: 'library', title: 'Wiki' },
   { id: 'ext', group: 'ext', icon: 'users', title: 'Сторонние' },
-  { id: 'pro', group: 'bottom', icon: 'sparkles', title: 'Карточка Saturn Pro' },
+  { id: 'pro', group: 'bottom', icon: 'sparkles', title: 'Карточка Artifact Pro' },
 ];
 /** Иконки на выбор при создании пространства. */
 const SPACE_ICONS = ['🪐', '💼', '🏠', '🚀', '📚', '🎯', '🌿', '🧪', '🎨', '🛠️'];
@@ -399,10 +399,10 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
   const more = (e) => menu(e.currentTarget, [
     { label: 'Встречи', icon: 'audio-lines', action: () => go({ type: 'meetings' }) },
     { label: 'Приложения', icon: 'puzzle', action: () => go({ type: 'apps' }) },
-    { label: 'Saturn MCP', icon: 'waypoints', action: () => go({ type: 'mcp' }) },
+    { label: 'Artifact MCP', icon: 'waypoints', action: () => go({ type: 'mcp' }) },
     '-',
     { label: 'Что нового?', icon: 'gift', key: S.setting(SEEN_KEY) !== latest.version ? '●' : undefined, action: () => go({ type: 'whatsNew' }) },
-    { label: 'Настройки Saturn', icon: 'settings', action: () => go({ type: 'settings', id: 'general' }) },
+    { label: 'Настройки Artifact', icon: 'settings', action: () => go({ type: 'settings', id: 'general' }) },
     { label: 'Настроить сайдбар…', icon: 'sliders-horizontal', action: customizeSidebar },
   ], { width: 220 });
   const hideMenu = (id, title) => ITEMS.some((i) => i.id === id) ? (e) => { e.preventDefault(); menu(e, [{ label: `Скрыть «${title}»`, action: () => setVisible([id], false) }, { label: 'Настроить сайдбар…', action: customizeSidebar }]); } : null;
@@ -456,7 +456,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
   };
 
   const general = () => html`<${GroupHead} group="general" ids=${[]} >
-      <button class="icon-btn" style="width:22px;height:20px" title="Ещё: встречи, приложения, Saturn MCP" onClick=${more}><${Icon} name="ellipsis" />${S.setting(SEEN_KEY) !== latest.version ? html`<span class="more-dot"></span>` : null}</button><//>
+      <button class="icon-btn" style="width:22px;height:20px" title="Ещё: встречи, приложения, Artifact MCP" onClick=${more}><${Icon} name="ellipsis" />${S.setting(SEEN_KEY) !== latest.version ? html`<span class="more-dot"></span>` : null}</button><//>
     <${Fold} open=${!folded().has('general')}>
       ${navRow('dashboard', 'house', 'Главная')}
       ${shows('mail') ? navRow('mail', 'mail', 'Почта', mail.unread()) : null}
@@ -544,7 +544,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
     <div class="side-inner">
     <div class="side-top">
       <div class="side-brand">
-        <span class="side-logo" aria-hidden="true"></span><span class="side-wordmark">Saturn</span>
+        <span class="side-logo" aria-hidden="true"></span><span class="side-wordmark">Artifact</span>
         <span class="grow"></span>
         <button class="icon-btn side-collapse" title="Скрыть сайдбар (⌘\\)" aria-label="Скрыть сайдбар" onClick=${onCollapse}><${Icon} name="chevrons-left" /></button>
       </div>
@@ -573,8 +573,8 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
     <div class="side-bottom">
       <${FirstSteps} go=${go} />
       ${!pro && shows('pro') ? html`<button class="pro-card" onClick=${() => go({ type: 'pro' })}
-        onContextMenu=${(e) => { e.preventDefault(); menu(e, [{ label: 'Скрыть «Карточка Saturn Pro»', action: () => setVisible(['pro'], false) }]); }}>
-        <${Moment}><div class="pro-strip"><span>Saturn <em>Pro</em></span><span class="grow"></span><span class="pro-note">ИИ и синхронизация</span><${Icon} name="arrow-up-right" /></div><//>
+        onContextMenu=${(e) => { e.preventDefault(); menu(e, [{ label: 'Скрыть «Карточка Artifact Pro»', action: () => setVisible(['pro'], false) }]); }}>
+        <${Moment}><div class="pro-strip"><span>Artifact <em>Pro</em></span><span class="grow"></span><span class="pro-note">ИИ и синхронизация</span><${Icon} name="arrow-up-right" /></div><//>
       </button>` : null}
       <button class="side-row side-customize" ref=${customBtn} onClick=${customizeSidebar}><span class="ico"><${Icon} name="sliders-horizontal" /></span><span class="grow ellipsis">Настроить сайдбар</span></button>
     </div>

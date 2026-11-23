@@ -182,7 +182,7 @@
     file: { title: 'Файл', add: 'Добавить файл', icon: ICON.file, accept: 'file' },
   };
 
-  /** Файл, загруженный в Saturn, отдаёт сервер по его id (saturnadmin, /v1/f/<id>). */
+  /** Файл, загруженный в Artifact, отдаёт сервер по его id (saturnadmin, /v1/f/<id>). */
   const mediaSrc = (d) => (d.file ? `/v1/f/${encodeURIComponent(d.file)}` : d.url);
   const fmtSize = (n) => !n ? '' : n < 1024 ? `${n} Б` : n < 1048576 ? `${(n / 1024).toFixed(0)} КБ` : `${(n / 1048576).toFixed(1).replace('.', ',')} МБ`;
 

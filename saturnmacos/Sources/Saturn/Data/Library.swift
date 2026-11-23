@@ -276,7 +276,7 @@ enum Schema {
         db.exec("DROP TRIGGER IF EXISTS sync_spaces_u")
         // Задачи проектов: JSON записи `task` с сервера, синхронизируются как остальные записи.
         db.exec("CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, data TEXT NOT NULL DEFAULT '{}', sort REAL NOT NULL DEFAULT 0)")
-        // Календарь Saturn: события из заметок и встреч (page_id — откуда), и куда каждое отправлено в интеграции.
+        // Календарь Artifact: события из заметок и встреч (page_id — откуда), и куда каждое отправлено в интеграции.
         // cal_calendars — календари подключённых аккаунтов: в них можно записывать.
         db.exec("""
         CREATE TABLE IF NOT EXISTS local_events(
@@ -814,7 +814,7 @@ final class Library: ObservableObject {
     private func seed() {
         let space = createSpace(name: "Личное", icon: "🪐")
         let ideas = createFolder(space: space, parent: nil, name: "Идеи")
-        createPage(space: space, folder: nil, title: "Добро пожаловать в Saturn", content: Blocks.welcome)
+        createPage(space: space, folder: nil, title: "Добро пожаловать в Artifact", content: Blocks.welcome)
         createPage(space: space, folder: ideas, title: "Список чтения", content: Blocks.json([
             ["type": "list", "data": ["style": "checklist", "meta": [:], "items": [
                 ["content": "Добавить первую книгу", "meta": ["checked": false], "items": []],

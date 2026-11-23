@@ -1,4 +1,4 @@
-// Общие кусочки интерфейса редактора: всплывающие окна (меню, выбор страниц, галерея обложек) и индекс страниц Saturn.
+// Общие кусочки интерфейса редактора: всплывающие окна (меню, выбор страниц, галерея обложек) и индекс страниц Artifact.
 (function () {
   const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const uid = () => Math.random().toString(36).slice(2, 10);
@@ -21,7 +21,7 @@
     link: svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9.5 16.5 5-5M11 11.5h3.5V15"/>'),
   };
 
-  // MARK: - Индекс страниц (присылает Saturn)
+  // MARK: - Индекс страниц (присылает Artifact)
 
   const Pages = {
     list: [],
@@ -64,7 +64,7 @@
     },
   };
 
-  // MARK: - Связь с Saturn (запрос → ответ)
+  // MARK: - Связь с Artifact (запрос → ответ)
 
   let post = () => {};
   const waiting = new Map();

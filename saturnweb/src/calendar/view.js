@@ -1,5 +1,5 @@
-// Календарь: месяц и выбранный день — как UI/CalendarView.swift. События Saturn и подключённых календарей;
-// отсюда события Saturn уходят в Яндекс Календарь или другой CalDAV.
+// Календарь: месяц и выбранный день — как UI/CalendarView.swift. События Artifact и подключённых календарей;
+// отсюда события Artifact уходят в Яндекс Календарь или другой CalDAV.
 import { useMemo, useState } from '../../vendor/preact-htm.js';
 import * as S from '../store.js';
 import { html, Icon, menu, Mono, Serif, Spinner, timeHM, toast } from '../ui.js';
@@ -82,7 +82,7 @@ export function CalendarView() {
     </div>
     ${local.length ? html`<div class="row" style="margin:0 24px 12px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg)">
       <${Icon} name="calendar-plus" style=${{ color: 'var(--muted)' }} />
-      <span class="grow">${local.length} ${plural(local.length, 'событие', 'события', 'событий')} только в Saturn</span>
+      <span class="grow">${local.length} ${plural(local.length, 'событие', 'события', 'событий')} только в Artifact</span>
       ${calendars.targets.length ? html`
         <select class="select" style="width:auto;height:28px" value=${bulk} onChange=${(e) => setBulk(e.target.value)}>${calendars.targets.map((t) => html`<option value=${t.id}>${t.title}</option>`)}</select>
         <button class="btn" disabled=${sending} onClick=${sendAll}>${sending ? html`<${Spinner} />` : null} Отправить все</button>`
@@ -112,7 +112,7 @@ export function CalendarView() {
             ${e.location ? html`<div class="muted small ellipsis">${e.location}</div>` : null}
             ${e.attendees?.length ? html`<div class="faint small ellipsis">${e.attendees.slice(0, 4).join(', ')}</div>` : null}
           </button>`) : html`<div class="empty-state" style="padding:30px 0"><div style="font-weight:600;color:var(--ink)">В этот день событий нет</div>
-            <div class="small" style="margin-top:4px">Напишите дату в заметке — Saturn подсветит её и предложит добавить сюда.</div></div>`}
+            <div class="small" style="margin-top:4px">Напишите дату в заметке — Artifact подсветит её и предложит добавить сюда.</div></div>`}
         </div>
         ${S.db.calAccounts.some((a) => a.error) ? html`<div class="error-text" style="margin-top:16px">${S.db.calAccounts.filter((a) => a.error).map((a) => html`<div>${a.email}: ${a.error}</div>`)}</div>` : null}
       </aside>

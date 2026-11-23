@@ -121,7 +121,7 @@ struct InviteLinksView: View {
     }
 
     private func load() async {
-        guard let t = token else { error = "Войдите в аккаунт Saturn — приглашения хранятся на сервере."; links = []; return }
+        guard let t = token else { error = "Войдите в аккаунт Artifact — приглашения хранятся на сервере."; links = []; return }
         let sp = spaceID.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? spaceID
         var path = "v1/w/invite-links?spaceId=\(sp)"
         if let p = projectFilter { path += "&projectId=" + (p.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? p) }

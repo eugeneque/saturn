@@ -29,11 +29,11 @@ enum CalendarProvider: String, CaseIterable, Identifiable {
 
     var hint: String {
         switch self {
-        case .google: return "Google Календарь → Настройки → ваш календарь → «Интеграция календаря» → «Секретный адрес в формате iCal». Только чтение: события из Saturn в Google не отправляются."
-        case .outlook: return "Outlook → Параметры → Календарь → «Общие календари» → «Опубликовать календарь» → ссылка ICS. Только чтение: события из Saturn в Outlook не отправляются."
+        case .google: return "Google Календарь → Настройки → ваш календарь → «Интеграция календаря» → «Секретный адрес в формате iCal». Только чтение: события из Artifact в Google не отправляются."
+        case .outlook: return "Outlook → Параметры → Календарь → «Общие календари» → «Опубликовать календарь» → ссылка ICS. Только чтение: события из Artifact в Outlook не отправляются."
         case .icloud: return "Нужен пароль для приложения: Apple ID → Вход и безопасность → Пароли для приложений. Обычный пароль Apple ID не подойдёт."
         case .yandex: return "Нужен пароль приложения: Яндекс ID → Безопасность → Пароли приложений → Календарь (CalDAV). Пароль от Почты сюда не подойдёт."
-        case .custom: return "Укажите адрес CalDAV-сервера — Saturn сам найдёт календари аккаунта."
+        case .custom: return "Укажите адрес CalDAV-сервера — Artifact сам найдёт календари аккаунта."
         }
     }
 
@@ -100,7 +100,7 @@ struct CalendarEvent: Identifiable, Hashable {
     let location: String
     let link: String
     var attendees: [String] = []
-    /// Событие календаря Saturn: его id, страница, из которой оно появилось, и календарь интеграции, куда отправлено.
+    /// Событие календаря Artifact: его id, страница, из которой оно появилось, и календарь интеграции, куда отправлено.
     var localID = ""
     var pageID = ""
     var remoteName = ""
@@ -113,7 +113,7 @@ struct CalendarEvent: Identifiable, Hashable {
     }
 }
 
-/// Календарь подключённого аккаунта, в который Saturn может записывать.
+/// Календарь подключённого аккаунта, в который Artifact может записывать.
 struct CalendarTarget: Identifiable, Hashable {
     let accountId: String
     let url: String
@@ -132,7 +132,7 @@ struct DateStatus {
     let events: [CalendarEvent]
 }
 
-/// Календари профиля: свой календарь Saturn (события из заметок и встреч) и календари по CalDAV —
+/// Календари профиля: свой календарь Artifact (события из заметок и встреч) и календари по CalDAV —
 /// их события за ближайшие недели кэшируются в базе, чтобы дашборд открывался без сети.
 @MainActor
 final class CalendarCenter: ObservableObject {
@@ -142,7 +142,7 @@ final class CalendarCenter: ObservableObject {
     @Published private(set) var events: [CalendarEvent] = []
     @Published private(set) var syncing: Set<String> = []
     @Published private(set) var targets: [CalendarTarget] = []
-    /// Отправка события в интеграцию: id события календаря Saturn.
+    /// Отправка события в интеграцию: id события календаря Artifact.
     @Published private(set) var pushing: Set<String> = []
     /// Открыть страницу, из которой появилось событие.
     var openPage: (String) -> Void = { _ in }
@@ -194,7 +194,7 @@ final class CalendarCenter: ObservableObject {
             SELECT id, title, start, end, all_day, notes, page_id, remote_account, remote_calendar
             FROM local_events WHERE end >= ? ORDER BY start
             """, [since]) {
-            CalendarEvent(accountId: Self.localAccount, uid: Self.uid($0.text(0)), calendar: "Saturn", color: "", title: $0.text(1),
+            CalendarEvent(accountId: Self.localAccount, uid: Self.uid($0.text(0)), calendar: "Artifact", color: "", title: $0.text(1),
                           start: $0.date(2), end: $0.date(3), allDay: $0.int(4) != 0, location: "", link: "",
                           localID: $0.text(0), pageID: $0.text(6), remoteName: names["\($0.text(7))|\($0.text(8))"] ?? ($0.text(7).isEmpty ? "" : "календарь"))
         }
@@ -203,12 +203,12 @@ final class CalendarCenter: ObservableObject {
         events = (remote.filter { !mine.contains($0.uid) } + local).sorted { $0.start < $1.start }
     }
 
-    /// UID события Saturn — он же у копии в календаре интеграции.
+    /// UID события Artifact — он же у копии в календаре интеграции.
     static func uid(_ id: String) -> String { "saturn-\(id)" }
 
-    // MARK: - Календарь Saturn
+    // MARK: - Календарь Artifact
 
-    /// Новое событие календаря Saturn; страница — откуда оно (заметка или запись встречи).
+    /// Новое событие календаря Artifact; страница — откуда оно (заметка или запись встречи).
     @discardableResult
     func addLocal(title: String, start: Date, end: Date, allDay: Bool, notes: String, page: String) -> String {
         let id = UUID().uuidString
@@ -219,7 +219,7 @@ final class CalendarCenter: ObservableObject {
         return id
     }
 
-    /// Удаляет событие Saturn и его копию в интеграции.
+    /// Удаляет событие Artifact и его копию в интеграции.
     func deleteLocal(_ id: String) {
         guard let db = library?.db,
               let row = db.query("SELECT remote_account, remote_href FROM local_events WHERE id = ?", [id], { ($0.text(0), $0.text(1)) }).first
@@ -238,7 +238,7 @@ final class CalendarCenter: ObservableObject {
     /// Календарь интеграции по умолчанию из настроек, иначе первый подключённый.
     func target(_ id: String) -> CalendarTarget? { targets.first { $0.id == id } ?? targets.first }
 
-    /// Отправляет событие Saturn в календарь интеграции; в описании — ссылка saturn:// на страницу.
+    /// Отправляет событие Artifact в календарь интеграции; в описании — ссылка saturn:// на страницу.
     func push(_ localID: String, to target: CalendarTarget) async throws {
         guard let db = library?.db, let event = events.first(where: { $0.localID == localID }),
               let account = accounts.first(where: { $0.id == target.accountId }),
@@ -250,7 +250,7 @@ final class CalendarCenter: ObservableObject {
         let notes = db.query("SELECT notes FROM local_events WHERE id = ?", [localID]) { $0.text(0) }.first ?? ""
         let pageTitle = event.pageID.isEmpty ? nil : library?.page(event.pageID)?.displayTitle
         let link = event.pageID.isEmpty ? "" : "saturn://page/\(event.pageID)"
-        let description = [notes, pageTitle.map { "Заметка в Saturn: «\($0)» — \(link)" }].compactMap { $0 }.filter { !$0.isEmpty }
+        let description = [notes, pageTitle.map { "Заметка в Artifact: «\($0)» — \(link)" }].compactMap { $0 }.filter { !$0.isEmpty }
             .joined(separator: "\n\n")
         let ics = ICS.event(uid: event.uid, title: event.title, start: event.start, end: event.end, allDay: event.allDay,
                             notes: description, url: link)
@@ -261,7 +261,7 @@ final class CalendarCenter: ObservableObject {
         sync(account.id)
     }
 
-    /// События Saturn, которых ещё нет ни в одном календаре интеграций.
+    /// События Artifact, которых ещё нет ни в одном календаре интеграций.
     var localOnly: [CalendarEvent] { events.filter { $0.isLocal && $0.remoteName.isEmpty && $0.end > Date() } }
 
     /// Есть ли что-то в календаре на дату из текста страницы `page`.
@@ -403,7 +403,7 @@ enum ICSFeed {
 
     static func fetch(_ url: URL) async throws -> String {
         var request = URLRequest(url: url, timeoutInterval: 30)
-        request.setValue("Saturn/1.0", forHTTPHeaderField: "User-Agent")
+        request.setValue("Artifact/1.0", forHTTPHeaderField: "User-Agent")
         let data: Data, response: URLResponse
         do { (data, response) = try await URLSession.shared.data(for: request) }
         catch { throw CalDAVClient.CalDAVError.network(error.localizedDescription) }

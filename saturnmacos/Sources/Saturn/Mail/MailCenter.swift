@@ -164,7 +164,7 @@ struct MailMessage: Identifiable, Hashable {
     let snippet: String
     let body: String
     var seen: Bool
-    /// Локальная папка Saturn; nil — «Входящие». На сервере письмо не перемещается.
+    /// Локальная папка Artifact; nil — «Входящие». На сервере письмо не перемещается.
     var folderId: String?
 
     var fromDisplay: String { fromName.isEmpty ? fromAddr : fromName }
@@ -176,7 +176,7 @@ struct MailFolder: Identifiable, Hashable {
 }
 
 /// Все ящики профиля и единый список писем. Синхронизация — по IMAP, только чтение;
-/// папки — локальные, живут только в базе Saturn.
+/// папки — локальные, живут только в базе Artifact.
 @MainActor
 final class MailCenter: ObservableObject {
     @Published private(set) var accounts: [MailAccount] = []
@@ -334,7 +334,7 @@ final class MailCenter: ObservableObject {
         reload()
     }
 
-    /// Перекладывает письма в папку (nil — обратно во «Входящие»). Только в Saturn.
+    /// Перекладывает письма в папку (nil — обратно во «Входящие»). Только в Artifact.
     func move(_ ids: [Int64], to folder: String?) {
         guard let db = library?.db, !ids.isEmpty else { return }
         db.transaction {

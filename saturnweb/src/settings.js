@@ -12,7 +12,7 @@ import { accentFor, Avatar, html, Icon, modal, PAINTS, paintHex, pickFile, relat
 import { closeSettings, open } from './workspace.js';
 
 const SECTIONS = [
-  ['general', 'Общее', 'settings'], ['profile', 'Профиль', 'circle-user'], ['saturn', 'Saturn', 'sparkles'], ['ai', 'Автоматизация и ИИ', 'wand-sparkles'],
+  ['general', 'Общее', 'settings'], ['profile', 'Профиль', 'circle-user'], ['saturn', 'Artifact', 'sparkles'], ['ai', 'Автоматизация и ИИ', 'wand-sparkles'],
   ['models', 'Модели', 'cpu'], ['mail', 'Почта', 'mail'], ['mcp', 'Агенты и MCP', 'waypoints'], ['privacy', 'Данные и приватность', 'shield'],
   ['subscription', 'Подписка', 'credit-card'], ['about', 'О приложении', 'info'],
 ];
@@ -40,7 +40,7 @@ function Settings({ initial, close, onTheme }) {
     general: () => html`<div class="set-group">
       <${Row} title="Оформление" detail="Как в системе, светлое или тёмное"><div class="seg">${[['', 'Системное'], ['light', 'Светлое'], ['dark', 'Тёмное']].map(([k, t]) => html`
         <button class=${(S.setting('appearance.theme') || '') === k ? 'on' : ''} onClick=${() => { S.setSetting('appearance.theme', k || null); onTheme?.(); }}>${t}</button>`)}</div><//>
-      <${Row} title="Цвет акцента" detail="Основной цвет Saturn — кнопки, ссылки, выделение"><${Swatches} k="saturn.planet" def="sky" /><//>
+      <${Row} title="Цвет акцента" detail="Основной цвет Artifact — кнопки, ссылки, выделение"><${Swatches} k="saturn.planet" def="sky" /><//>
       <${Row} title="Уведомления" detail="Конец фокус-сессии и напоминания"><button class="btn" onClick=${() => Notification.requestPermission().then((p) => toast(p === 'granted' ? 'Уведомления включены' : 'Браузер не разрешил уведомления'))}>Разрешить</button><//>
       <${Row} title="Горячие клавиши" detail="⌥T — новая вкладка, ⌥W — закрыть, ⌃Tab — следующая, ⌘K — поиск" />
     </div>`,
@@ -67,18 +67,18 @@ function Settings({ initial, close, onTheme }) {
       <${Row} title=${S.db.models.length ? 'Ещё модель' : 'Модели не подключены'} detail="Claude, OpenAI или локальная Ollama"><button class="btn" onClick=${() => go({ type: 'apps' })}>Открыть «Приложения»</button><//></div>`,
     mail: () => html`<div class="set-group">${S.db.mailAccounts.map((x) => html`<${Row} title=${x.email} detail=${x.error || (x.lastSync ? 'Обновлено ' + relative(x.lastSync) : '')}>
       <button class="btn small" onClick=${() => go({ type: 'mail' })}>Открыть</button><//>`)}
-      <${Row} title="Проверка почты" detail="Каждые 5 минут, пока Saturn открыт"><button class="btn" onClick=${() => mail.sync()}>Проверить сейчас</button><//>
+      <${Row} title="Проверка почты" detail="Каждые 5 минут, пока Artifact открыт"><button class="btn" onClick=${() => mail.sync()}>Проверить сейчас</button><//>
       <${Row} title="Подключить ящик"><button class="btn" onClick=${() => go({ type: 'apps' })}>Открыть «Приложения»</button><//></div>`,
     mcp: () => html`<div class="set-group">
       <${FlagRow} k="mcp.enabled" title="Доступ агентов" detail="Агенты с токеном могут искать и читать страницы" />
       <${FlagRow} k="mcp.write" def=${false} title="Разрешить запись" detail="Создание и дописывание страниц агентами" />
-      <${Row} title="Подключение и журнал"><button class="btn" onClick=${() => go({ type: 'mcp' })}>Saturn MCP</button><//></div>`,
+      <${Row} title="Подключение и журнал"><button class="btn" onClick=${() => go({ type: 'mcp' })}>Artifact MCP</button><//></div>`,
     privacy: () => html`<${Privacy} />`,
     subscription: () => html`<div class="set-group">
-      <${Row} title=${isPro() ? 'Saturn Pro' : 'Бесплатный план'} detail=${a.me?.plan?.until ? 'До ' + new Date(a.me.plan.until).toLocaleDateString('ru') : ''}><button class="btn" onClick=${() => go({ type: 'pro' })}>Подробнее</button><//>
+      <${Row} title=${isPro() ? 'Artifact Pro' : 'Бесплатный план'} detail=${a.me?.plan?.until ? 'До ' + new Date(a.me.plan.until).toLocaleDateString('ru') : ''}><button class="btn" onClick=${() => go({ type: 'pro' })}>Подробнее</button><//>
       <${Row} title="Аккаунт" detail=${a.me?.user?.email}><button class="btn danger" onClick=${() => { close(); signOut(); }}>Выйти</button><//></div>`,
     about: () => html`<div class="set-group">
-      <${Row} title="Saturn для браузера" detail="Версия 0.1.0 · та же база, что и в приложениях" />
+      <${Row} title="Artifact для браузера" detail="Версия 0.1.0 · та же база, что и в приложениях" />
       <${Row} title="Сервер" detail=${location.origin} />
       <${Row} title="Приложение для Mac" detail="Сатурн в вырезе камеры, встречи и локальные модели"><a class="btn" href="/download/Saturn.dmg">Скачать</a><//></div>`,
   };
@@ -123,13 +123,13 @@ function Privacy() {
       }
       const a = document.createElement('a');
       a.href = URL.createObjectURL(zip(files));
-      a.download = `Saturn ${new Date().toISOString().slice(0, 10)}.zip`;
+      a.download = `Artifact ${new Date().toISOString().slice(0, 10)}.zip`;
       a.click();
     } catch (e) { toast(e.message, true); }
     setBusy(false);
   }
   return html`<div class="set-group">
-    <${Row} title="Где хранятся данные" detail=${`Страницы, настройки и кэш почты — на сервере Saturn (${location.host}); пароли и ключи — зашифрованными. В браузере — только вкладки и кэш календарей.`} />
+    <${Row} title="Где хранятся данные" detail=${`Страницы, настройки и кэш почты — на сервере Artifact (${location.host}); пароли и ключи — зашифрованными. В браузере — только вкладки и кэш календарей.`} />
     <${Row} title="Экспорт" detail="Все страницы — архивом Markdown по пространствам и папкам"><button class="btn" disabled=${busy} onClick=${exportAll}>${busy ? html`<${Spinner} />` : null} Экспортировать…</button><//>
     <${Row} title="Кэш этого браузера" detail="Вкладки, свёрнутые папки, события календарей"><button class="btn" onClick=${() => { Object.keys(localStorage).filter((k) => k.startsWith('saturn.') && k !== 'saturn.token' && k !== 'saturn.me').forEach((k) => localStorage.removeItem(k)); toast('Очищено'); }}>Очистить</button><//>
   </div>`;

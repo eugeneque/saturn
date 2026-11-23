@@ -1,6 +1,6 @@
 'use strict';
 // Автообновление: electron-updater смотрит latest.yml в /download/win/ на сервере, тихо скачивает и ставит при выходе.
-// Как и в macOS (Sparkle), окнами работу не прерываем: оверлей показывает «Доступно обновление», по клику Saturn перезапускается.
+// Как и в macOS (Sparkle), окнами работу не прерываем: оверлей показывает «Доступно обновление», по клику Artifact перезапускается.
 function createUpdater({ app, onAvailable, onError }) {
   if (!app.isPackaged) return { check() {}, install() {}, enabled: false };
   const { autoUpdater } = require('electron-updater');

@@ -40,7 +40,7 @@ function Greeting({ size }) {
     <div class="col grow" style="justify-content:space-between">
       <div class="dim small" style="text-transform:capitalize">${date}</div>
       <div class="big" style=${{ fontSize: size === 3 ? '40px' : '30px' }}>${lead} <em>${part}</em>${name ? html`,<br />${name}` : ''}</div>
-      <div class="dim small">${recorder.phase === 'recording' ? 'Пишу встречу…' : 'Saturn на связи'}</div>
+      <div class="dim small">${recorder.phase === 'recording' ? 'Пишу встречу…' : 'Artifact на связи'}</div>
     </div>
     <div style="align-self:center"><${SaturnMascot} size=${size === 3 ? 110 : 80} planet=${planet} ring=${ring} /></div>
   </div>`;
@@ -200,7 +200,7 @@ function MailW({ size }) {
       ${size > 1 && !list.length ? html`<div class="dim small">${S.db.mailAccounts.length ? 'Писем пока нет.' : html`<button class="wbtn" onClick=${() => open({ type: 'mail' })}>Подключить почту</button>`}</div>` : null}</div>`;
 }
 
-// MARK: - Saturn и продуктивность
+// MARK: - Artifact и продуктивность
 
 function SaturnW({ size }) {
   const [log, setLog] = useState([]);
@@ -286,7 +286,7 @@ function Focus({ size }) {
   const set = (s) => { Object.assign(focus, s); store.set('saturn.focus', focus); setSt({ ...focus }); };
   const left = st.paused || Math.max(0, st.end - Date.now());
   const running = st.end > Date.now() && !st.paused;
-  useEffect(() => { if (st.end && !st.paused && left === 0) { set({ end: 0 }); toast('Фокус-сессия закончилась'); try { new Notification('Saturn', { body: 'Фокус-сессия закончилась' }); } catch { /* без уведомлений */ } } });
+  useEffect(() => { if (st.end && !st.paused && left === 0) { set({ end: 0 }); toast('Фокус-сессия закончилась'); try { new Notification('Artifact', { body: 'Фокус-сессия закончилась' }); } catch { /* без уведомлений */ } } });
   const start = (min) => { set({ end: Date.now() + min * 60_000, total: min * 60_000, paused: 0 }); if (window.Notification?.permission === 'default') Notification.requestPermission(); };
   const mm = Math.floor(left / 60000), ss = Math.floor(left / 1000) % 60;
   const p = st.total ? 1 - left / st.total : 0;

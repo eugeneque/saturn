@@ -123,9 +123,9 @@ struct RouteLabel {
         case .planning: (symbol, emoji, title) = ("chart.bar.doc.horizontal", "", "Планирование")
         case .wikis, .wiki, .wikiPage: (symbol, emoji, title) = ("books.vertical", "", "Wiki")
         case .apps: (symbol, emoji, title) = ("puzzlepiece.extension", "", "Приложения")
-        case .mcp: (symbol, emoji, title) = ("point.3.connected.trianglepath.dotted", "", "Saturn MCP")
+        case .mcp: (symbol, emoji, title) = ("point.3.connected.trianglepath.dotted", "", "Artifact MCP")
         case .settings: (symbol, emoji, title) = ("gearshape", "", "Настройки")
-        case .pro: (symbol, emoji, title) = ("sparkles", "", "Saturn Pro")
+        case .pro: (symbol, emoji, title) = ("sparkles", "", "Artifact Pro")
         case .whatsNew: (symbol, emoji, title) = ("gift", "", "Что нового?")
         case .space(let id):
             let s = library.space(id)

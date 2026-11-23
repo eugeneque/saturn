@@ -30,7 +30,7 @@ enum FirstSteps {
             case .page: return "Запишите мысль, задачу или план: всё лежит в ваших пространствах."
             case .mail: return "Письма из всех ящиков будут рядом со страницами и встречами."
             case .calendar: return "События появятся на главной и в сайдбаре."
-            case .look: return "Акцентный цвет и образ Saturn — под ваше настроение."
+            case .look: return "Акцентный цвет и образ Artifact — под ваше настроение."
             }
         }
         var action: String {

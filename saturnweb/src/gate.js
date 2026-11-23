@@ -34,14 +34,14 @@ export function Gate({ onContinue }) {
     };
   }, [state]);
 
-  let heading = ['Вход в', 'Saturn'];
-  let subtitle = 'Saturn в закрытой бете. Войдите по почте, которую указали в заявке, — пришлём письмо для входа.';
-  if (state === 'granted') { heading = ['С возвращением', 'в Saturn']; subtitle = `Вы вошли как ${who}. Продолжите работу или войдите с другой почтой.`; }
-  else if (state === 'denied' && beta === 'waiting') { heading = ['Заявка', 'на проверке']; subtitle = `Администрация ещё не одобрила доступ к веб-версии для ${who}. Оставьте эту страницу открытой — после одобрения Saturn откроется автоматически. Мы также сообщим вам по почте.`; }
+  let heading = ['Вход в', 'Artifact'];
+  let subtitle = 'Artifact в закрытой бете. Войдите по почте, которую указали в заявке, — пришлём письмо для входа.';
+  if (state === 'granted') { heading = ['С возвращением', 'в Artifact']; subtitle = `Вы вошли как ${who}. Продолжите работу или войдите с другой почтой.`; }
+  else if (state === 'denied' && beta === 'waiting') { heading = ['Заявка', 'на проверке']; subtitle = `Администрация ещё не одобрила доступ к веб-версии для ${who}. Оставьте эту страницу открытой — после одобрения Artifact откроется автоматически. Мы также сообщим вам по почте.`; }
   else if (state === 'denied' && beta === 'rejected') { heading = ['Пока', 'без доступа']; subtitle = `Мест в бете пока мало. Мы напишем на ${who}, когда они появятся.`; }
   else if (state === 'denied') { heading = ['Нужна', 'заявка']; subtitle = `Для ${who} нет одобренной заявки. Оставьте её на сайте — мы рассмотрим и напишем.`; }
-  else if (a.phase === 'sent') { heading = ['Проверьте', 'почту']; subtitle = `Письмо ушло на ${a.email}. Нажмите в нём «Войти» — здесь или на телефоне, — и Saturn откроется сам.`; }
-  else if (recover) { heading = ['Восстановить', 'доступ']; subtitle = 'Пароля в Saturn нет — доступ всегда возвращается через почту. Укажите адрес из заявки, и мы пришлём свежее письмо со ссылкой и кодом для входа.'; }
+  else if (a.phase === 'sent') { heading = ['Проверьте', 'почту']; subtitle = `Письмо ушло на ${a.email}. Нажмите в нём «Войти» — здесь или на телефоне, — и Artifact откроется сам.`; }
+  else if (recover) { heading = ['Восстановить', 'доступ']; subtitle = 'Пароля в Artifact нет — доступ всегда возвращается через почту. Укажите адрес из заявки, и мы пришлём свежее письмо со ссылкой и кодом для входа.'; }
 
   const digits = (s) => s.replace(/\D/g, '').slice(0, 6);
   const send = (e) => { e?.preventDefault(); if (email.includes('@') && !a.busy) requestLogin(email.trim().toLowerCase()); };
@@ -55,7 +55,7 @@ export function Gate({ onContinue }) {
   let form;
   if (state === 'granted') {
     form = html`<div class="gate-form">
-      <button class="gate-btn" onClick=${onContinue}>Открыть Saturn</button>
+      <button class="gate-btn" onClick=${onContinue}>Открыть Artifact</button>
       <div class="gate-links"><button class="gate-link" onClick=${switchAccount}>Выйти и войти с другой почтой</button></div>
     </div>`;
   } else if (state === 'denied') {
@@ -109,7 +109,7 @@ export function Gate({ onContinue }) {
     <div class="gate-art"><img src="assets/gate.jpg" alt="" /></div>
     <div class="gate-tagline">
       <${Serif} lead="Ask questions." italic="Get answers." size=${40} />
-      <${Mono}>Saturn · закрытая бета · веб-версия<//>
+      <${Mono}>Artifact · закрытая бета · веб-версия<//>
     </div>
     <div class="gate-panel">
       <div class="gate-mid">

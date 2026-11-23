@@ -6,7 +6,7 @@ try {
   const response = await fetch('/v1/w/public/' + encodeURIComponent(token), { cache: 'no-store', referrerPolicy: 'no-referrer' });
   if (!response.ok) throw new Error();
   const page = await response.json();
-  document.title = (page.title || 'Без названия') + ' · Saturn';
+  document.title = (page.title || 'Без названия') + ' · Artifact';
   let cover = null;
   try { cover = JSON.parse(page.cover); if (cover?.kind === 'image' && cover.file) cover.src = '/v1/f/' + encodeURIComponent(cover.file); } catch {}
   addEventListener('message', e => {

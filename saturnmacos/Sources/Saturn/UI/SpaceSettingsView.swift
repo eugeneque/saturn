@@ -8,7 +8,7 @@ enum SpaceAPI {
 
     static func call(_ path: String, _ body: [String: Any]? = nil, token: String?) async throws -> [String: Any] {
         guard let token, let url = URL(string: path, relativeTo: AccountAPI.server)?.absoluteURL else {
-            throw Failure(message: "Войдите в аккаунт Saturn — участники и доступы хранятся на сервере")
+            throw Failure(message: "Войдите в аккаунт Artifact — участники и доступы хранятся на сервере")
         }
         var req = URLRequest(url: url, timeoutInterval: 30)
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -27,9 +27,9 @@ enum SpaceAPI {
 }
 
 /// Настройки пространства — как в вебе (spacesettings.js). Создатель управляет названием и иконкой, участниками
-/// и их доступом к проектам, проектами с кодами задач и запретами Saturn MCP; участник видит всё для чтения и может выйти.
+/// и их доступом к проектам, проектами с кодами задач и запретами Artifact MCP; участник видит всё для чтения и может выйти.
 struct SpaceSettingsView: View {
-    enum Tab: String, CaseIterable { case general = "Общие", members = "Участники", invites = "Приглашения", projects = "Проекты", mcp = "Saturn MCP" }
+    enum Tab: String, CaseIterable { case general = "Общие", members = "Участники", invites = "Приглашения", projects = "Проекты", mcp = "Artifact MCP" }
 
     @EnvironmentObject var library: Library
     @EnvironmentObject var account: AccountCenter
@@ -301,7 +301,7 @@ struct SpaceSettingsView: View {
         }
     }
 
-    // MARK: - Saturn MCP
+    // MARK: - Artifact MCP
 
     private var mcpConfig: [String: Any] { (access?["space"] as? [String: Any])?["mcp"] as? [String: Any] ?? [:] }
 

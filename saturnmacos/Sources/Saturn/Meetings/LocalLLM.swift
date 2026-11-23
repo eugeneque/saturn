@@ -1,6 +1,6 @@
 import Foundation
 
-/// Встроенная модель для встреч: `llama-server` из Saturn.app с Qwen3-4B-Instruct (см. scripts/vendor-llm.sh).
+/// Встроенная модель для встреч: `llama-server` из Artifact.app с Qwen3-4B-Instruct (см. scripts/vendor-llm.sh).
 /// Поднимается по первому запросу на свободном порту 127.0.0.1 и гаснет после пяти минут простоя.
 /// API — как у OpenAI (`/v1/chat/completions`), такой же сервер будет у веб-версии.
 actor LocalLLM {
@@ -53,7 +53,7 @@ actor LocalLLM {
         guard let binary = Self.binary, let model = Self.model else { throw MeetingError("Модель не загружена — Настройки → «Автоматизация и ИИ»") }
         port = Self.freePort()
         let p = Process()
-        // Сторож в sh гасит сервер, если Saturn закрылся или был убит: иначе 2,5 ГБ памяти остались бы висеть.
+        // Сторож в sh гасит сервер, если Artifact закрылся или был убит: иначе 2,5 ГБ памяти остались бы висеть.
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
         p.arguments = ["-c", #""$0" "$@" & S=$!; trap 'kill $S 2>/dev/null' TERM; while kill -0 $PPID 2>/dev/null && kill -0 $S 2>/dev/null; do sleep 2; done; kill $S 2>/dev/null"#,
                        binary.path, "-m", model.path, "--host", "127.0.0.1", "--port", "\(port)",

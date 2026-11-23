@@ -203,7 +203,7 @@ function JoinRegister({ token, info }) {
   </div>`;
 
   return html`<form class="join-form" onSubmit=${submit}>
-    <h2 class="join-title">${mode === 'register' ? 'Регистрация в Saturn' : 'Вход в Saturn'}</h2>
+    <h2 class="join-title">${mode === 'register' ? 'Регистрация в Artifact' : 'Вход в Artifact'}</h2>
     <p class="join-sub">${mode === 'register' ? 'Создайте аккаунт, чтобы ответить на приглашение, — пароль не нужен, вход по письму.' : 'Войдите, чтобы ответить на приглашение.'}</p>
     ${mode === 'register' ? html`<input class="join-input" placeholder="Как к вам обращаться" autocomplete="name" aria-label="Имя" value=${name} onInput=${(e) => setName(e.target.value)} required maxlength="100" />` : null}
     <input class="join-input" type="email" placeholder="you@example.com" autocomplete="email" aria-label="Почта" value=${email} onInput=${(e) => setEmail(e.target.value)} required />
@@ -252,7 +252,7 @@ export function JoinPage({ token, onDone }) {
       <span class="join-badge bad"><${Icon} name="link" size=${26} /></span>
       <h2 class="join-title">Приглашение недействительно</h2>
       <p class="join-sub">${error.message}</p>
-      <button class="join-btn" onClick=${() => goApp()}>Открыть Saturn</button>
+      <button class="join-btn" onClick=${() => goApp()}>Открыть Artifact</button>
     </div>`;
   } else if (!info) {
     body = html`<div class="join-form center"><${Spinner} /></div>`;
@@ -265,12 +265,12 @@ export function JoinPage({ token, onDone }) {
       <div class="join-actions">
         ${me.self ? html`<p class="join-sub center">Это ваша ссылка-приглашение — отправьте её тому, кого хотите позвать.</p>
             <button class="join-btn primary" onClick=${() => copy(inviteUrl(token))}>Скопировать ссылку</button>
-            <button class="join-btn" onClick=${() => goApp()}>Открыть Saturn</button>`
-        : me.joined && me.status !== 'declined' ? html`<p class="join-sub center">Вы уже участник — ${where} доступно вам в Saturn.</p>
+            <button class="join-btn" onClick=${() => goApp()}>Открыть Artifact</button>`
+        : me.joined && me.status !== 'declined' ? html`<p class="join-sub center">Вы уже участник — ${where} доступно вам в Artifact.</p>
             <button class="join-btn primary" onClick=${() => goApp({ spaceId: info.space.id, projectId: info.project?.id })}>Открыть ${where}</button>`
         : declined ? html`<p class="join-sub center">Вы отказались от приглашения. Передумаете — его можно принять, пока ссылка действует.</p>
             <button class="join-btn primary" disabled=${!!busy} onClick=${() => respond('accept')}>${busy === 'accept' ? html`<${Spinner} />` : 'Всё-таки принять'}</button>
-            ${access() === 'granted' ? html`<button class="join-btn" onClick=${() => goApp()}>Перейти в Saturn</button>` : null}`
+            ${access() === 'granted' ? html`<button class="join-btn" onClick=${() => goApp()}>Перейти в Artifact</button>` : null}`
         : html`<button class="join-btn primary" disabled=${!!busy} onClick=${() => respond('accept')}>${busy === 'accept' ? html`<${Spinner} />` : 'Принять приглашение'}</button>
             <button class="join-btn" disabled=${!!busy} onClick=${() => respond('decline')}>${busy === 'decline' ? html`<${Spinner} />` : 'Отклонить приглашение'}</button>`}
         <div class="join-who">Вы вошли как ${a.me.user.email} · <button class="join-link inline" onClick=${() => signOut()}>сменить аккаунт</button></div>
@@ -280,7 +280,7 @@ export function JoinPage({ token, onDone }) {
   return html`<div class="join-page">
     <div class="join-bg" style=${{ backgroundImage: `url("${bg}")` }}></div>
     <div class="join-shade"></div>
-    <div class="join-brand">Saturn</div>
+    <div class="join-brand">Artifact</div>
     <main class="join-card" aria-live="polite">${body}</main>
   </div>`;
 }

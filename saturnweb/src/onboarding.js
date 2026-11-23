@@ -59,9 +59,9 @@ export function Onboarding({ onDone }) {
 
   const titles = [['Как вас', 'зовут?'], ['Где будут', 'жить', 'заметки?'], ['Добро', 'пожаловать.']];
   const story = [
-    'Аватар и имя видите вы, ник — ваш адрес в Saturn: по нему вас найдут, когда появятся общие пространства.',
+    'Аватар и имя видите вы, ник — ваш адрес в Artifact: по нему вас найдут, когда появятся общие пространства.',
     'Пространства — крупные разделы вашей базы: работа, учёба, личное. Внутри — папки и страницы. Добавить новые можно в любой момент.',
-    'Подключите почту, календарь и модели в «Приложениях» — и Saturn начнёт собирать всё в одно место.',
+    'Подключите почту, календарь и модели в «Приложениях» — и Artifact начнёт собирать всё в одно место.',
   ];
 
   const profileStep = html`<div class="col" style="gap:26px">
@@ -79,7 +79,7 @@ export function Onboarding({ onDone }) {
       </div>
     </div>
     <div><label class="label">Имя</label><input class="input" style="height:40px" placeholder="Как вас зовут" value=${name} onInput=${(e) => setName(e.target.value)} />
-      <div class="hint">Так Saturn обращается к вам на дашборде.</div></div>
+      <div class="hint">Так Artifact обращается к вам на дашборде.</div></div>
     <div><label class="label">Никнейм</label>
       <label class="field" style="height:40px"><span class="muted" style="font-size:15px">@</span>
         <input style="font-size:15px" placeholder="nickname" value=${nick} onInput=${(e) => { const v = cleanNick(e.target.value); setNick(v); e.target.value = v; }} onKeyDown=${(e) => e.key === 'Enter' && next()} /></label>
@@ -117,7 +117,7 @@ export function Onboarding({ onDone }) {
     <div class="col" style="gap:14px"><${Mono}>Что дальше<//>
       ${tip('mail', 'Почта и календари', 'Подключите ящики и календари в «Приложениях».')}
       ${tip('sparkles', 'Модели', 'Claude или OpenAI помогут пересказывать и разбирать страницы.')}
-      ${tip('waypoints', 'Saturn MCP', 'Дайте своим агентам доступ к базе знаний.')}
+      ${tip('waypoints', 'Artifact MCP', 'Дайте своим агентам доступ к базе знаний.')}
     </div>
   </div>`;
 
@@ -133,7 +133,7 @@ export function Onboarding({ onDone }) {
       <div class="onb-foot">
         ${step === 1 ? html`<button class="btn" onClick=${() => setStep(0)}>Назад</button>` : null}
         <button class="btn primary" style="height:34px;padding:0 18px" disabled=${(step === 0 && !valid) || saving} onClick=${next}>
-          ${step === 2 ? 'Открыть Saturn' : saving ? 'Сохраняю…' : 'Дальше'}</button>
+          ${step === 2 ? 'Открыть Artifact' : saving ? 'Сохраняю…' : 'Дальше'}</button>
       </div>
     </div>
   </div>`;

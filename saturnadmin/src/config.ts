@@ -14,7 +14,7 @@ export const config = {
     adminEmails: list(env.ADMIN_EMAILS),
     /** Без SMTP письма пишутся в консоль — для разработки. */
     smtpUrl: env.SMTP_URL ?? '',
-    mailFrom: env.MAIL_FROM ?? 'Saturn <no-reply@localhost>',
+    mailFrom: env.MAIL_FROM ?? 'Artifact <no-reply@localhost>',
     /** За Caddy/nginx адрес клиента берётся из X-Forwarded-For. */
     trustProxy: env.TRUST_PROXY === '1',
     /** Сколько дней приложение может работать без сети на одном токене подписки. */

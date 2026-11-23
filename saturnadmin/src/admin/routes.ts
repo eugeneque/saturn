@@ -73,7 +73,7 @@ function userOr404(id: string) {
 
 const loginForm = (message = '') => html`
 <div class="card login">
-  <div class="brand big"><span class="dot"></span>Saturn Admin</div>
+  <div class="brand big"><span class="dot"></span>Artifact Admin</div>
   ${message ? html`<p class="error">${message}</p>` : ''}
   <form method="post" action="/admin/login" class="stack">
     <label>Почта<input type="email" name="email" required autofocus autocomplete="email"></label>
@@ -83,7 +83,7 @@ const loginForm = (message = '') => html`
 
 const codeForm = (to: string, message = '') => html`
 <div class="card login">
-  <div class="brand big"><span class="dot"></span>Saturn Admin</div>
+  <div class="brand big"><span class="dot"></span>Artifact Admin</div>
   ${message ? html`<p class="error">${message}</p>` : html`<p class="muted">Если ${to} есть в списке админов, на неё пришёл код.</p>`}
   <form method="post" action="/admin/login/verify" class="stack">
     <input type="hidden" name="email" value="${to}">
@@ -153,7 +153,7 @@ admin.on('GET', '/admin/requests', (c) => {
 ${rows.length === 0
         ? html`<div class="empty">${status === 'waiting' ? 'Новых заявок нет.' : 'Пусто.'}</div>`
         : html`<div class="table-wrap"><table>
-  <thead><tr><th>Кто</th><th>Чем занимается</th><th>Зачем Saturn</th><th>Платформа</th><th>Откуда</th><th>Когда</th><th></th></tr></thead>
+  <thead><tr><th>Кто</th><th>Чем занимается</th><th>Зачем Artifact</th><th>Платформа</th><th>Откуда</th><th>Когда</th><th></th></tr></thead>
   <tbody>${rows.map((r) => html`<tr>
     <td><a href="/admin/users/${r.user_id}">${r.email}</a>${r.name ? html`<div>${r.name}</div>` : ''}${r.contact ? html`<div class="muted">${r.contact}</div>` : ''}</td>
     <td class="comment">${r.occupation || html`<span class="muted">—</span>`}</td>

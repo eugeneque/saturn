@@ -1,7 +1,7 @@
 import Foundation
 import UniformTypeIdentifiers
 
-/// Синхронизация базы профиля с сервером Saturn — тем же, где живут данные веб-версии (saturnadmin/src/workspace.ts):
+/// Синхронизация базы профиля с сервером Artifact — тем же, где живут данные веб-версии (saturnadmin/src/workspace.ts):
 /// пространства, папки, страницы, почтовые ящики, календари и модели.
 ///
 /// Что поменялось здесь, отмечают триггеры в `sync_outbox` (`Schema.migrate`); раз в несколько секунд это уходит
@@ -51,7 +51,7 @@ final class SyncCenter: ObservableObject {
         error = nil
         timer?.invalidate()
         guard startAutomatically else { return }
-        // Свои правки уходят через несколько секунд, чужие забираются примерно раз в 4 секунды (и при возврате в Saturn).
+        // Свои правки уходят через несколько секунд, чужие забираются примерно раз в 4 секунды (и при возврате в Artifact).
         timer = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
@@ -760,7 +760,7 @@ final class SyncCenter: ObservableObject {
         do {
             (responseData, response) = try await URLSession.shared.data(for: req)
         } catch {
-            throw AccountAPI.Failure(message: "Нет связи с сервером Saturn", status: 0)
+            throw AccountAPI.Failure(message: "Нет связи с сервером Artifact", status: 0)
         }
         let http = response as? HTTPURLResponse
         let status = http?.statusCode ?? 0
@@ -789,7 +789,7 @@ final class SyncCenter: ObservableObject {
         do {
             (data, response) = try await URLSession.shared.data(for: req)
         } catch {
-            throw AccountAPI.Failure(message: "Нет связи с сервером Saturn", status: 0)
+            throw AccountAPI.Failure(message: "Нет связи с сервером Artifact", status: 0)
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]

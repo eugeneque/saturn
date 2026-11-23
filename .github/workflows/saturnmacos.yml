@@ -71,7 +71,7 @@ jobs:
         env:
           DEPLOY_HOST: deploy@${{ secrets.DEPLOY_HOST }}
           SOURCE_REVISION: ${{ github.sha }}
-          NOTES: 'Обновление Saturn из main: ${{ github.sha }}'
+          NOTES: 'Обновление Artifact из main: ${{ github.sha }}'
         run: ./scripts/release.sh
       - name: Remove credentials
         if: always()

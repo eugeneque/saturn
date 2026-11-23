@@ -11,7 +11,7 @@ if (!config.smtpUrl) console.warn('SMTP_URL не задан — письма (и
 void prepareModels();
 
 const server = createApp().listen(config.port, config.host, () => {
-    console.log(`Saturn Admin: http://${config.host}:${config.port}/admin  (данные: ${config.dataDir})`);
+    console.log(`Artifact Admin: http://${config.host}:${config.port}/admin  (данные: ${config.dataDir})`);
 });
 
 // Условия таскфлоу («Если задача висит в статусе больше недели…»): проверка при старте и раз в 10 минут.

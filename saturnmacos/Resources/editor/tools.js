@@ -1,4 +1,4 @@
-// Собственные инструменты редактора Saturn: блок кода с языком и подсветкой, «невидимые» inline-инструменты
+// Собственные инструменты редактора Artifact: блок кода с языком и подсветкой, «невидимые» inline-инструменты
 // (нужны Editor.js только для того, чтобы санитайзер сохранял разметку) и плавающая панель форматирования.
 (function () {
   const LANGUAGES = [
@@ -181,7 +181,7 @@
     { key: 'callout', type: 'warning', title: 'Выноска', icon: ti('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 9h8M8 13h5"/>'),
       desc: 'Заметный блок, чтобы привлечь внимание', preview: '<div class="pv-callout"><span>💡</span><div>Не забудьте сохранить копию перед правками.</div></div>' },
     { key: 'code', type: 'code', title: 'Код', icon: ti('<path d="m8 7-5 5 5 5M16 7l5 5-5 5"/>', 2),
-      desc: 'Код с подсветкой синтаксиса', preview: '<pre><b>const</b> hello = () =&gt;\n  console.log(<i>"Saturn"</i>);</pre>' },
+      desc: 'Код с подсветкой синтаксиса', preview: '<pre><b>const</b> hello = () =&gt;\n  console.log(<i>"Artifact"</i>);</pre>' },
     { key: 'cols2', type: 'columns', data: { count: 2 }, title: '2 колонки', icon: ti('<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M12 4v16"/>'),
       desc: 'Блок встанет в левую колонку, справа — пустая', preview: '<div class="pv-cols"><div><p>Текст блока</p></div><div class="pv-empty"></div></div>' },
     { key: 'cols3', type: 'columns', data: { count: 3 }, title: '3 колонки', icon: ti('<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16M15 4v16"/>'),
@@ -274,7 +274,7 @@
       const el = document.createElement('div');
       el.className = 'fbar' + (this.docked ? ' docked visible idle' : '');
       el.innerHTML = this.docked ? this.dockedHTML() : `
-        <div class="fbar-ai" data-pop="ai" data-tip="Saturn AI — выделите текст">${icon.sparkles}</div>
+        <div class="fbar-ai" data-pop="ai" data-tip="Artifact AI — выделите текст">${icon.sparkles}</div>
         <div class="fbar-group">
           <button data-pop="block" class="fbar-select" data-tip="Тип блока">${icon.block}<span class="fbar-block-name">Текст</span>${icon.chevron}</button>
           <i class="fbar-sep"></i>
@@ -361,7 +361,7 @@
         ${sep}
         <button data-act="layout" class="tb-text" data-tip="Разделить страницу на колонки">${li('<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M12 4v16"/>')}<span>Макет</span></button>
         <button data-act="comment" class="fbar-comment" data-tip="Комментировать выделенное" data-key="⌘⌥M">${window.SaturnComments.icon}</button>
-        <button data-pop="ai" class="tb-ai" data-tip="Saturn AI — выделите текст">${icon.sparkles}</button>
+        <button data-pop="ai" class="tb-ai" data-tip="Artifact AI — выделите текст">${icon.sparkles}</button>
         </div>
         <div class="tb-right">
           <div class="tb-editors"></div>
@@ -682,7 +682,7 @@
         html = `<div class="fbar-pop-title">Превратить в</div>` + BLOCK_TYPES.filter((t) => !(nested && t.type === 'columns')).map((t) =>
           `<button data-type="${t.key}" class="fbar-item fbar-type${t.key === this.blockKey ? ' current' : ''}">${t.icon}<span>${t.title}</span>${t.key === this.blockKey ? '<svg class="fbar-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7"/></svg>' : ''}</button>`).join('');
       } else if (kind === 'ai') {
-        html = `<div class="fbar-pop-title">Saturn AI · выделенный текст</div>` +
+        html = `<div class="fbar-pop-title">Artifact AI · выделенный текст</div>` +
           AI_ACTIONS.map(([k, n]) => `<button data-ai="${k}" class="fbar-item">${icon.sparkles}${n}</button>`).join('');
       } else if (kind === 'link') {
         html = `<form class="fbar-link"><input type="url" placeholder="Вставьте ссылку и нажмите Enter"></form>`;

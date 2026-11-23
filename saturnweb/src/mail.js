@@ -1,5 +1,5 @@
 // Почта: ящики и папки слева, единый список писем, письмо справа — как UI/MailView.swift и Mail/MailCenter.swift.
-// IMAP — на сервере (saturnadmin/src/mailbox.ts), только чтение; папки — локальные, только в Saturn.
+// IMAP — на сервере (saturnadmin/src/mailbox.ts), только чтение; папки — локальные, только в Artifact.
 import { useEffect, useMemo, useState } from '../vendor/preact-htm.js';
 import { api, uid } from './api.js';
 import { fromMarkdown, toJson } from './blocks.js';
@@ -118,7 +118,7 @@ function AddMail({ initial, close }) {
         <div style="width:90px"><label class="label">Порт</label><input class="input" type="number" value=${port} onInput=${(e) => setPort(+e.target.value)} /></div></div>` : null}
       <div><label class="label">${p.password}</label><input class="input" type="password" placeholder="••••••••" value=${password} onInput=${(e) => setPassword(e.target.value)} />
         <div class="hint">${p.hint} ${p.help ? html`<a href=${p.help} target="_blank">Открыть</a>` : null}</div></div>
-      <div class="hint">Пароль хранится на сервере Saturn зашифрованным и обратно в браузер не отдаётся. Почта только читается.</div>
+      <div class="hint">Пароль хранится на сервере Artifact зашифрованным и обратно в браузер не отдаётся. Почта только читается.</div>
       ${error ? html`<div class="error-text">${error}</div>` : null}
     </div>
     <div class="modal-foot"><button type="button" class="btn" onClick=${close}>Отмена</button>
@@ -281,7 +281,7 @@ export function MailView() {
     { label: 'Цветовая метка', items: [...Object.entries(TAGS).map(([k, [t, c]]) => ({ label: t, icon: html`<span style="width:9px;height:9px;border-radius:50%;background:${c}"></span>`, action: () => S.put('mailAccount', { ...a, color: k }) })), { label: 'Без метки', action: () => S.put('mailAccount', { ...a, color: '' }) }] },
     { label: 'Проверить соединение', action: () => editMailSheet(a.id, true) },
     { label: 'Обновить', action: () => mail.sync(a.id) }, '-',
-    { label: 'Отключить ящик', danger: true, action: async () => { if (await confirmBox(`Отключить ${a.email}?`, 'Письма этого ящика пропадут из Saturn. На сервере почты ничего не изменится.', { ok: 'Отключить' })) { await S.remove('mailAccount', a.id); mail.reload(); setBox({ type: 'inbox', id: null }); } } },
+    { label: 'Отключить ящик', danger: true, action: async () => { if (await confirmBox(`Отключить ${a.email}?`, 'Письма этого ящика пропадут из Artifact. На сервере почты ничего не изменится.', { ok: 'Отключить' })) { await S.remove('mailAccount', a.id); mail.reload(); setBox({ type: 'inbox', id: null }); } } },
   ]); };
 
   const drop = (key, folder) => ({
@@ -308,7 +308,7 @@ export function MailView() {
         () => setBox({ type: 'folder', id: f.id }), { ...drop(f.id, f.id), onContextMenu: (e) => { e.preventDefault(); menu(e, [
           { label: 'Переименовать…', action: async () => { const n = await promptBox('Переименовать папку', f.name); if (n) S.put('mailFolder', { ...f, name: n }); } },
           { label: 'Удалить папку', danger: true, action: async () => { await S.remove('mailFolder', f.id); mail.reload(); } }]); } }, f.id))
-        : html`<div class="hint" style="padding:0 9px">Создайте папку и перетащите в неё письма — они уйдут из «Входящих» только в Saturn.</div>`}
+        : html`<div class="hint" style="padding:0 9px">Создайте папку и перетащите в неё письма — они уйдут из «Входящих» только в Artifact.</div>`}
       ${db.mailAccounts.filter((a) => a.error).map((a) => html`<div class="error-text" style="padding:10px 9px 0;font-size:11.5px">${a.email}: ${a.error}</div>`)}
       <div class="row" style="padding:16px 9px"><button class="btn small" onClick=${() => addMailSheet()}><${Icon} name="plus" /> Ящик</button></div>
     </aside>

@@ -1,5 +1,5 @@
 // Базы данных как в Notion: строки со свойствами разных типов и несколько видов — таблица и доска.
-// Строку можно открыть отдельной страницей Saturn. Всё хранится в данных блока.
+// Строку можно открыть отдельной страницей Artifact. Всё хранится в данных блока.
 (function () {
   const { esc, uid, icons, Pages, Bridge, Pop, menu, submenu, flip } = window.SaturnUI;
 
@@ -591,7 +591,7 @@
       node.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(-12px)' }], { duration: 180, easing: 'ease-in' }).onfinish = drop;
     }
 
-    /** Строка становится страницей Saturn: при первом открытии страница создаётся с названием строки. */
+    /** Строка становится страницей Artifact: при первом открытии страница создаётся с названием строки. */
     async openRow(row) {
       if (!row.page || !Pages.get(row.page)) {
         const p = await Bridge.request({ type: 'createPage', title: this.titleOf(row).trim() });

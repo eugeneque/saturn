@@ -72,8 +72,8 @@ function EventSheet({ draft, canInsert, onDone, close }) {
       onDone?.(result);
       close();
     } catch (e) {
-      // Событие в Saturn уже есть — не получилось только отправить в интеграцию.
-      setError(`Событие добавлено в Saturn, но не отправлено: ${e.message}`);
+      // Событие в Artifact уже есть — не получилось только отправить в интеграцию.
+      setError(`Событие добавлено в Artifact, но не отправлено: ${e.message}`);
       setSaved(true);
       onDone?.({ ...result, target: null });
     }
@@ -81,7 +81,7 @@ function EventSheet({ draft, canInsert, onDone, close }) {
   }
 
   return html`
-    <div class="modal-head"><${Mono}>Календарь Saturn<//><${Serif} lead="Новое" italic="событие" size=${28} style=${{ marginTop: '6px' }} /></div>
+    <div class="modal-head"><${Mono}>Календарь Artifact<//><${Serif} lead="Новое" italic="событие" size=${28} style=${{ marginTop: '6px' }} /></div>
     <div class="modal-body col" style="gap:16px">
       <input class="input" style="height:40px;font-size:15px" placeholder="Название" value=${title} onInput=${(e) => { setTitle(e.target.value); setEdited(true); }} autofocus />
       <div class="row" style="flex-wrap:wrap">
@@ -103,7 +103,7 @@ function EventSheet({ draft, canInsert, onDone, close }) {
       </div>
       ${calendars.targets.length && push !== 'off' ? html`<div class="row"><span class="muted">Также в</span>
         <select class="select" style="width:auto;flex:1" value=${target} onChange=${(e) => setTarget(e.target.value)}>
-          <option value="">Только Saturn</option>${calendars.targets.map((t) => html`<option value=${t.id}>${t.title}</option>`)}</select></div>` : null}
+          <option value="">Только Artifact</option>${calendars.targets.map((t) => html`<option value=${t.id}>${t.title}</option>`)}</select></div>` : null}
       ${page ? html`<div class="muted small row"><${Icon} name="link" /> В событии будет ссылка на «${S.title(page)}»</div>` : null}
       ${error ? html`<div class="error-text">${error}</div>` : null}
     </div>
@@ -111,7 +111,7 @@ function EventSheet({ draft, canInsert, onDone, close }) {
       <button class="btn primary" disabled=${busy || !title.trim()} onClick=${save}>${saved ? 'Закрыть' : busy ? 'Сохраняю…' : 'Добавить'}</button></div>`;
 }
 
-/** «Подключите календарь к Saturn» — выбор сервиса, как окно календаря в Notion. Затем — форма выбранного сервиса. */
+/** «Подключите календарь к Artifact» — выбор сервиса, как окно календаря в Notion. Затем — форма выбранного сервиса. */
 export function connectCalendar() {
   modal((close) => html`<${ConnectCalendar} close=${close} />`, { size: 'connect' });
 }
@@ -127,7 +127,7 @@ function ConnectCalendar({ close }) {
       <${Icon} name="arrow-left-right" />
       <span class="cal-connect-tile cal-connect-day"><span>${new Date().getDate()}</span></span>
     </div>
-    <h2>Подключите календарь к Saturn</h2>
+    <h2>Подключите календарь к Artifact</h2>
     <p>Встречи появятся в сайдбаре и на Главной, записи разговоров подпишутся названием события, а даты из заметок можно будет сверять с расписанием.</p>
     <div class="cal-connect-list">${CHOICES.map(([id, logo, title]) => html`
       <button class="cal-connect-btn" onClick=${() => pick(id)}><${ConnectorLogo} name=${logo} size=${20} /><span>Продолжить с ${title}</span></button>`)}</div>
@@ -163,7 +163,7 @@ function CalendarSheet({ provider, close }) {
         <div class="hint">${p.hint} ${p.helpURL ? html`<a href=${p.helpURL} target="_blank">Открыть</a>` : null}</div></div>`
       : html`<div><label class="label">Пароль приложения</label><input class="input" type="password" placeholder="••••••••" value=${password} onInput=${(e) => setPassword(e.target.value)} />
         <div class="hint">${p.hint} ${p.helpURL ? html`<a href=${p.helpURL} target="_blank">Открыть</a>` : null}</div></div>`}
-      <div class="hint">${p.ics ? 'Ссылка' : 'Пароль'} хранится на сервере Saturn в зашифрованном виде и не возвращается в браузер.</div>
+      <div class="hint">${p.ics ? 'Ссылка' : 'Пароль'} хранится на сервере Artifact в зашифрованном виде и не возвращается в браузер.</div>
       ${error ? html`<div class="error-text">${error}</div>` : null}
     </div>
     <div class="modal-foot"><button type="button" class="btn" onClick=${close}>Отмена</button>

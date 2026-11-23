@@ -1,5 +1,5 @@
 @font-face { font-family: Onest; src: url("assets/fonts/Onest.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
-/* Saturn в браузере. Токены — те же, что UI/Theme.swift в macOS: «скелет Notion, душа Perplexity». */
+/* Artifact в браузере. Токены — те же, что UI/Theme.swift в macOS: «скелет Notion, душа Perplexity». */
 /* Приглашения по ссылке (src/invite.js): окно создания, список ссылок, страница приглашения. */
 .modal.invite { width: min(420px, 100%); position: relative; }
 .invite-dialog { position: relative; display: flex; flex-direction: column; min-height: 0; overflow: auto; }
@@ -621,7 +621,7 @@ a { color: var(--accent); }
 
 /* MARK: - Сайдбар: шапка, панель разделов, анимации */
 .side-brand { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 2px 0 6px; font-family: var(--sans); font-size: 18px; font-weight: 500; letter-spacing: -.065em; }
-.side-logo { width: 24px; height: 24px; flex: none; background: var(--ink); -webkit-mask: url("assets/brand/saturn-mark.svg") center / contain no-repeat; mask: url("assets/brand/saturn-mark.svg") center / contain no-repeat; }
+.side-logo { width: 24px; height: 24px; flex: none; background: var(--ink); -webkit-mask: url("assets/brand/artifact-mark.svg") center / contain no-repeat; mask: url("assets/brand/saturn-mark.svg") center / contain no-repeat; }
 .side-brand .icon-btn { opacity: .0; transition: opacity .2s, background-color .15s; }
 .sidebar:hover .side-brand .icon-btn, .side-brand .icon-btn:focus-visible { opacity: 1; }
 
@@ -2331,7 +2331,7 @@ input.if-input[type=date] { min-width: 118px; font-weight: 500; }
 .trash-title { font-weight: 500; }
 .trash-tabs { margin-top: 10px; }
 
-/* MARK: - Saturn Wiki (src/wiki.js): справочный центр — крупные заголовки, спокойный список статей, без виджетов и комментариев */
+/* MARK: - Artifact Wiki (src/wiki.js): справочный центр — крупные заголовки, спокойный список статей, без виджетов и комментариев */
 .wiki-scroll { height: 100%; overflow-y: auto; }
 .wiki-hub, .wiki-home { max-width: 1040px; margin: 0 auto; padding: 56px 48px 80px; }
 .wiki-eyebrow { font-size: 14px; color: var(--muted); margin-bottom: 14px; display: inline-block; }

@@ -66,7 +66,7 @@ struct OnboardingView: View {
     private var story: some View {
         VStack(alignment: .leading, spacing: 0) {
             Spacer()
-            SaturnBrandMark(size: 56, color: .white).padding(.bottom, 26)
+            ArtifactBrandMark(size: 56, color: .white).padding(.bottom, 26)
             MonoLabel("Шаг \(step.rawValue + 1) из \(Step.allCases.count)", color: .white.opacity(0.5)).padding(.bottom, 14)
             Group {
                 switch step {
@@ -94,9 +94,9 @@ struct OnboardingView: View {
 
     private var storyText: String {
         switch step {
-        case .profile: return "Аватар и имя видите вы, ник — ваш адрес в Saturn: по нему вас найдут, когда появятся общие пространства."
+        case .profile: return "Аватар и имя видите вы, ник — ваш адрес в Artifact: по нему вас найдут, когда появятся общие пространства."
         case .spaces: return "Пространства — крупные разделы вашей базы: работа, учёба, личное. Внутри — папки и страницы. Добавить новые можно в любой момент."
-        case .done: return "Подключите почту, календарь и модели в «Приложениях» — и Saturn начнёт собирать всё в одно место."
+        case .done: return "Подключите почту, календарь и модели в «Приложениях» — и Artifact начнёт собирать всё в одно место."
         }
     }
 
@@ -144,7 +144,7 @@ struct OnboardingView: View {
                     Text("Цвет — для аватара без фото").font(Theme.text(11.5)).foregroundStyle(Theme.faint)
                 }
             }
-            field("Имя", hint: "Так Saturn обращается к вам на дашборде.") {
+            field("Имя", hint: "Так Artifact обращается к вам на дашборде.") {
                 TextField("Как вас зовут", text: $name).textFieldStyle(OnboardingFieldStyle())
             }
             field("Никнейм", hint: nicknameHint) {
@@ -203,7 +203,7 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 12) {
                 MonoLabel("Что дальше")
                 tip("envelope", "Почта и календарь", "Приложения → подключите ящики и Яндекс Календарь или CalDAV.")
-                tip("waveform", "Встречи", "Saturn сам предложит записать звонок и напишет по нему страницу.")
+                tip("waveform", "Встречи", "Artifact сам предложит записать звонок и напишет по нему страницу.")
                 tip("cpu", "Локальные модели", "Настройки → «Автоматизация и ИИ»: загрузите модели для расшифровки и саммари.")
             }
         }
@@ -233,7 +233,7 @@ struct OnboardingView: View {
             Button(action: next) {
                 HStack(spacing: 6) {
                     if saving || account.busy { ProgressView().controlSize(.small) }
-                    Text(step == .done ? "Открыть Saturn" : step == .spaces && picked.isEmpty ? "Пропустить" : "Далее")
+                    Text(step == .done ? "Открыть Artifact" : step == .spaces && picked.isEmpty ? "Пропустить" : "Далее")
                 }
                 .frame(minWidth: 110)
             }

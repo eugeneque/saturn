@@ -1,4 +1,4 @@
-// Сборка «Saturn API — справочник.docx» из docs/saturn-openapi.json.
+// Сборка «Artifact API — справочник.docx» из docs/saturn-openapi.json.
 // Запуск: NODE_PATH=<папка с node_modules, где есть docx> node docs/build-api-reference.cjs
 // Спецификация перегенерируется командой из saturnadmin (GET /v1/openapi.json), затем собирается документ.
 const fs = require('node:fs');
@@ -7,7 +7,7 @@ const D = require('docx');
 const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, HeadingLevel, WidthType, ShadingType, BorderStyle, AlignmentType, Footer, PageNumber, LevelFormat } = D;
 
 const spec = JSON.parse(fs.readFileSync(path.join(__dirname, 'saturn-openapi.json'), 'utf8'));
-const out = process.argv[2] || path.join(__dirname, 'Saturn API — справочник.docx');
+const out = process.argv[2] || path.join(__dirname, 'Artifact API — справочник.docx');
 const schemas = spec.components.schemas;
 const W = 9638; // A4 с полями 2 см
 
@@ -78,7 +78,7 @@ const fieldTable = (schema) => {
 const SERVICE = /^\/v1\/(w\/(items|bootstrap|changes|records|batch|pages|search|tasks|comments|files|projects\/[^/]+\/activity)(\/|$)|f\/)/;
 function access(method, route, op) {
   if (op.security && op.security.length === 0) return 'без токена';
-  if (route.startsWith('/v1/mcp')) return 'токен Saturn MCP (smcp_…)';
+  if (route.startsWith('/v1/mcp')) return 'токен Artifact MCP (smcp_…)';
   const concrete = route.replace(/\{[^}]+\}/g, 'x');
   if (SERVICE.test(concrete)) return method === 'get' ? 'сеанс пользователя; сервисный токен и OAuth2 (read, write)' : 'сеанс пользователя; сервисный токен и OAuth2 (write)';
   return 'только сеанс пользователя';
@@ -90,9 +90,9 @@ const nOps = Object.values(spec.paths).reduce((n, v) => n + Object.keys(v).lengt
 const children = [];
 const add = (...x) => children.push(...x.flat().filter(Boolean));
 
-add(new Paragraph({ spacing: { after: 60 }, children: [run('Saturn API', { size: 52, bold: true })] }),
+add(new Paragraph({ spacing: { after: 60 }, children: [run('Artifact API', { size: 52, bold: true })] }),
   new Paragraph({ spacing: { after: 200 }, children: [run('Справочник программного интерфейса сервера (OpenAPI 3.1)', { size: 26, color: '555B66' })] }),
-  para('Документ описывает HTTP-интерфейс сервера Saturn (веб-версия, приложения и внешние интеграции). Он собран из машиночитаемой спецификации `GET /v1/openapi.json`: пути, методы, поля запросов и ответов, ошибки.'),
+  para('Документ описывает HTTP-интерфейс сервера Artifact (веб-версия, приложения и внешние интеграции). Он собран из машиночитаемой спецификации `GET /v1/openapi.json`: пути, методы, поля запросов и ответов, ошибки.'),
   para(`Версия спецификации: ${spec.info.version}. Всего путей: ${nPaths}, операций: ${nOps}. У каждой операции описаны назначение, тела запросов и ответов с типами, ошибки и способ авторизации.`));
 
 add(h1('1. Общие сведения'), h2('Адрес и формат'),
@@ -149,11 +149,11 @@ add(h1('1. Общие сведения'), h2('Адрес и формат'),
   bullet('Иерархия: сборник (epic) → история (story) → задача, ошибка, требование или собственный тип → подзадача (subtask).'),
   bullet('Таскфлоу задаёт допустимые переходы статусов для типа. `stageRoles` — роли, работающие на этапе; `transitionRoles` — роли, которым разрешён переход. Нарушение даёт 400 (иерархия, связи, обязательные поля) или 403 с названием ролей, которым переход разрешён.'),
   h2('MCP для ИИ-агентов'),
-  para('`POST /v1/mcp` — Saturn MCP по HTTP (JSON-RPC 2.0). Токен выпускается на странице «Saturn MCP» (`smcp_…`). 18 инструментов: страницы — `list_spaces`, `list_pages`, `search`, `read_page`, `create_page`, `append_to_page`; рабочие элементы — `list_projects`, `list_items`, `get_item`, `item_history`, `list_comments`, `item_pages`, `create_item`, `update_item`, `add_comment`, `link_page`; корзина — `list_trash`, `restore_from_trash`. Запись выполняется только если пользователь разрешил её в настройках; пространства и проекты, закрытые для MCP, агенту не видны; правила проекта (роли, переходы, обязательные поля) действуют и для агента.'));
+  para('`POST /v1/mcp` — Artifact MCP по HTTP (JSON-RPC 2.0). Токен выпускается на странице «Artifact MCP» (`smcp_…`). 18 инструментов: страницы — `list_spaces`, `list_pages`, `search`, `read_page`, `create_page`, `append_to_page`; рабочие элементы — `list_projects`, `list_items`, `get_item`, `item_history`, `list_comments`, `item_pages`, `create_item`, `update_item`, `add_comment`, `link_page`; корзина — `list_trash`, `restore_from_trash`. Запись выполняется только если пользователь разрешил её в настройках; пространства и проекты, закрытые для MCP, агенту не видны; правила проекта (роли, переходы, обязательные поля) действуют и для агента.'));
 
 // ───── Соответствие требованиям интеграции ─────
 add(h1('2. Соответствие требованиям интеграции'),
-  para('Функции, которые обычно требуются от трекера при подключении к контуру сборки и синхронизации, и способ их выполнения в Saturn. [О] — обязательная, [Ж] — желательная функция.'),
+  para('Функции, которые обычно требуются от трекера при подключении к контуру сборки и синхронизации, и способ их выполнения в Artifact. [О] — обязательная, [Ж] — желательная функция.'),
   table([500, 2400, 4238, 2500], ['№', 'Функция', 'Как выполнена', 'Методы'], [
     ['1', 'Спецификация OpenAPI [О]', 'Спецификация 3.1 без токена; у всех операций описаны тела запросов и ответов с типами, ошибки и способ авторизации', '`GET /v1/openapi.json`'],
     ['2', 'Сервисные токены [О]', 'API-ключ с правом read/write, сроком до 365 дней и отзывом; OAuth2 client credentials с токеном на 1 час', '`/v1/w/service-tokens`, `/v1/w/oauth-clients`, `/v1/oauth/token`'],
@@ -234,7 +234,7 @@ for (const [name, s] of Object.entries(schemas)) {
 }
 
 const doc = new Document({
-  creator: 'Saturn', title: 'Saturn API — справочник',
+  creator: 'Artifact', title: 'Artifact API — справочник',
   styles: {
     default: { document: { run: { font: FONT, size: 20 } } },
     paragraphStyles: [
@@ -246,7 +246,7 @@ const doc = new Document({
   numbering: { config: [{ reference: 'bullets', levels: [{ level: 0, format: LevelFormat.BULLET, text: '•', alignment: AlignmentType.LEFT, style: { paragraph: { indent: { left: 540, hanging: 270 } } } }] }] },
   sections: [{
     properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1134, right: 1134, bottom: 1134, left: 1134 } } },
-    footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [run('Saturn API · стр. ', { size: 16, color: '777777' }), new TextRun({ children: [PageNumber.CURRENT], font: FONT, size: 16, color: '777777' })] })] }) },
+    footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [run('Artifact API · стр. ', { size: 16, color: '777777' }), new TextRun({ children: [PageNumber.CURRENT], font: FONT, size: 16, color: '777777' })] })] }) },
     children,
   }],
 });

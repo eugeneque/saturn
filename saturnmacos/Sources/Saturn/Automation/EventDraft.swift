@@ -1,6 +1,6 @@
 import Foundation
 
-/// Будущее событие календаря Saturn: из даты в заметке или договорённости на встрече.
+/// Будущее событие календаря Artifact: из даты в заметке или договорённости на встрече.
 struct EventDraft: Identifiable {
     let id = UUID()
     var title: String
@@ -50,7 +50,7 @@ enum Automation {
         return Suggestion(title: (r["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines), todos: Array(todos.prefix(6)))
     }
 
-    /// Создаёт событие Saturn и, если выбран календарь интеграции, отправляет его туда. Возвращает id события.
+    /// Создаёт событие Artifact и, если выбран календарь интеграции, отправляет его туда. Возвращает id события.
     @MainActor
     @discardableResult
     static func commit(_ r: EventResult, page: String, calendars: CalendarCenter) async throws -> String {

@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 // Island design system recreated from Coucou, Copyright (c) 2026 Louis Raillé, MIT
 // (license in Resources/Companions/Coucou-LICENSE.txt): geometry, palette, motion curves,
-// header tabs, cards, step ticker and pills. The character stays Saturn's own.
+// header tabs, cards, step ticker and pills. The character stays Artifact's own.
 
 /// Размеры, палитра и кривые острова. Высота раскрытой чёлки одна на все вкладки — «закон» оригинала.
 enum Island {
@@ -358,9 +358,9 @@ struct NotchView: View {
     /// Что показывает левая карточка.
     enum Focus: Hashable { case agent, music, meeting, saturn }
 
-    /// Агент свободен, а звук играет: из музыкального сервиса — Saturn надевает наушники и качается, из браузера — смотрит.
+    /// Агент свободен, а звук играет: из музыкального сервиса — Artifact надевает наушники и качается, из браузера — смотрит.
     private var mood: ActivityHub.Mood {
-        // Агент свободен, а идёт встреча — Saturn слушает её, потом думает над расшифровкой.
+        // Агент свободен, а идёт встреча — Artifact слушает её, потом думает над расшифровкой.
         if meetings.isRecording { return .listening }
         if meetings.phase == .processing { return .thinking }
         if case .done = meetings.phase { return .happy }
@@ -669,7 +669,7 @@ struct NotchView: View {
                     .foregroundStyle(Island.muted)
                 }
                 HStack(spacing: 14) {
-                    IslandIcon(symbol: "books.vertical", help: "Открыть Saturn", action: openMain)
+                    IslandIcon(symbol: "books.vertical", help: "Открыть Artifact", action: openMain)
                     IslandIcon(symbol: "square.and.pencil", help: "Новая страница", action: openInbox)
                     IslandIcon(symbol: meetings.isRecording ? "stop.circle.fill" : "record.circle",
                                help: meetings.isRecording ? "Остановить запись" : "Записать встречу",
@@ -727,7 +727,7 @@ struct NotchView: View {
                     .clipShape(Circle())
             }
             .buttonStyle(.plain)
-            .help(focus == .music ? "Открыть \(music.track?.app ?? "плеер")" : "Открыть Saturn")
+            .help(focus == .music ? "Открыть \(music.track?.app ?? "плеер")" : "Открыть Artifact")
             .padding(.top, 8)
             .padding(.trailing, 10)
             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -803,7 +803,7 @@ struct NotchView: View {
     private var saturnCard: some View {
         let last = hub.recent.last
         return cardBody {
-            titleRow(ActivityHub.accent(for: nil), mascot.displayName, "Saturn") { EmptyView() }
+            titleRow(ActivityHub.accent(for: nil), mascot.displayName, "Artifact") { EmptyView() }
         } rows: {
             IslandTicker(current: mood == .idle || mood == .sleeping ? "Готов к работе" : mood.line,
                          previous: last.map { ($0.role == "user" ? "Вы: " : "") + $0.text.replacingOccurrences(of: "\n", with: " ") } ?? "",

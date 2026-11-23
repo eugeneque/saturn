@@ -470,7 +470,7 @@ struct DiscoveryDashboardWidget: View {
                         .help("Другая страница")
                 }
             } else {
-                WidgetEmptyState(symbol: "doc.text", text: "Создайте страницы — Saturn поможет возвращаться к ним.")
+                WidgetEmptyState(symbol: "doc.text", text: "Создайте страницы — Artifact поможет возвращаться к ним.")
             }
         }
     }

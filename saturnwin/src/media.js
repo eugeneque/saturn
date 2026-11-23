@@ -9,7 +9,7 @@ const BROWSERS = ['chrome', 'msedge', 'firefox', 'brave', 'vivaldi', 'opera', 'b
 const VIDEO_APPS = ['vlc', 'mpv', 'potplayer', 'mpc-hc', 'video.ui', 'zunevideo', 'kodi', 'netflix'];
 
 /**
- * music — играет музыкальный сервис (Saturn надевает наушники); video — ролик в браузере или плеере (Saturn смотрит с попкорном).
+ * music — играет музыкальный сервис (Artifact надевает наушники); video — ролик в браузере или плеере (Artifact смотрит с попкорном).
  * Вкладка YouTube Music/Яндекс Музыки в браузере остаётся музыкой — по названию источника или заголовку.
  */
 function classifySource(sourceApp = '', title = '', artist = '') {

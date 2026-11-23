@@ -7,8 +7,8 @@ import { getUser } from './store.ts';
 import { itemKey, itemProject, newId, pageList, pagesOfTask, pageRow, purgeTrash, putRecord, record, records, restorePage, restoreTask, savePage, scopeOf, search, setting, trashFor, visibleItems, writeItem, ws } from './workspace.ts';
 
 /**
- * Saturn MCP для веб-версии: тот же набор инструментов, что `Saturn --mcp` в macOS (MCP/MCPServer.swift),
- * но по HTTP (Streamable HTTP, ответы обычным JSON). Агент ходит с личным токеном со страницы «Saturn MCP».
+ * Artifact MCP для веб-версии: тот же набор инструментов, что `Artifact --mcp` в macOS (MCP/MCPServer.swift),
+ * но по HTTP (Streamable HTTP, ответы обычным JSON). Агент ходит с личным токеном со страницы «Artifact MCP».
  */
 db.exec(`
 CREATE TABLE IF NOT EXISTS w_mcp_tokens (
@@ -111,9 +111,9 @@ function resolve(list: { id: string; name?: unknown }[], key: string) {
 }
 
 function call(userId: string, name: string, a: Record<string, any>): [string, boolean] {
-    if (setting(userId, 'mcp.enabled') === '0') return ['Доступ агентов к Saturn выключен в приложении.', false];
+    if (setting(userId, 'mcp.enabled') === '0') return ['Доступ агентов к Artifact выключен в приложении.', false];
     if (WRITE_TOOLS.has(name) && setting(userId, 'mcp.write') !== '1') {
-        return ['Запись запрещена. Пользователь может разрешить её в Saturn → Saturn MCP.', false];
+        return ['Запись запрещена. Пользователь может разрешить её в Artifact → Artifact MCP.', false];
     }
     try {
         return dispatch(userId, name, a);
@@ -365,7 +365,7 @@ function rpc(userId: string, msg: any) {
                 protocolVersion: msg.params?.protocolVersion ?? '2025-06-18',
                 capabilities: { tools: {} },
                 serverInfo: { name: 'saturn', version: VERSION },
-                instructions: 'Saturn — база знаний и трекер: пространства, папки, страницы и рабочие элементы проектов (задачи, требования, дефекты). Страницы — search и read_page; элементы — list_projects, list_items, get_item, item_history; ключ вида MTR-12 открывает элемент. Запись — только если пользователь её разрешил.',
+                instructions: 'Artifact — база знаний и трекер: пространства, папки, страницы и рабочие элементы проектов (задачи, требования, дефекты). Страницы — search и read_page; элементы — list_projects, list_items, get_item, item_history; ключ вида MTR-12 открывает элемент. Запись — только если пользователь её разрешил.',
             });
         case 'ping': return reply({});
         case 'tools/list': return reply({ tools: TOOLS });
@@ -383,7 +383,7 @@ function mcpUser(c: Ctx) {
     const h = c.req.headers.authorization;
     const token = h?.startsWith('Bearer ') ? h.slice(7).trim() : '';
     const row = token && one<{ user_id: string }>('SELECT user_id FROM w_mcp_tokens WHERE token_hash = ?', tokenHash(token));
-    if (!row) throw new HttpError(401, 'Нужен токен Saturn MCP со страницы «Saturn MCP»');
+    if (!row) throw new HttpError(401, 'Нужен токен Artifact MCP со страницы «Artifact MCP»');
     return row.user_id;
 }
 

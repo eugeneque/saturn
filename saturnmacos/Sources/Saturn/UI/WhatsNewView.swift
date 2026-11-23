@@ -40,7 +40,7 @@ struct WhatsNewView: View {
                 Text("Что нового?")
                     .font(.system(size: 60, weight: .bold))
                     .tracking(-2)
-                Text("Новые функции, улучшения и исправления Saturn.")
+                Text("Новые функции, улучшения и исправления Artifact.")
                     .font(Theme.text(18)).foregroundStyle(Theme.ink.opacity(0.8))
                 Button { withAnimation { take += 1 } } label: {
                     Label("Показать презентацию \(Changelog.latest.version)", systemImage: "play.fill")
@@ -115,10 +115,10 @@ private struct HeroTile: View {
     let release: Release
 
     var body: some View {
-        Moment(corners: ("Saturn", release.dateTitle, ""), radius: 22, mood: .happy) {
+        Moment(corners: ("Artifact", release.dateTitle, ""), radius: 22, mood: .happy) {
             VStack(spacing: 6) {
                 MonoLabel("Что нового", color: .white.opacity(0.6))
-                (Text("Saturn ") + Text(release.version).italic())
+                (Text("Artifact ") + Text(release.version).italic())
                     .font(Theme.display(64))
                     .tracking(-1.5)
                     .foregroundStyle(LinearGradient(colors: [.white, Color(hex: 0xB9C8FF), Color(hex: 0xF6B4E0)],

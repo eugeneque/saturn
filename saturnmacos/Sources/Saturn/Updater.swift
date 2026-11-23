@@ -2,16 +2,16 @@ import AppKit
 import Sparkle
 
 /// Автообновление через Sparkle: при запуске и раз в час смотрит appcast.xml на сервере (SUFeedURL в Info.plist),
-/// сам скачивает новую версию, проверяет подпись (SUPublicEDKey) и ставит её, когда Saturn закрывают, —
+/// сам скачивает новую версию, проверяет подпись (SUPublicEDKey) и ставит её, когда Artifact закрывают, —
 /// следующий запуск уже новый. Окнами работу не прерывает: о скачанной версии говорит плашка в сайдбаре,
-/// по клику на неё Saturn ставит версию сразу и перезапускается.
+/// по клику на неё Artifact ставит версию сразу и перезапускается.
 /// Выпуск версии — scripts/release.sh. В `swift run` без собранного бандла адреса нет, и обновлятор спит.
 /// `--preview-update 0.4.0` показывает плашку без сервера (для разработки).
 @MainActor
 final class Updater: NSObject, ObservableObject, SPUUpdaterDelegate, SPUStandardUserDriverDelegate {
     private var controller: SPUStandardUpdaterController?
 
-    /// Версия, которую можно поставить; nil — Saturn свежий.
+    /// Версия, которую можно поставить; nil — Artifact свежий.
     @Published private(set) var available: String?
     /// Версия скачана и поставится при выходе; `install()` ставит её сразу.
     @Published private(set) var ready = false
@@ -71,7 +71,7 @@ final class Updater: NSObject, ObservableObject, SPUUpdaterDelegate, SPUStandard
 
     nonisolated func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
         let message = error.localizedDescription
-        NSLog("Saturn update failed: %@", message)
+        NSLog("Artifact update failed: %@", message)
         DispatchQueue.main.async { self.lastError = message }
     }
 
@@ -84,7 +84,7 @@ final class Updater: NSObject, ObservableObject, SPUUpdaterDelegate, SPUStandard
         false
     }
 
-    // Saturn живёт в строке меню без иконки в Доке: окно обновления надо вывести вперёд самим,
+    // Artifact живёт в строке меню без иконки в Доке: окно обновления надо вывести вперёд самим,
     // иначе оно откроется за другими окнами и его не заметят.
     nonisolated func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState) {
         guard handleShowingUpdate else { return }

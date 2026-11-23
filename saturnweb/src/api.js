@@ -34,7 +34,7 @@ export async function api(path, body, opts = {}) {
     r = await fetch(path, { method: body === undefined ? 'GET' : 'POST', headers, body: payload, signal: opts.signal });
   } catch (e) {
     if (e.name === 'AbortError') throw e;
-    throw new ApiError('Нет связи с сервером Saturn', 0);
+    throw new ApiError('Нет связи с сервером Artifact', 0);
   }
   if (opts.raw) {
     if (!r.ok) throw new ApiError(`HTTP ${r.status}`, r.status);

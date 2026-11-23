@@ -1,5 +1,5 @@
 'use strict';
-// Следит за журналами Claude Code и Codex только ради настроения Saturn: ничего не сохраняет,
+// Следит за журналами Claude Code и Codex только ради настроения Artifact: ничего не сохраняет,
 // дочитывает новые строки с места, где файл был при запуске (аналог Agents/AgentWatcher.swift).
 const fs = require('node:fs');
 const os = require('node:os');

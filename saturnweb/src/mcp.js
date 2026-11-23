@@ -1,5 +1,5 @@
-// Saturn MCP: агенты (Claude Code, Codex, Cursor) читают базу по HTTP — как UI/MCPView.swift, но вместо
-// `Saturn --mcp` по stdio — адрес /v1/mcp на сервере и личный токен.
+// Artifact MCP: агенты (Claude Code, Codex, Cursor) читают базу по HTTP — как UI/MCPView.swift, но вместо
+// `Artifact --mcp` по stdio — адрес /v1/mcp на сервере и личный токен.
 import { useEffect, useState } from '../vendor/preact-htm.js';
 import { api } from './api.js';
 import * as S from './store.js';
@@ -19,9 +19,9 @@ export function MCPView() {
   const url = `${location.origin}/v1/mcp`;
   const shown = token || '<токен>';
   const commands = [
-    ['Claude Code', `claude mcp add --transport http saturn ${url} --header "Authorization: Bearer ${shown}"`],
-    ['Codex', `[mcp_servers.saturn]\nurl = "${url}"\nhttp_headers = { Authorization = "Bearer ${shown}" }`],
-    ['Cursor', JSON.stringify({ mcpServers: { saturn: { url, headers: { Authorization: `Bearer ${shown}` } } } }, null, 2)],
+    ['Claude Code', `claude mcp add --transport http artifact ${url} --header "Authorization: Bearer ${shown}"`],
+    ['Codex', `[mcp_servers.artifact]\nurl = "${url}"\nhttp_headers = { Authorization = "Bearer ${shown}" }`],
+    ['Cursor', JSON.stringify({ mcpServers: { artifact: { url, headers: { Authorization: `Bearer ${shown}` } } } }, null, 2)],
   ];
   const issue = async () => {
     if (info?.hasToken && !await confirmBox('Выпустить новый токен?', 'Прежний перестанет работать — агентам понадобится новый.', { ok: 'Выпустить', danger: false })) return;
@@ -32,13 +32,13 @@ export function MCPView() {
   const row = (title, detail, on, set) => html`<div class="set-row"><div class="grow"><div>${title}</div><div>${detail}</div></div><${Toggle} on=${on} onChange=${set} /></div>`;
 
   return html`<div class="scroll"><div class="section">
-    <${Moment} style="border-radius:var(--card-r);height:220px;margin-bottom:28px" corners=${['Saturn MCP', 'HTTP', 'v0.2.0']}>
+    <${Moment} style="border-radius:var(--card-r);height:220px;margin-bottom:28px" corners=${['Artifact MCP', 'HTTP', 'v0.2.0']}>
       <div style="height:100%;display:flex;flex-direction:column;justify-content:center;padding:0 32px;max-width:640px">
         <${Serif} lead="Ваши агенты" italic="знают то же, что и вы." size=${34} />
         <div style="color:rgba(255,255,255,.62);margin-top:10px">Подключите Claude Code, Codex или любого MCP-клиента — они смогут искать по базе, читать страницы и, если разрешите, записывать новые.</div>
       </div><//>
     <div class="set-group">
-      ${row('Доступ агентов', 'Выключите — и Saturn ответит агентам отказом', S.setting('mcp.enabled') !== '0', (v) => S.setSetting('mcp.enabled', v ? '1' : '0'))}
+      ${row('Доступ агентов', 'Выключите — и Artifact ответит агентам отказом', S.setting('mcp.enabled') !== '0', (v) => S.setSetting('mcp.enabled', v ? '1' : '0'))}
       ${row('Разрешить запись', 'create_page и append_to_page: агенты смогут создавать и дописывать страницы', S.setting('mcp.write') === '1', (v) => S.setSetting('mcp.write', v ? '1' : '0'))}
     </div>
     <div class="serif" style="font-size:22px;margin:24px 0 10px">Подключение</div>
@@ -54,6 +54,6 @@ export function MCPView() {
     ${info?.log?.length ? html`<div class="set-group">${info.log.slice(0, 100).map((l) => html`<div class="set-row">
       <span style=${{ color: l.ok ? '#30D158' : 'var(--danger)' }}>${l.ok ? '✓' : '✗'}</span><code style="width:130px">${l.tool}</code>
       <span class="grow muted ellipsis">${l.summary}</span><span class="muted small">${l.client}</span><span class="faint small" style="width:110px;text-align:right">${relative(l.ts)}</span></div>`)}</div>`
-      : html`<div class="muted">Агенты ещё не обращались к Saturn.</div>`}
+      : html`<div class="muted">Агенты ещё не обращались к Artifact.</div>`}
   </div></div>`;
 }

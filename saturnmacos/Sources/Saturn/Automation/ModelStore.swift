@@ -1,10 +1,10 @@
 import CryptoKit
 import Foundation
 
-/// Локальные модели Saturn. Приложение ставится без них (~3 ГБ): человек сам запускает загрузку в
+/// Локальные модели Artifact. Приложение ставится без них (~3 ГБ): человек сам запускает загрузку в
 /// Настройках → «Автоматизация и ИИ», следит за этапами, а когда всё скачано — активирует.
 /// Файлы лежат в `~/Library/Application Support/Saturn/Models` и общие для всех профилей.
-/// Сборка с моделями внутри Saturn.app (BUNDLE_MODELS=1) считает их уже скачанными.
+/// Сборка с моделями внутри Artifact.app (BUNDLE_MODELS=1) считает их уже скачанными.
 @MainActor
 final class ModelStore: NSObject, ObservableObject {
     static let shared = ModelStore()
@@ -84,7 +84,7 @@ final class ModelStore: NSObject, ObservableObject {
 
     nonisolated static var directory: URL { AppPaths.support.appendingPathComponent("Models", isDirectory: true) }
 
-    /// Путь к модели: скачанная или (в сборке для разработки) внутри Saturn.app.
+    /// Путь к модели: скачанная или (в сборке для разработки) внутри Artifact.app.
     nonisolated static func path(_ name: String) -> URL? {
         let local = directory.appendingPathComponent(name)
         if FileManager.default.fileExists(atPath: local.path) { return local }

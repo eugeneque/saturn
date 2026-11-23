@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Корень главного окна. Saturn в закрытой бете: без одобренного аккаунта — экран входа,
+/// Корень главного окна. Artifact в закрытой бете: без одобренного аккаунта — экран входа,
 /// при первом входе в профиль — онбординг, дальше — само приложение.
 struct RootView: View {
     @EnvironmentObject var account: AccountCenter
@@ -35,7 +35,7 @@ struct GateView: View {
                 topBar
                 Spacer(minLength: 24)
                 VStack(spacing: 26) {
-                    SaturnBrandMark(size: 78, color: .white)
+                    ArtifactBrandMark(size: 78, color: .white)
                     VStack(spacing: 12) {
                         SerifTitle(heading.0, italic: heading.1, size: 46)
                             .foregroundStyle(.white)
@@ -67,25 +67,25 @@ struct GateView: View {
         case .unverified: return ("Нужна", "сеть")
         default:
             if case .codeSent = account.phase { return ("Проверьте", "почту") }
-            return ("Вход в", "Saturn")
+            return ("Вход в", "Artifact")
         }
     }
 
     private var subtitle: String {
         switch account.access {
         case .denied(let beta) where beta == "waiting":
-            return "Мы ещё не открыли доступ для \(account.email). Напишем на почту, как только это случится, — Saturn откроется сам."
+            return "Мы ещё не открыли доступ для \(account.email). Напишем на почту, как только это случится, — Artifact откроется сам."
         case .denied(let beta) where beta == "rejected":
             return "Мест в бете пока мало. Мы напишем на \(account.email), когда они появятся."
         case .denied:
             return "Для \(account.email) нет одобренной заявки. Оставьте её на сайте — мы рассмотрим и напишем."
         case .unverified:
-            return "Saturn не смог подтвердить доступ: давно не было связи с сервером. Подключитесь к интернету и повторите."
+            return "Artifact не смог подтвердить доступ: давно не было связи с сервером. Подключитесь к интернету и повторите."
         default:
             if case .codeSent(let to, _) = account.phase {
-                return "Письмо ушло на \(to). Нажмите в нём «Войти» — здесь или на телефоне, — и Saturn откроется сам."
+                return "Письмо ушло на \(to). Нажмите в нём «Войти» — здесь или на телефоне, — и Artifact откроется сам."
             }
-            return "Saturn в закрытой бете. Войдите по почте, которую указали в заявке, — пришлём письмо для входа."
+            return "Artifact в закрытой бете. Войдите по почте, которую указали в заявке, — пришлём письмо для входа."
         }
     }
 
@@ -177,7 +177,7 @@ struct GateView: View {
 
     private var topBar: some View {
         HStack {
-            MonoLabel("Saturn · закрытая бета", color: .white.opacity(0.5))
+            MonoLabel("Artifact · закрытая бета", color: .white.opacity(0.5))
             Spacer()
             Button { editServer.toggle() } label: {
                 MonoLabel(AccountAPI.server.host ?? "сервер", color: .white.opacity(0.35))

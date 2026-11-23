@@ -25,10 +25,10 @@ enum ProPlan {
     static let features: [(String, String, Bool)] = [
         ("square.stack", "Пространства и страницы без ограничений", false),
         ("envelope", "Больше почтовых ящиков", true),
-        ("sparkles", "Обработка страниц моделями Saturn без своего ключа", true),
+        ("sparkles", "Обработка страниц моделями Artifact без своего ключа", true),
         ("arrow.triangle.2.circlepath", "Синхронизация между Mac", true),
-        ("point.3.connected.trianglepath.dotted", "Saturn MCP с записью для агентов", false),
-        ("paintpalette", "Эксклюзивные образы Saturn", true),
+        ("point.3.connected.trianglepath.dotted", "Artifact MCP с записью для агентов", false),
+        ("paintpalette", "Эксклюзивные образы Artifact", true),
     ]
 }
 
@@ -57,7 +57,7 @@ struct ProView: View {
         .background(Theme.bg)
         .alert("Оплата ещё не открыта", isPresented: $notReady) {
             Button("Понятно", role: .cancel) {}
-        } message: { Text("Магазин Saturn Pro появится в одном из следующих обновлений. А пока Pro можно получить, записавшись на тестирование.") }
+        } message: { Text("Магазин Artifact Pro появится в одном из следующих обновлений. А пока Pro можно получить, записавшись на тестирование.") }
     }
 
     // MARK: Шапка
@@ -97,15 +97,15 @@ struct ProView: View {
     private var freeCard: some View {
         planCard(title: "Бесплатный", price: "0 ₽", note: "/мес",
                  blurb: "Для тех, кто собирает дела, заметки и почту в одном месте.",
-                 features: ["Пространства, страницы и редактор", "Почта и календарь", "Свои модели и ключи", "Saturn MCP для чтения"],
+                 features: ["Пространства, страницы и редактор", "Почта и календарь", "Свои модели и ключи", "Artifact MCP для чтения"],
                  current: !isPro, pro: false)
     }
 
     private var proCard: some View {
         planCard(title: "Pro", price: ProPlan.price(yearly: yearly) ?? "Скоро", note: ProPlan.monthlyPrice == nil ? "" : "/мес",
                  blurb: "Для тех, кто держит в голове слишком много.",
-                 features: ["Всё из бесплатного", "Модели Saturn без своего ключа", "Больше почтовых ящиков", "Синхронизация между Mac",
-                            "Saturn MCP с записью для агентов", "Эксклюзивные образы Saturn"],
+                 features: ["Всё из бесплатного", "Модели Artifact без своего ключа", "Больше почтовых ящиков", "Синхронизация между Mac",
+                            "Artifact MCP с записью для агентов", "Эксклюзивные образы Artifact"],
                  current: isPro, pro: true)
     }
 

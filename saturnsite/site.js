@@ -1,4 +1,4 @@
-// Saturn: доступная навигация, примеры интерфейса и заявка на закрытую бету.
+// Artifact: доступная навигация, примеры интерфейса и заявка на закрытую бету.
 const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) || location.protocol === 'file:';
 const API = local && location.port !== '8787'
     ? new URLSearchParams(location.search).get('api') ?? 'http://localhost:8787'

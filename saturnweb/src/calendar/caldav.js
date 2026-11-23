@@ -1,4 +1,4 @@
-// Минимальный CalDAV-клиент (перенос CalDAVClient из Calendar/CalDAV.swift). Запросы идут через сервер Saturn
+// Минимальный CalDAV-клиент (перенос CalDAVClient из Calendar/CalDAV.swift). Запросы идут через сервер Artifact
 // (/v1/w/caldav: пароль хранится там, а браузеру чужие серверы недоступны из-за CORS); XML разбирает DOMParser.
 import { api } from '../api.js';
 

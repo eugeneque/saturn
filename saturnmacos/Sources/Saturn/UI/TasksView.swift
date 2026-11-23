@@ -530,7 +530,7 @@ private struct SavedFilters: View {
     }
 
     private func write(_ next: [[String: Any]], done: String? = nil) {
-        guard let a = account.syncAuth else { note = "Войдите в аккаунт Saturn, чтобы сохранять фильтры"; return }
+        guard let a = account.syncAuth else { note = "Войдите в аккаунт Artifact, чтобы сохранять фильтры"; return }
         Task {
             do { try await library.saveListViews(project, next, token: a.token); note = done }
             catch { note = "Не сохранено: " + error.localizedDescription }
@@ -737,7 +737,7 @@ extension Notification.Name {
 
 // MARK: - Кто онлайн
 
-/// Кто из участников пространства сейчас в Saturn. Приложение отмечается на сервере раз в 20 с, пока открыто,
+/// Кто из участников пространства сейчас в Artifact. Приложение отмечается на сервере раз в 20 с, пока открыто,
 /// и передаёт открытую задачу — так на карточке видно, кто ею сейчас занимается.
 @MainActor
 final class SpacePresence: ObservableObject {

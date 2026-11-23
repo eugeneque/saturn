@@ -2,7 +2,7 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// `Saturn --mcp` запускает MCP-сервер по stdio без интерфейса, иначе — обычное приложение.
+/// `Artifact --mcp` запускает MCP-сервер по stdio без интерфейса, иначе — обычное приложение.
 @main
 enum Entry {
     static func main() {
@@ -18,11 +18,11 @@ struct SaturnApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var app
     var body: some Scene {
         MenuBarExtra {
-            Button("Открыть Saturn") { app.showMain() }
+            Button("Открыть Artifact") { app.showMain() }
                 .keyboardShortcut("o")
             Button("Новая страница") { app.newPage() }
                 .keyboardShortcut("n")
-            Button(app.notchVisible ? "Спрятать Saturn" : "Показать Saturn") { app.toggleNotch() }
+            Button(app.notchVisible ? "Спрятать Artifact" : "Показать Artifact") { app.toggleNotch() }
             MeetingMenuItem(meetings: app.meetings)
             Divider()
             Button("Маскот…") { app.showMascot() }
@@ -30,7 +30,7 @@ struct SaturnApp: App {
             Button("Настройки…") { app.showMain(.settings) }
                 .keyboardShortcut(",")
             UpdateMenuItem(updater: app.updater)
-            Button("Что нового в Saturn") { app.showMain(.whatsNew) }
+            Button("Что нового в Artifact") { app.showMain(.whatsNew) }
             Button("Выход") { NSApp.terminate(nil) }
                 .keyboardShortcut("q")
         } label: {
@@ -143,7 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
             Task {
                 let page = flag == "--summarize" ? await self.meetings.resummarize(dir) : await self.meetings.retranscribe(dir)
                 await LocalLLM.shared.stop()
-                NSLog("Saturn: retranscribed \(dir.path) → \(page ?? "страница не найдена")")
+                NSLog("Artifact: retranscribed \(dir.path) → \(page ?? "страница не найдена")")
                 NSApp.terminate(nil)
             }
             return
@@ -165,7 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
             guard let self, CommandLine.arguments.count == 1, self.account.access != .granted else { return }
             self.showMain()
         }
-        // Saturn ставится без модели: при первом запуске ведём в Настройки → «Автоматизация и ИИ», где её загружают.
+        // Artifact ставится без модели: при первом запуске ведём в Настройки → «Автоматизация и ИИ», где её загружают.
         if !UserDefaults.standard.bool(forKey: ModelStore.onboardedKey), CommandLine.arguments.count == 1 {
             UserDefaults.standard.set(true, forKey: ModelStore.onboardedKey)
             if !ModelStore.isActive {
@@ -206,7 +206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
             hub.post([ActivityEvent(source: "claude", project: "dreams", role: "user",
                                     text: "Сделай нативное приложение базы знаний", ts: Date()),
                       ActivityEvent(source: "claude", project: "dreams", role: "assistant",
-                                    text: "Готово: страницы, почта и Saturn MCP", ts: Date())], changed: false)
+                                    text: "Готово: страницы, почта и Artifact MCP", ts: Date())], changed: false)
             Snapshot.run(to: URL(fileURLWithPath: CommandLine.arguments[i + 1]), hub: hub)
             NSApp.terminate(nil)
         }
@@ -224,7 +224,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
         }
     }
 
-    /// Конструктор маскота живёт в настройках, в разделе Saturn.
+    /// Конструктор маскота живёт в настройках, в разделе Artifact.
     func showMascot() {
         workspace.settingsSection = .saturn
         showMain(.settings)
@@ -248,7 +248,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 800),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                                   backing: .buffered, defer: false)
-            window.title = "Saturn"
+            window.title = "Artifact"
             // Светофор ложится прямо на сайдбар, вкладки — в полосу заголовка.
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
@@ -319,7 +319,7 @@ private struct UpdateMenuItem: View {
 
     var body: some View {
         if let version = updater.available {
-            Button("Установить Saturn \(version)…") { updater.install() }
+            Button("Установить Artifact \(version)…") { updater.install() }
         } else if updater.enabled {
             Button("Проверить обновления…") { updater.checkNow() }
         }

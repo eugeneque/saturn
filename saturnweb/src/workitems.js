@@ -846,7 +846,7 @@ export function Webhooks({ p, can }) {
   };
   const showLog = () => api(`/v1/w/projects/${encodeURIComponent(p.id)}/webhooks/log`).then((r) => setLog(r.log)).catch((e) => toast(e.message, true));
   if (!can) return null;
-  return html`<${Section} title="Вебхуки" hint="Saturn отправит POST с JSON о событии во внешнюю систему (сервер сборки, система тестирования). С секретом тело подписывается: X-Saturn-Signature: sha256=HMAC.">
+  return html`<${Section} title="Вебхуки" hint="Artifact отправит POST с JSON о событии во внешнюю систему (сервер сборки, система тестирования). С секретом тело подписывается: X-Saturn-Signature: sha256=HMAC.">
     ${hooks.map((h, i) => html`<div key=${h.id} class="wi-hook">
       <div class="row" style="gap:8px">
         <label class="wi-check"><input type="checkbox" checked=${h.active !== false} onChange=${(e) => patch(i, { active: e.target.checked })} aria-label="Вебхук включён" /></label>

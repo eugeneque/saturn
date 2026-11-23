@@ -82,7 +82,7 @@ ws.on('POST', '/v1/w/ai/validate', async (c) => {
 ws.on('POST', '/v1/w/ai/complete', async (c) => {
     const user = member(c);
     const model = defaultModel(user.id, str(c.body.model, 100));
-    if (!model) throw new HttpError(400, 'Подключите модель в «Приложениях» — и Saturn сможет обрабатывать текст.');
+    if (!model) throw new HttpError(400, 'Подключите модель в «Приложениях» — и Artifact сможет обрабатывать текст.');
     const text = await complete(user.id, model, str(c.body.system, 20_000), str(c.body.prompt, 400_000));
     json(c.res, 200, { text });
 });

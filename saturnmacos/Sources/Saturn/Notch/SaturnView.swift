@@ -157,7 +157,7 @@ struct SaturnPose {
     var heart: Double = 0
 }
 
-/// Saturn — шар с кольцом и лицом. Настроение — лицом, позой, огоньком на кольце и светом.
+/// Artifact — шар с кольцом и лицом. Настроение — лицом, позой, огоньком на кольце и светом.
 enum Saturn {
     static let ink = RGB(0.07, 0.07, 0.09)
     static let blush = RGB(1.0, 0.42, 0.55)
@@ -544,7 +544,7 @@ enum Saturn {
 
     static let munchPeriod = 4.2
 
-    /// Цикл попкорна: полёт зёрнышка ко рту (0…1) или nil; потом Saturn жуёт.
+    /// Цикл попкорна: полёт зёрнышка ко рту (0…1) или nil; потом Artifact жуёт.
     static func munch(_ t: Double) -> (fly: Double?, chew: Bool) {
         let ph = fract(t / munchPeriod)
         if ph < 0.16 { return (ph / 0.16, false) }
@@ -1100,7 +1100,7 @@ enum Saturn {
     }
 }
 
-/// Saturn в вырезе: глаза за курсором, поза, огонёк и свет по настроению, цветная обводка на каждом этапе. Цвета — из настроек.
+/// Artifact в вырезе: глаза за курсором, поза, огонёк и свет по настроению, цветная обводка на каждом этапе. Цвета — из настроек.
 struct SaturnView: View {
     let mood: ActivityHub.Mood
     let accent: Color

@@ -65,8 +65,8 @@
         <div class="bar"><i style="width:${pct}%"></i></div></div>
         <div class="ctrl"><button class="icon" data-act="media" data-arg="previous">⏮</button><button class="icon" data-act="media" data-arg="toggle">${m.playing ? '⏸' : '▶'}</button><button class="icon" data-act="media" data-arg="next">⏭</button></div></div></div>`);
     }
-    if (S.update) parts.push(`<div class="card"><h4>Обновление</h4><div class="row"><div class="grow">Доступна Saturn ${esc(S.update)}</div><button class="primary" data-act="update">Обновить</button></div></div>`);
-    parts.push(`<div class="actions"><button data-act="open">Открыть Saturn</button><button data-act="newPage">Новая страница</button></div>`);
+    if (S.update) parts.push(`<div class="card"><h4>Обновление</h4><div class="row"><div class="grow">Доступна Artifact ${esc(S.update)}</div><button class="primary" data-act="update">Обновить</button></div></div>`);
+    parts.push(`<div class="actions"><button data-act="open">Открыть Artifact</button><button data-act="newPage">Новая страница</button></div>`);
     return parts.join('');
   }
 

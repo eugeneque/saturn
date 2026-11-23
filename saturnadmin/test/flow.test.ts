@@ -172,7 +172,7 @@ test('вход кнопкой в письме: открытие ссылки н�
     const { poll } = await r.json();
     assert.ok(poll);
     const mail = outbox.at(-1)!;
-    assert.match(mail.subject, /^\d{6} — вход в Saturn$/);
+    assert.match(mail.subject, /^\d{6} — вход в Artifact$/);
     assert.match(mail.html!, /MacBook &lt;Ани&gt;/);
     const url = /(https?:\/\/\S+\/auth\/\S+)/.exec(mail.text)![1];
     const path = new URL(url).pathname;

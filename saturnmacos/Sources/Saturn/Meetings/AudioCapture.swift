@@ -102,7 +102,7 @@ final class MicCapture {
     }
 }
 
-/// Звук собеседников: process tap CoreAudio на процессы приложения встречи (или на всю систему, кроме Saturn).
+/// Звук собеседников: process tap CoreAudio на процессы приложения встречи (или на всю систему, кроме Artifact).
 /// Не требует записи экрана — только разрешения «Запись звука других приложений».
 @available(macOS 14.2, *)
 final class SystemAudioTap {
@@ -126,7 +126,7 @@ final class SystemAudioTap {
             desc = CATapDescription(monoMixdownOfProcesses: processes)
         }
         desc.uuid = UUID()
-        desc.name = "Saturn"
+        desc.name = "Artifact"
         desc.isPrivate = true
         desc.muteBehavior = .unmuted
 
@@ -139,7 +139,7 @@ final class SystemAudioTap {
                                         AudioObjectID(kAudioObjectUnknown))
         let outputUID = CoreAudioProps.get(output, kAudioDevicePropertyDeviceUID, "" as CFString) as String
         let description: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "Saturn Meeting Tap",
+            kAudioAggregateDeviceNameKey: "Artifact Meeting Tap",
             kAudioAggregateDeviceUIDKey: UUID().uuidString,
             kAudioAggregateDeviceMainSubDeviceKey: outputUID,
             kAudioAggregateDeviceIsPrivateKey: true,

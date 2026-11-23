@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// «Подключите календарь к Saturn» — выбор сервиса, как окно календаря в Notion; дальше — форма выбранного сервиса.
+/// «Подключите календарь к Artifact» — выбор сервиса, как окно календаря в Notion; дальше — форма выбранного сервиса.
 struct ConnectCalendarSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var provider: CalendarProvider?
@@ -16,7 +16,7 @@ struct ConnectCalendarSheet: View {
     private var chooser: some View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
-                tile { SaturnBrandMark(size: 28) }
+                tile { ArtifactBrandMark(size: 28) }
                 Image(systemName: "arrow.left.arrow.right").font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.muted)
                 tile {
                     Text("\(Calendar.current.component(.day, from: Date()))").font(.system(size: 20, weight: .bold)).padding(.top, 7)
@@ -24,7 +24,7 @@ struct ConnectCalendarSheet: View {
                 .overlay(alignment: .top) { UnevenRoundedRectangle(topLeadingRadius: 12, topTrailingRadius: 12, style: .continuous).fill(Theme.ink).frame(height: 9) }
             }
             .padding(.bottom, 20)
-            Text("Подключите календарь к Saturn").font(Theme.text(22, weight: .bold)).tracking(-0.4)
+            Text("Подключите календарь к Artifact").font(Theme.text(22, weight: .bold)).tracking(-0.4)
             Text("Встречи появятся в сайдбаре и на Главной, записи разговоров подпишутся названием события, а даты из заметок можно будет сверять с расписанием.")
                 .font(Theme.text(13.5)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 360).padding(.top, 8).padding(.bottom, 22)
@@ -127,8 +127,8 @@ struct AddCalendarSheet: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(provider.hint).font(Theme.text(12)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                     if let url = provider.helpURL { Link(provider.isICS ? "Открыть настройки календаря" : "Открыть страницу паролей", destination: url).font(Theme.text(12, weight: .medium)) }
-                    Text(provider.isICS ? "Ссылка хранится в Связке ключей macOS, в базу Saturn она не попадает. Календарь только читается."
-                         : "Пароль хранится в Связке ключей macOS, в базу Saturn он не попадает.")
+                    Text(provider.isICS ? "Ссылка хранится в Связке ключей macOS, в базу Artifact она не попадает. Календарь только читается."
+                         : "Пароль хранится в Связке ключей macOS, в базу Artifact он не попадает.")
                         .font(Theme.text(11.5)).foregroundStyle(Theme.faint)
                 }
             }

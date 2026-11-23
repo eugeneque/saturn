@@ -69,7 +69,7 @@ enum AccountAPI {
         do {
             (data, response) = try await URLSession.shared.data(for: req)
         } catch {
-            throw Failure(message: "Нет связи с сервером Saturn", status: 0)
+            throw Failure(message: "Нет связи с сервером Artifact", status: 0)
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
@@ -95,7 +95,7 @@ enum AccountAPI {
         do {
             (data, response) = try await URLSession.shared.data(for: req)
         } catch {
-            throw Failure(message: "Нет связи с сервером Saturn", status: 0)
+            throw Failure(message: "Нет связи с сервером Artifact", status: 0)
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         let object = try? JSONSerialization.jsonObject(with: data)

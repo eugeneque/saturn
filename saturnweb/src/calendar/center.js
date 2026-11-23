@@ -1,4 +1,4 @@
-// Календари профиля — перенос Calendar/CalendarCenter.swift: свой календарь Saturn (события из заметок и встреч,
+// Календари профиля — перенос Calendar/CalendarCenter.swift: свой календарь Artifact (события из заметок и встреч,
 // хранятся на сервере) и календари по CalDAV, чьи события кэшируются в этом браузере на ~15 месяцев.
 import { useEffect, useState } from '../../vendor/preact-htm.js';
 import { api, store, uid } from '../api.js';
@@ -12,11 +12,11 @@ export const PROVIDERS = {
   icloud: { title: 'iCloud', server: 'https://caldav.icloud.com/', placeholder: 'you@icloud.com', helpURL: 'https://account.apple.com/account/manage',
     hint: 'Нужен пароль для приложения: Apple ID → Вход и безопасность → Пароли для приложений. Обычный пароль Apple ID не подойдёт.' },
   google: { title: 'Google Календарь', ics: true, placeholder: 'you@gmail.com', helpURL: 'https://calendar.google.com/calendar/r/settings',
-    hint: 'Google Календарь → Настройки → ваш календарь → «Интеграция календаря» → «Секретный адрес в формате iCal». Только чтение: события из Saturn в Google не отправляются.' },
+    hint: 'Google Календарь → Настройки → ваш календарь → «Интеграция календаря» → «Секретный адрес в формате iCal». Только чтение: события из Artifact в Google не отправляются.' },
   outlook: { title: 'Outlook', ics: true, placeholder: 'you@outlook.com', helpURL: 'https://outlook.live.com/calendar/0/options/calendar/SharedCalendars',
-    hint: 'Outlook → Параметры → Календарь → «Общие календари» → «Опубликовать календарь» → ссылка ICS. Только чтение: события из Saturn в Outlook не отправляются.' },
+    hint: 'Outlook → Параметры → Календарь → «Общие календари» → «Опубликовать календарь» → ссылка ICS. Только чтение: события из Artifact в Outlook не отправляются.' },
   custom: { title: 'Другой CalDAV', server: '', placeholder: 'you@example.com', helpURL: null,
-    hint: 'Укажите адрес CalDAV-сервера — Saturn сам найдёт календари аккаунта.' },
+    hint: 'Укажите адрес CalDAV-сервера — Artifact сам найдёт календари аккаунта.' },
 };
 
 const DAY = 86_400_000;
@@ -56,7 +56,7 @@ export const calendars = {
     const names = Object.fromEntries(this.targets.map((t) => [t.id, t.name]));
     const since = startOfDay(Date.now()) - PAST * DAY;
     const local = S.db.events.filter((e) => e.end >= since).map((e) => ({
-      id: `${LOCAL}|${e.id}`, accountId: LOCAL, uid: localUID(e.id), calendar: 'Saturn', color: '', title: e.title, start: e.start, end: e.end,
+      id: `${LOCAL}|${e.id}`, accountId: LOCAL, uid: localUID(e.id), calendar: 'Artifact', color: '', title: e.title, start: e.start, end: e.end,
       allDay: !!e.allDay, location: '', link: '', attendees: [], localID: e.id, pageID: e.pageId || '', notes: e.notes || '',
       remoteName: e.remoteAccount ? names[`${e.remoteAccount}|${e.remoteCalendar}`] || 'календарь' : '',
     }));
@@ -128,7 +128,7 @@ export const calendars = {
 
   remove(id) { store.set(this.cacheKey(id), null); delete this.cache[id]; S.remove('calAccount', id); this.rebuild(); },
 
-  // MARK: Календарь Saturn
+  // MARK: Календарь Artifact
 
   addLocal({ title, start, end, allDay, notes = '', page = '' }) {
     const id = uid();
@@ -151,7 +151,7 @@ export const calendars = {
     if (e) S.put('event', { ...e, ...patch });
   },
 
-  /** Отправляет событие Saturn в календарь интеграции; в описании — ссылка на страницу. */
+  /** Отправляет событие Artifact в календарь интеграции; в описании — ссылка на страницу. */
   async push(localID, target) {
     const e = S.db.events.find((x) => x.id === localID);
     if (!e || !target) throw new Error('Календарь не найден — переподключите его в «Приложениях»');
@@ -159,7 +159,7 @@ export const calendars = {
     try {
       const page = e.pageId && S.page(e.pageId);
       const link = page ? `${location.origin}/app/#/page/${page.id}` : '';
-      const description = [e.notes, page ? `Заметка в Saturn: «${S.title(page)}» — ${link}` : ''].filter(Boolean).join('\n\n');
+      const description = [e.notes, page ? `Заметка в Artifact: «${S.title(page)}» — ${link}` : ''].filter(Boolean).join('\n\n');
       const ics = eventICS({ uid: localUID(e.id), title: e.title, start: e.start, end: e.end, allDay: e.allDay, notes: description, url: link });
       const href = await new CalDAV({ account: target.accountId }).put(ics, localUID(e.id), target.url);
       await S.put('event', { ...e, remoteAccount: target.accountId, remoteCalendar: target.url, remoteHref: href });
@@ -169,7 +169,7 @@ export const calendars = {
     }
   },
 
-  /** Создаёт событие Saturn и, если выбран календарь интеграции, отправляет его туда (Automation.commit). */
+  /** Создаёт событие Artifact и, если выбран календарь интеграции, отправляет его туда (Automation.commit). */
   async commit(r, page) {
     const notes = (r.todos || []).map((t) => '☐ ' + t).join('\n');
     const id = this.addLocal({ title: r.title, start: r.start, end: r.end, allDay: r.allDay, notes, page });

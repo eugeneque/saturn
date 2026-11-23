@@ -1,8 +1,8 @@
 {
   "name": "saturn-windows",
-  "productName": "Saturn",
+  "productName": "Artifact",
   "version": "0.1.0",
-  "description": "Saturn для Windows",
+  "description": "Artifact для Windows",
   "main": "src/main.js",
   "private": true,
   "type": "commonjs",

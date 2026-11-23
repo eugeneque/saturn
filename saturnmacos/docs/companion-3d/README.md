@@ -6,6 +6,6 @@ The revised bodies use individual continuous silhouette meshes (5,248 vertices e
 
 Motion states: breathing, cursor curiosity, individual signature gesture, click recoil, celebration, sleep. Existing application and music events select these states. The eight-second previews show activity at 3 seconds, a click at 4 seconds, celebration at 5 seconds and sleep at 7 seconds. Pointer motion runs throughout waking poses. Reduced Motion freezes these movements.
 
-`family.png`, `family.gif`, individual GIFs and `compact.png` are exported by the production renderer. Run the built Saturn executable with `--companions <directory>` to export; add `--still` for the poster only.
+`family.png`, `family.gif`, individual GIFs and `compact.png` are exported by the production renderer. Run the built Artifact executable with `--companions <directory>` to export; add `--still` for the poster only.
 
 Validation: `swift test` passes all 11 tests, including independent gaze, click response, sleeping eyelids, reduced motion and character selection. Poster and compact renders were visually inspected. This does not constitute a manual end-to-end check of clicks in the running notch UI.

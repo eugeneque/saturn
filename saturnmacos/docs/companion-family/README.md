@@ -26,8 +26,8 @@
 
 `swift test --package-path saturnmacos` — приоритеты, все роли, защита от мелькания, переход через кубик, доступность графики и кадров моргания; также существующие тесты проекта.
 
-`Saturn --companions <absolute-folder>` — воспроизводимый экспорт PNG/GIF без запуска профиля, сети и интеграций.
+`Artifact --companions <absolute-folder>` — воспроизводимый экспорт PNG/GIF без запуска профиля, сети и интеграций.
 
-`Saturn --snapshot <absolute-folder>` — реальные раскрытые и компактные шторки для основных сценариев и встреч.
+`Artifact --snapshot <absolute-folder>` — реальные раскрытые и компактные шторки для основных сценариев и встреч.
 
 Исходные изображения и описание подготовки: `Resources/Companions/README.md`. Сборщик приложения копирует их в `Contents/Resources/Companions`.

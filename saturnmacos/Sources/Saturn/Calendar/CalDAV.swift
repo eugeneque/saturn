@@ -1,7 +1,7 @@
 import Foundation
 
 /// Минимальный CalDAV-клиент: находит календари пользователя, забирает события за период
-/// и записывает события из календаря Saturn (PUT/DELETE одного .ics).
+/// и записывает события из календаря Artifact (PUT/DELETE одного .ics).
 struct CalDAVClient {
     struct RemoteCalendar: Hashable {
         let url: URL
@@ -222,7 +222,7 @@ enum ICS {
         func first(_ name: String) -> Prop? { props[name]?.first }
     }
 
-    /// Одно событие из календаря Saturn в iCalendar: время — в UTC, событие на весь день — датами.
+    /// Одно событие из календаря Artifact в iCalendar: время — в UTC, событие на весь день — датами.
     static func event(uid: String, title: String, start: Date, end: Date, allDay: Bool, notes: String, url: String) -> String {
         let utc = DateFormatter()
         utc.locale = Locale(identifier: "en_US_POSIX")

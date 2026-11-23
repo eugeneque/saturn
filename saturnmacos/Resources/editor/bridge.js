@@ -1,4 +1,4 @@
-// Мост между редактором и Saturn: Swift зовёт window.saturn.load(...), редактор шлёт изменения в webkit.messageHandlers.saturn.
+// Мост между редактором и Artifact: Swift зовёт window.saturn.load(...), редактор шлёт изменения в webkit.messageHandlers.saturn.
 (function () {
   let editSeq = 0, dirty = false, composing = false, loading = false, generation = 0;
   const unacked = new Set();
@@ -58,7 +58,7 @@
       if (bookmark) scrollTo(0, bookmark.scroll);
     } finally { cancelRemote(); }
   }
-  // Ошибки редактора — в системный журнал Saturn (Console.app, «Saturn: editor»).
+  // Ошибки редактора — в системный журнал Artifact (Console.app, «Artifact: editor»).
   window.addEventListener('error', (e) => post({ type: 'jsError', text: `${e.message} @ ${e.filename?.split('/').pop()}:${e.lineno}` }));
   window.addEventListener('unhandledrejection', (e) => post({ type: 'jsError', text: String(e.reason?.stack || e.reason) }));
   const $ = (id) => document.getElementById(id);
@@ -154,7 +154,7 @@
 
   /**
    * Просмотр и правка. Страница открывается «запечённой» — только чтение, без панели, сеток и рамок колонок.
-   * «Редактировать» (у Saturn) включает правку: панель форматирования, границы колонок, инструменты.
+   * «Редактировать» (у Artifact) включает правку: панель форматирования, границы колонок, инструменты.
    * Изменения сохраняются сразу (соавторы видят их вживую); «Сохранить» завершает правку и сообщает остальным.
    */
   let lastDoc = null, editing = false, locked = false, editedSinceEnter = false, editedSincePing = false;

@@ -11,7 +11,7 @@ struct Profile: Codable, Identifiable, Hashable {
     var color: String
     var plan: Plan
     var created: Date
-    /// Ник в аккаунте Saturn (без @). Поля ниже — опциональные, чтобы читались profiles.json старых версий.
+    /// Ник в аккаунте Artifact (без @). Поля ниже — опциональные, чтобы читались profiles.json старых версий.
     var nickname: String?
     /// Файл аватара в папке профиля (имя меняется при каждой замене — так кэш картинок не путается).
     var avatar: String?

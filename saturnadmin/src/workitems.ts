@@ -608,7 +608,7 @@ export function deliver(project: Project | null, event: string, payload: Record<
         try {
             const r = await fetch(w.url, {
                 method: 'POST', body, signal: AbortSignal.timeout(5000),
-                headers: { 'content-type': 'application/json', 'user-agent': 'Saturn-Webhook', 'x-saturn-event': event, ...(w.secret ? { 'x-saturn-signature': signBody(w.secret, body) } : {}) },
+                headers: { 'content-type': 'application/json', 'user-agent': 'Artifact-Webhook', 'x-saturn-event': event, ...(w.secret ? { 'x-saturn-signature': signBody(w.secret, body) } : {}) },
             });
             status = r.status;
         } catch (e: any) { status = e?.name === 'TimeoutError' ? 'timeout' : 'error'; }

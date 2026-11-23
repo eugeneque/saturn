@@ -141,7 +141,7 @@ export function PageView({ id }) {
         case 'openPage': if (S.page(msg.id)) open({ type: 'page', id: msg.id }); break;
         case 'openFolder': if (S.folder(msg.id)) open({ type: 'folder', id: msg.id }); break;
         case 'openCalendar': open({ type: 'calendar' }); break;
-        case 'jsError': console.warn('Saturn editor:', msg.text); break;
+        case 'jsError': console.warn('Artifact editor:', msg.text); break;
         case 'createPage': {
           const here = S.page(id);
           if (!here) return reply(rid, null);
@@ -371,7 +371,7 @@ export function PageView({ id }) {
       <div class="modal-body" style="display:flex;flex-direction:column;gap:16px">
         ${foreign ? html`<p class="muted" style="font-size:12.5px;margin:0">Страница открыта вам по приглашению — приглашать других может только её владелец.</p>` : html`
           <div class="share-card">
-            <strong>Люди из Saturn</strong>
+            <strong>Люди из Artifact</strong>
             <p class="muted">Приглашённый увидит страницу в разделе «Сторонние» своего сайдбара. Страница остаётся в вашем пространстве.</p>
             ${shares === null ? html`<${Spinner} />` : shares.length ? html`<div class="share-list">
                 ${shares.map((u) => html`<div class="row" key=${u.userId} style="gap:8px">

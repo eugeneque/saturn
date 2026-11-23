@@ -8,7 +8,7 @@ final class ActivityHub: ObservableObject {
         case sleeping, idle, listening, thinking, working, happy
         /// Агент свободен, играет музыка. Хаб сам его не ставит — его выбирает чёлка, глядя на MusicHub.
         case vibing
-        /// Агент свободен, в браузере или видеоплеере идёт ролик — Saturn смотрит его вместе с вами.
+        /// Агент свободен, в браузере или видеоплеере идёт ролик — Artifact смотрит его вместе с вами.
         case watching
 
         var line: String {
@@ -53,7 +53,7 @@ final class ActivityHub: ObservableObject {
         self.recent = recent
         activeSource = "claude"
         if previewMood.isBusy {
-            task = "Переименуй приложение в Saturn и нарисуй маскота"
+            task = "Переименуй приложение в Artifact и нарисуй маскота"
             taskStarted = Date().addingTimeInterval(-134)
             step = Self.label(forTool: "Edit")
             lastTool = "Edit"

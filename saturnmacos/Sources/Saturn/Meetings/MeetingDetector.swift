@@ -1,7 +1,7 @@
 import AppKit
 import CoreAudio
 
-/// Сервис видеовстреч, который Saturn узнаёт: по приложению (bundle id, имя процесса) или по вкладке браузера.
+/// Сервис видеовстреч, который Artifact узнаёт: по приложению (bundle id, имя процесса) или по вкладке браузера.
 struct MeetingApp: Hashable {
     let id: String
     let title: String

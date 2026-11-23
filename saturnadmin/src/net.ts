@@ -4,7 +4,7 @@ import { HttpError } from './http.ts';
 
 /**
  * Запросы сервера наружу от имени пользователя (превью ссылок, RSS, CalDAV). Адреса внутренней сети запрещены,
- * чтобы через Saturn нельзя было достучаться до самого сервера и его соседей.
+ * чтобы через Artifact нельзя было достучаться до самого сервера и его соседей.
  */
 function privateAddress(ip: string) {
     if (ip.startsWith('::ffff:')) ip = ip.slice(7);
@@ -46,7 +46,7 @@ export async function safeFetch(input: string, o: FetchOptions = {}) {
         await assertPublic(url);
         const res = await fetch(url, {
             method: o.method ?? 'GET',
-            headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Saturn/1.0', ...o.headers },
+            headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Artifact/1.0', ...o.headers },
             body: o.body,
             redirect: 'manual',
             signal: AbortSignal.timeout(o.timeout ?? 15_000),

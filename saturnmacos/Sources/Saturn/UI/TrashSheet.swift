@@ -137,7 +137,7 @@ struct TrashSheet: View {
 
     private func load() async {
         if let preview { items = preview; return }
-        guard let a = account.syncAuth else { message = "Войдите в аккаунт Saturn — корзина хранится на сервере."; items = []; return }
+        guard let a = account.syncAuth else { message = "Войдите в аккаунт Artifact — корзина хранится на сервере."; items = []; return }
         let id = project.id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? project.id
         do {
             let r = try await SaturnServer.json("GET", "v1/w/trash?project=\(id)", nil, token: a.token)

@@ -1,5 +1,5 @@
 'use strict';
-// Настроение Saturn и текущая задача агента — порт ActivityHub.swift и разбора журналов из Agents/AgentWatcher.swift.
+// Настроение Artifact и текущая задача агента — порт ActivityHub.swift и разбора журналов из Agents/AgentWatcher.swift.
 
 const NOISE_PREFIXES = ['<', 'Caveat:'];
 const isNoise = (t) => NOISE_PREFIXES.some((p) => t.startsWith(p)) || t === '[Request interrupted by user]';

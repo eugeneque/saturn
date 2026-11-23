@@ -17,13 +17,13 @@ export const LINK_HEADERS = {
     'x-frame-options': 'DENY',
 };
 
-const expired = () => card('Ссылка устарела', html`<p>Она действует 10 минут и срабатывает один раз. Запросите вход заново в приложении Saturn.</p>`);
+const expired = () => card('Ссылка устарела', html`<p>Она действует 10 минут и срабатывает один раз. Запросите вход заново в приложении Artifact.</p>`);
 
 link.on('GET', '/auth/:link', (c) => {
     const l = findLoginLink(c.params.link);
     if (!l) return send(c.res, 410, expired());
     if (l.approved_at) return send(c.res, 200, done());
-    send(c.res, 200, card('Войти в Saturn?', html`
+    send(c.res, 200, card('Войти в Artifact?', html`
 <p>Вход для <b>${l.email}</b>${l.device ? html` на устройстве <b>«${l.device}»</b>` : ''}.</p>
 <form method="post"><button>Войти</button></form>
 <p class="muted">Не вы? Просто закройте страницу: без нажатия никто не войдёт.</p>`));
@@ -35,7 +35,7 @@ link.on('POST', '/auth/:link', (c) => {
     send(c.res, ok ? 200 : 410, ok ? done() : expired());
 });
 
-const done = () => card('Готово', html`<p>Вход подтверждён. Возвращайтесь в Saturn — он откроется сам. Эту страницу можно закрыть.</p>`);
+const done = () => card('Готово', html`<p>Вход подтверждён. Возвращайтесь в Artifact — он откроется сам. Эту страницу можно закрыть.</p>`);
 
 function card(title: string, body: Safe) {
     return html`<!doctype html>
@@ -44,7 +44,7 @@ function card(title: string, body: Safe) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>${title} · Saturn</title>
+<title>${title} · Artifact</title>
 <style>
   :root { color-scheme: dark; }
   body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; box-sizing: border-box;
@@ -61,7 +61,7 @@ function card(title: string, body: Safe) {
   .brand { font: 11px ui-monospace, Menlo, monospace; letter-spacing: .12em; text-transform: uppercase; color: rgba(236,235,228,.4); margin-bottom: 28px; }
 </style>
 </head>
-<body><main><div class="brand">Saturn</div><h1>${title}</h1>${body}</main></body>
+<body><main><div class="brand">Artifact</div><h1>${title}</h1>${body}</main></body>
 </html>`;
 }
 

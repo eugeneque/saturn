@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-/// Saturn Wiki — базы знаний проекта или пространства (как в вебе, saturnweb/src/wiki.js; сервер — saturnadmin/src/wiki.ts).
+/// Artifact Wiki — базы знаний проекта или пространства (как в вебе, saturnweb/src/wiki.js; сервер — saturnadmin/src/wiki.ts).
 /// Вики не входит в синхронизацию профиля (сервер её там пропускает): приложение читает её из `/v1/w/bootstrap`
 /// и сохраняет каждую правку сразу на сервер через `/v1/w/records` — пачкой через 600 мс после последнего изменения.
 struct Wiki: Identifiable, Hashable {
@@ -342,7 +342,7 @@ final class WikiStore: ObservableObject {
     private var seq: [String: Int] = [:]
 
     private func save(_ kind: String, id: String, data: [String: Any], sort: Double, then: (() -> Void)? = nil) {
-        guard let a = auth() else { error = "Войдите в аккаунт Saturn, чтобы править вики"; return }
+        guard let a = auth() else { error = "Войдите в аккаунт Artifact, чтобы править вики"; return }
         let n = (seq[id] ?? 0) + 1
         seq[id] = n
         Task {
@@ -390,7 +390,7 @@ final class WikiStore: ObservableObject {
         } catch { self.error = "Не удалось загрузить картинку"; return nil }
     }
 
-    /// Картинка вики: файлы Saturn (/v1/f/…) отдаются только с токеном.
+    /// Картинка вики: файлы Artifact (/v1/f/…) отдаются только с токеном.
     private var images: [String: NSImage] = [:]
     func image(_ src: String) async -> NSImage? {
         if let i = images[src] { return i }
@@ -412,7 +412,7 @@ final class WikiStore: ObservableObject {
     }
 }
 
-/// JSON-запрос к серверу Saturn с токеном аккаунта — для разделов, которые работают напрямую с сервером (вики, корзина).
+/// JSON-запрос к серверу Artifact с токеном аккаунта — для разделов, которые работают напрямую с сервером (вики, корзина).
 enum SaturnServer {
     static func json(_ method: String, _ path: String, _ body: [String: Any]?, token: String) async throws -> [String: Any] {
         guard let url = URL(string: path, relativeTo: AccountAPI.server) else { throw AccountAPI.Failure(message: "Неверный адрес", status: 0) }
@@ -427,7 +427,7 @@ enum SaturnServer {
         }
         let data: Data, response: URLResponse
         do { (data, response) = try await URLSession.shared.data(for: req) }
-        catch { throw AccountAPI.Failure(message: "Нет связи с сервером Saturn", status: 0) }
+        catch { throw AccountAPI.Failure(message: "Нет связи с сервером Artifact", status: 0) }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         guard (200..<300).contains(status) else { throw AccountAPI.Failure(message: json["error"] as? String ?? "Сервер ответил \(status)", status: status) }

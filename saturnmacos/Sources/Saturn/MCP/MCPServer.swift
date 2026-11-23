@@ -1,14 +1,14 @@
 import Foundation
 
-/// `Saturn --mcp` — MCP-сервер по stdio (JSON-RPC построчно). Даёт агентам доступ к базе текущего профиля.
-/// Запись разрешается отдельным переключателем на странице «Saturn MCP».
+/// `Artifact --mcp` — MCP-сервер по stdio (JSON-RPC построчно). Даёт агентам доступ к базе текущего профиля.
+/// Запись разрешается отдельным переключателем на странице «Artifact MCP».
 enum MCPServer {
     static let version = "0.2.0"
 
     static func run() {
         guard let id = AppPaths.currentProfileID ?? AppPaths.loadProfiles().first?.id,
               let db = try? SQLite(path: AppPaths.profileDirectory(id).appendingPathComponent("saturn.sqlite").path) else {
-            FileHandle.standardError.write(Data("Saturn: профиль не найден — откройте приложение хотя бы раз.\n".utf8))
+            FileHandle.standardError.write(Data("Artifact: профиль не найден — откройте приложение хотя бы раз.\n".utf8))
             exit(1)
         }
         Schema.migrate(db)
@@ -27,8 +27,8 @@ enum MCPServer {
                 reply(rid, result: [
                     "protocolVersion": params["protocolVersion"] as? String ?? "2025-06-18",
                     "capabilities": ["tools": [String: Any]()],
-                    "serverInfo": ["name": "saturn", "version": version],
-                    "instructions": "Saturn — личная база знаний пользователя: пространства, папки и страницы. Ищите через search, читайте через read_page.",
+                    "serverInfo": ["name": "artifact", "version": version],
+                    "instructions": "Artifact — личная база знаний пользователя: пространства, папки и страницы. Ищите через search, читайте через read_page.",
                 ])
             case "ping":
                 reply(rid, result: [:])
@@ -76,10 +76,10 @@ enum MCPServer {
     }
 
     private static func call(_ name: String, _ a: [String: Any], db: SQLite) -> (String, Bool) {
-        if setting(db, "mcp.enabled") == "0" { return ("Доступ агентов к Saturn выключен в приложении.", false) }
+        if setting(db, "mcp.enabled") == "0" { return ("Доступ агентов к Artifact выключен в приложении.", false) }
         let writes = ["create_page", "append_to_page"].contains(name)
         if writes && setting(db, "mcp.write") != "1" {
-            return ("Запись запрещена. Пользователь может разрешить её в Saturn → Saturn MCP.", false)
+            return ("Запись запрещена. Пользователь может разрешить её в Artifact → Artifact MCP.", false)
         }
         switch name {
         case "list_spaces":

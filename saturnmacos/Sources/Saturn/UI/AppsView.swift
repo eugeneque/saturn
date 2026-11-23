@@ -32,7 +32,7 @@ struct AppsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 SectionHeader(label: "Интеграции", title: "Приложения",
-                              subtitle: "Подключите сервисы, чтобы Saturn мог работать с вашими данными: модели, почта и заметки из других приложений.")
+                              subtitle: "Подключите сервисы, чтобы Artifact мог работать с вашими данными: модели, почта и заметки из других приложений.")
                 search
                 filters
                 if query.isEmpty && tab == .overview && category == nil {
@@ -475,7 +475,7 @@ private struct ConnectorDetail: View {
                     }
                 }
             }
-            Text("«Всегда спрашивать» — Saturn попросит подтверждение перед запуском. Отключённые действия не показываются в меню «Обработать» на странице.")
+            Text("«Всегда спрашивать» — Artifact попросит подтверждение перед запуском. Отключённые действия не показываются в меню «Обработать» на странице.")
                 .font(Theme.text(11.5)).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
         }
     }

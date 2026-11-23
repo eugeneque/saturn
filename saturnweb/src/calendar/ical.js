@@ -1,4 +1,4 @@
-// iCalendar (RFC 5545): разбор VEVENT, разворот повторов и одно событие Saturn в .ics.
+// iCalendar (RFC 5545): разбор VEVENT, разворот повторов и одно событие Artifact в .ics.
 // Перенос ICS из Calendar/CalDAV.swift. Повторы считаются в «настенном» времени пояса события —
 // так переход на летнее время не сдвигает встречу.
 
@@ -217,7 +217,7 @@ function fold(line) {
   return out;
 }
 
-/** Одно событие из календаря Saturn: время — в UTC, событие на весь день — датами. */
+/** Одно событие из календаря Artifact: время — в UTC, событие на весь день — датами. */
 export function eventICS({ uid, title, start, end, allDay, notes, url }) {
   const s = new Date(start), e = new Date(end);
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Saturn//Saturn//RU', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT', `UID:${uid}`, `DTSTAMP:${utc(new Date())}`];

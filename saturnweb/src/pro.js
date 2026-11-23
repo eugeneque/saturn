@@ -1,4 +1,4 @@
-// Saturn Pro — как UI/ProView.swift: тарифы и текущий план. Магазина пока нет, поэтому цены нет:
+// Artifact Pro — как UI/ProView.swift: тарифы и текущий план. Магазина пока нет, поэтому цены нет:
 // пока MONTHLY_PRICE не задана, у Pro написано «Скоро», а переключатель «Год» спрятан.
 import { useState } from '../vendor/preact-htm.js';
 import { isPro, refresh, useAccount } from './account.js';
@@ -7,9 +7,9 @@ import { alertBox, html, Icon } from './ui.js';
 const MONTHLY_PRICE = null; // ₽ в месяц
 const YEARLY_DISCOUNT = 15;
 
-const FREE = ['Пространства, страницы и редактор', 'Почта и календарь', 'Свои модели и ключи', 'Saturn MCP для чтения'];
-const PRO = ['Всё из бесплатного', 'Модели Saturn без своего ключа', 'Записи встреч: расшифровка и саммари', 'Больше почтовых ящиков и календарей',
-  'Синхронизация в браузере и на всех устройствах', 'Saturn MCP с записью для агентов'];
+const FREE = ['Пространства, страницы и редактор', 'Почта и календарь', 'Свои модели и ключи', 'Artifact MCP для чтения'];
+const PRO = ['Всё из бесплатного', 'Модели Artifact без своего ключа', 'Записи встреч: расшифровка и саммари', 'Больше почтовых ящиков и календарей',
+  'Синхронизация в браузере и на всех устройствах', 'Artifact MCP с записью для агентов'];
 
 const price = (yearly) => MONTHLY_PRICE == null ? null : `${Math.round(MONTHLY_PRICE * (yearly ? 1 - YEARLY_DISCOUNT / 100 : 1))} ₽`;
 
@@ -50,7 +50,7 @@ export function ProView() {
       <${Plan} pro title="Pro" amount=${price(yearly) || 'Скоро'} note=${MONTHLY_PRICE == null ? '' : '/мес'} badge=${pro ? 'Текущий' : 'Популярный'}
         blurb="Для тех, кто держит в голове слишком много." features=${PRO}>
         <button class="plan-cta dark" disabled=${pro}
-          onClick=${() => alertBox('Скоро', 'Магазин Saturn Pro появится в одном из следующих обновлений. А пока Pro можно получить, записавшись на тестирование.')}>${pro ? 'Pro активен' : 'Оформить Pro'}</button>
+          onClick=${() => alertBox('Скоро', 'Магазин Artifact Pro появится в одном из следующих обновлений. А пока Pro можно получить, записавшись на тестирование.')}>${pro ? 'Pro активен' : 'Оформить Pro'}</button>
       <//>
     </div>
     <div class="plan-status"><span class="muted">${status}</span><button class="btn small" onClick=${refresh}>Обновить статус</button></div>

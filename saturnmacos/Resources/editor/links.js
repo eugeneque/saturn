@@ -1,5 +1,5 @@
 // Ссылки как в Notion: три вида — обычная ссылка, упоминание (значок сервиса + «Сервис: название»)
-// и закладка с большим превью. Метаданные страницы (заголовок, картинку, значок) достаёт Saturn — см. LinkPreview.swift.
+// и закладка с большим превью. Метаданные страницы (заголовок, картинку, значок) достаёт Artifact — см. LinkPreview.swift.
 (function () {
   const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const URL_RE = /^https?:\/\/[^\s<>"]+$/i;
@@ -19,7 +19,7 @@
 
   const STYLES = [['link', 'Ссылка'], ['mention', 'Упоминание'], ['preview', 'Превью']];
 
-  // MARK: - Метаданные от Saturn
+  // MARK: - Метаданные от Artifact
 
   let post = () => {};
   const waiting = new Map();

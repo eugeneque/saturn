@@ -11,7 +11,7 @@ cd /opt/saturn/app/deploy
 docker compose logs --tail 30 saturnadmin
 ```
 
-Искать последнюю строку `[mail] → почта: 123456 — код входа в Saturn`.
+Искать последнюю строку `[mail] → почта: 123456 — код входа в Artifact`.
 
 **С Мака по SSH** (когда ключ этого Мака будет в `/home/deploy/.ssh/authorized_keys`):
 
@@ -25,7 +25,7 @@ ssh deploy@139.100.236.186 'cd /opt/saturn/app/deploy && docker compose logs --t
 
 ```
 SMTP_URL=smtps://имя%40yandex.ru:пароль_приложения@smtp.yandex.ru:465
-MAIL_FROM=Saturn <имя@yandex.ru>
+MAIL_FROM=Artifact <имя@yandex.ru>
 ```
 
 `@` в логине — `%40`. Адрес в `MAIL_FROM` должен совпадать с логином, иначе Яндекс отклонит письмо.

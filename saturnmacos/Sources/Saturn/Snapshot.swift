@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// `Saturn --snapshot <папка>` — рендерит чёлку и маскота во всех состояниях в PNG (для разработки без записи экрана).
-/// `Saturn --icon <файл.png>` — иконка приложения 1024×1024.
+/// `Artifact --snapshot <папка>` — рендерит чёлку и маскота во всех состояниях в PNG (для разработки без записи экрана).
+/// `Artifact --icon <файл.png>` — иконка приложения 1024×1024.
 @MainActor
 enum Snapshot {
     static func run(to dir: URL, hub: ActivityHub) {
@@ -206,7 +206,7 @@ enum Snapshot {
                 .fill(Color.white)
                 .frame(width: 824, height: 824)
                 .shadow(color: .black.opacity(0.18), radius: 18, y: 12)
-            SaturnBrandMark(size: 590, color: Color(hex: 0x202020))
+            ArtifactBrandMark(size: 700, color: Color(hex: 0x202020))
         }
         .frame(width: 1024, height: 1024)
         let r = ImageRenderer(content: view)
@@ -220,7 +220,7 @@ enum Snapshot {
                    spin: mood == .working ? 1.2 : 0.9)
     }
 
-    /// `Saturn --widgets <папка>` — все виджеты во всех размерах: по листу на стиль.
+    /// `Artifact --widgets <папка>` — все виджеты во всех размерах: по листу на стиль.
     static func widgets(to dir: URL, profiles: ProfileStore, mail: MailCenter, calendars: CalendarCenter, workspace: Workspace, hub: ActivityHub) {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         // Погода и курсы приходят из сети — ждём их до 20 секунд.
@@ -276,7 +276,7 @@ enum Snapshot {
         }
         return CalendarCenter(preview: [
             event("Планёрка", -90, 30, "#30D158", "Переговорная 3"),
-            event("Демо Saturn", 5, 60, "#0A84FF", link: "https://telemost.yandex.ru/j/1"),
+            event("Демо Artifact", 5, 60, "#0A84FF", link: "https://telemost.yandex.ru/j/1"),
             event("Ревью виджетов", 120, 30, "#FF9F0A", "Телемост", link: "https://telemost.yandex.ru/j/2"),
             event("Спринт", 200, 60, "#BF5AF2", "Видеозвонок"),
             event("Созвон с дизайном", 260, 30, "#FF453A"),
@@ -292,7 +292,7 @@ enum Snapshot {
 }
 
 extension Snapshot {
-    /// `Saturn --snapshot-tasks <папка>` — доска задач проекта с демо-данными (светлая и тёмная тема).
+    /// `Artifact --snapshot-tasks <папка>` — доска задач проекта с демо-данными (светлая и тёмная тема).
     static func tasks(to dir: URL) {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("saturn-tasks-\(UUID().uuidString)")

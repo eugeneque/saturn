@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Сайдбар в двух режимах, как в вебе (saturnweb/src/sidebar.js).
 /// Пространство: плашка пространства (по клику — панель переключения, ⌃1…⌃9 — сразу), поиск, «Общее» (главная, почта,
-/// календарь, настройки пространства; в «⋯» — встречи, приложения, Saturn MCP, «Что нового?»), проекты, страницы, события.
+/// календарь, настройки пространства; в «⋯» — встречи, приложения, Artifact MCP, «Что нового?»), проекты, страницы, события.
 /// Проект: открыта страница проекта — плашка проекта (цветная буква, название, код) с выходом в пространство,
 /// меню проекта и только его структура папок и страниц.
 /// Любой пункт и группу можно спрятать (правый клик или «Настроить сайдбар») — выбор хранится в `SidebarPrefs`.
@@ -265,17 +265,17 @@ struct Sidebar: View {
                 Menu {
                     Button("Встречи") { workspace.open(.meetings(nil)) }
                     Button("Приложения") { workspace.open(.apps) }
-                    Button("Saturn MCP") { workspace.open(.mcp) }
+                    Button("Artifact MCP") { workspace.open(.mcp) }
                     Divider()
                     Button(unseen ? "Что нового? •" : "Что нового?") { workspace.open(.whatsNew) }
-                    Button("Настройки Saturn") { workspace.open(.settings) }
+                    Button("Настройки Artifact") { workspace.open(.settings) }
                     Button("Настроить сайдбар…", action: customize)
                 } label: {
                     Image(systemName: "ellipsis").font(.system(size: 12, weight: .semibold))
                         .overlay(alignment: .topTrailing) { if unseen { Circle().fill(Theme.accent(planet)).frame(width: 5, height: 5).offset(x: 3, y: -2) } }
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help("Ещё: встречи, приложения, Saturn MCP")
+                .help("Ещё: встречи, приложения, Artifact MCP")
             }
             if !prefs.folded(.general) {
                 Group {
@@ -301,7 +301,7 @@ struct Sidebar: View {
         }
     }
 
-    /// Участники, доступы к проектам и запреты Saturn MCP настраиваются в веб-версии — там они видны всем участникам.
+    /// Участники, доступы к проектам и запреты Artifact MCP настраиваются в веб-версии — там они видны всем участникам.
     private func openWebSettings(_ s: Space) { settingsSpace = s.id }
 
     /// Поиск в духе панели команд: тихая плашка с подсказкой ⌘K, по ⌘K — фокус сюда.
@@ -615,7 +615,7 @@ struct Sidebar: View {
         Button { workspace.open(.pro) } label: {
             Moment(radius: 10) {
                 HStack(spacing: 0) {
-                    Text("Saturn ").font(Theme.display(15)).foregroundStyle(.white)
+                    Text("Artifact ").font(Theme.display(15)).foregroundStyle(.white)
                     Text("Pro").font(Theme.display(15)).italic().foregroundStyle(.white)
                     Spacer()
                     Text("ИИ и синхронизация").font(Theme.text(11)).foregroundStyle(.white.opacity(0.6))

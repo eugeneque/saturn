@@ -1,4 +1,4 @@
-// Saturn Wiki — конструктор вики-систем. Отдельно от «Документации» (страницы редактора) и от задач.
+// Artifact Wiki — конструктор вики-систем. Отдельно от «Документации» (страницы редактора) и от задач.
 // Вики (kind = wiki) — сайт базы знаний в проекте или пространстве; её страницы (kind = wikiPage) — статьи
 // из простых блоков: текст, заголовки, списки, цитаты, выноски, код, иллюстрации, разделители, FAQ и карточки
 // ссылок на другие страницы вики. Виджетов и комментариев на вики нет: сервер пропускает только эти блоки
@@ -16,7 +16,7 @@ const text = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, ma
 const line = (v: unknown, max: number) => text(v, max).replace(/[\r\n]+/g, ' ').trim();
 const id = (v: unknown) => line(v, 64) || Math.random().toString(36).slice(2, 12);
 
-/** Иллюстрации — только файлы Saturn или внешние https/http-адреса; javascript:, data: и прочее не пропускаем. */
+/** Иллюстрации — только файлы Artifact или внешние https/http-адреса; javascript:, data: и прочее не пропускаем. */
 export function safeImage(v: unknown): string {
     const url = line(v, 2000);
     if (/^\/v1\/f\/[\w-]+$/.test(url)) return url;

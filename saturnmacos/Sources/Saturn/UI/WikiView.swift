@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Saturn Wiki в приложении — как в вебе (saturnweb/src/wiki.js): список вики проекта или пространства, главная вики
+/// Artifact Wiki в приложении — как в вебе (saturnweb/src/wiki.js): список вики проекта или пространства, главная вики
 /// с поиском и фильтром по тегам, дерево разделов слева, статья из блоков и её правка. Ссылки на страницы вики —
 /// [текст](wiki:id); у статьи видно, кто на неё ссылается. Данные — `WikiStore` (напрямую с сервером).
 struct WikiRouteView: View {
@@ -13,7 +13,7 @@ struct WikiRouteView: View {
     var body: some View {
         Group {
             if !store.loaded && account.syncAuth == nil {
-                note("Вики хранится на сервере Saturn", "Войдите в аккаунт, чтобы читать и править вики.")
+                note("Вики хранится на сервере Artifact", "Войдите в аккаунт, чтобы читать и править вики.")
             } else if !store.loaded {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -120,7 +120,7 @@ private struct WikiHubView: View {
         let list = store.wikis(space: spaceID, project: project?.id)
         WikiScroll {
             VStack(alignment: .leading, spacing: 14) {
-                MonoLabel("Saturn Wiki · \(name)")
+                MonoLabel("Artifact Wiki · \(name)")
                 SerifTitle("Вики", italic: "", size: 38)
                 Text("Базы знаний \(project == nil ? "пространства" : "проекта"): руководства, справка и ответы на частые вопросы. Отдельно от документации и задач.")
                     .font(Theme.text(14)).foregroundStyle(Theme.muted).frame(maxWidth: 620, alignment: .leading)
@@ -345,7 +345,7 @@ private struct WikiHome: View {
         return WikiScroll {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    MonoLabel("Saturn Wiki")
+                    MonoLabel("Artifact Wiki")
                     Spacer()
                     if wiki.readOnly {
                         Label("Только чтение", systemImage: "eye").font(Theme.text(12)).foregroundStyle(Theme.muted)
@@ -453,7 +453,7 @@ private struct WikiMeta: View {
     }
 }
 
-/// Картинка вики с загрузкой через токен (файлы Saturn) или по прямой ссылке.
+/// Картинка вики с загрузкой через токен (файлы Artifact) или по прямой ссылке.
 struct WikiImage: View {
     let src: String
     @State private var image: NSImage?

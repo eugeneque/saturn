@@ -212,7 +212,7 @@ struct ProjectSettingsSheet: View {
     }
 
     private func save() async {
-        guard let token = account.syncAuth?.token else { error = "Войдите в аккаунт Saturn — настройки проекта хранятся на сервере."; return }
+        guard let token = account.syncAuth?.token else { error = "Войдите в аккаунт Artifact — настройки проекта хранятся на сервере."; return }
         saving = true; defer { saving = false }
         do {
             try await library.saveProjectConfig(project, draft.patch, token: token)

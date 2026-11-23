@@ -13,7 +13,7 @@ import { cleanWiki, cleanWikiPage, WIKI_KINDS } from './wiki.ts';
 import { categoryOf, checkWorkItem, cleanProjectConfig, configChanged, deliver, fieldChanges, knownStatus, STATUSES, webhookLog } from './workitems.ts';
 
 /**
- * Данные веб-версии Saturn: то, что в macOS лежит в базе профиля (Data/Library.swift), здесь — на сервере,
+ * Данные веб-версии Artifact: то, что в macOS лежит в базе профиля (Data/Library.swift), здесь — на сервере,
  * по пользователю. Страницы — своя таблица (поиск, задачи, MCP), остальное — записи «вид + id + JSON».
  */
 db.exec(`
@@ -1247,7 +1247,7 @@ ws.on('POST', '/v1/w/pages/:id/share', c => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'Укажите корректную почту');
     if (email === user.email.toLowerCase()) throw new HttpError(400, 'Это ваша страница');
     const target = one<{id: string}>('SELECT id FROM users WHERE lower(email) = ?', email);
-    if (!target) throw new HttpError(404, 'Пользователь с такой почтой не зарегистрирован в Saturn');
+    if (!target) throw new HttpError(404, 'Пользователь с такой почтой не зарегистрирован в Artifact');
     if (target.id === owner) throw new HttpError(400, 'Это ваша страница');
     run('INSERT OR IGNORE INTO w_page_shares (owner_id, page_id, user_id, created_at) VALUES (?, ?, ?, ?)', owner, id, target.id, Date.now());
     touch([owner, target.id]);
@@ -1435,12 +1435,12 @@ ws.on('POST', '/v1/w/secrets', (c) => {
     json(c.res, 200, { ok: true, secretAt });
 });
 
-/** Пароль ящика или ключ модели — только приложениям Saturn (macOS…): им нужен сам пароль, чтобы ходить в почту. */
+/** Пароль ящика или ключ модели — только приложениям Artifact (macOS…): им нужен сам пароль, чтобы ходить в почту. */
 const NATIVE = new Set(['macos', 'ios', 'android', 'windows']);
 ws.on('POST', '/v1/w/secrets/reveal', (c) => {
     const user = member(c);
     const session = findSession(bearer(c.req.headers.authorization), 'app');
-    if (!session || !NATIVE.has(session.platform)) throw new HttpError(403, 'Пароли выдаются только приложениям Saturn');
+    if (!session || !NATIVE.has(session.platform)) throw new HttpError(403, 'Пароли выдаются только приложениям Artifact');
     json(c.res, 200, { value: secret(user.id, secretKey(c.body.key)) });
 });
 
@@ -1685,7 +1685,7 @@ ws.on('POST', '/v1/w/projects/:id/webhooks/test', async c => {
     const { p, user } = managedProject(c);
     const hook = str(c.body.hookId, 40);
     if (!p.webhooks?.some((w: any) => w.id === hook)) throw new HttpError(404, 'Вебхук не найден — сохраните его');
-    const [status] = await deliver(p, 'ping', { actor: user.id, message: 'Проверка вебхука Saturn' }, hook);
+    const [status] = await deliver(p, 'ping', { actor: user.id, message: 'Проверка вебхука Artifact' }, hook);
     json(c.res, 200, { status });
 });
 
@@ -1894,7 +1894,7 @@ ws.on('GET', '/v1/w/join/:token', c => {
     });
 });
 
-/** Пришёл по приглашению — значит, допущен в Saturn: заявку в бету одобряем сразу. */
+/** Пришёл по приглашению — значит, допущен в Artifact: заявку в бету одобряем сразу. */
 function admitByInvite(userId: string, userEmail: string, linkId: string) {
     if (isAdminEmail(userEmail) || betaRequest(userId)?.status === 'approved') return;
     setBetaStatus(userId, 'approved', 'invite:' + linkId);

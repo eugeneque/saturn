@@ -663,7 +663,7 @@ private struct TodayMark: View {
     }
 }
 
-// MARK: - Saturn
+// MARK: - Artifact
 
 struct SaturnWidget: View {
     @EnvironmentObject var hub: ActivityHub
@@ -678,7 +678,7 @@ struct SaturnWidget: View {
                 Theme.space
                 mascot.padding(.bottom, 18)
                 VStack(alignment: .leading, spacing: 2) {
-                    WidgetCaption("Saturn", signal: hub.task != nil, icon: true)
+                    WidgetCaption("Artifact", signal: hub.task != nil, icon: true)
                     Text(hub.mood.line).font(Theme.text(11.5)).foregroundStyle(palette.secondary).lineLimit(1)
                 }
                 .padding(14)
@@ -689,7 +689,7 @@ struct SaturnWidget: View {
                     .frame(width: size == .wide ? 230 : 170)
                     .background(Theme.space)
                 VStack(alignment: .leading, spacing: 8) {
-                    WidgetCaption("Saturn", trailing: hub.activeSource, signal: hub.task != nil, icon: true)
+                    WidgetCaption("Artifact", trailing: hub.activeSource, signal: hub.task != nil, icon: true)
                     Spacer(minLength: 0)
                     Text(hub.mood.line).font(.system(size: 17, weight: .semibold, design: .rounded)).foregroundStyle(palette.primary).lineLimit(2)
                     if let task = hub.task {

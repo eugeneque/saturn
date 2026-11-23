@@ -2,7 +2,7 @@
 # Готовит локальные модели для встреч в ./vendor (один раз, потом только проверяет):
 # расшифровка — whisper-cli из whisper.cpp + large-v3-turbo Q5_0 и детектор речи Silero,
 # саммари — llama-server из llama.cpp + Qwen3-4B-Instruct-2507 Q4_K_M. Обе программы — статически, Metal внутри.
-# Разделение собеседников по голосам — готовая сборка sherpa-onnx (программа + onnxruntime), её модели Saturn докачивает сам.
+# Разделение собеседников по голосам — готовая сборка sherpa-onnx (программа + onnxruntime), её модели Artifact докачивает сам.
 # Те же файлы разворачиваются на сервере веб-версии.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -61,7 +61,7 @@ if [ ! -x "$SHERPA" ]; then
     rm vendor/sherpa/pkg.tar.bz2
 fi
 
-# Сборка приложения моделей не берёт (их скачивает сам Saturn) — без BUNDLE_MODELS=1 только программы.
+# Сборка приложения моделей не берёт (их скачивает сам Artifact) — без BUNDLE_MODELS=1 только программы.
 [ "${BUNDLE_MODELS:-1}" = 1 ] || exit 0
 mkdir -p vendor/models
 fetch ggml-large-v3-turbo-q5_0.bin "$HF/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin" \

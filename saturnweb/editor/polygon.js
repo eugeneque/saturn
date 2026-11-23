@@ -31,7 +31,7 @@
 
   // MARK: - Данные для виджетов
 
-  /** Папки (присылает Saturn): id, name, parent, space, project ('1' у проекта), pages — страниц внутри. */
+  /** Папки (присылает Artifact): id, name, parent, space, project ('1' у проекта), pages — страниц внутри. */
   const Folders = {
     list: [], listeners: new Set(),
     set(list) { this.list = list || []; for (const fn of this.listeners) fn(); },
@@ -100,7 +100,7 @@
 
   // MARK: - Smart Graph: записи проекта и связи между ними
 
-  /** Ссылки из текста страниц (их присылает Saturn): { [pageId]: { pages: [id], tasks: [KEY] } }. */
+  /** Ссылки из текста страниц (их присылает Artifact): { [pageId]: { pages: [id], tasks: [KEY] } }. */
   const graphCache = new Map();
   function graphLinks(ids) {
     const key = ids.slice().sort().join(',');
@@ -647,7 +647,7 @@
       })),
     },
     page: {
-      title: 'Страница', desc: 'Карточка со ссылкой на страницу Saturn', w: 4, h: 2, min: [2, 2],
+      title: 'Страница', desc: 'Карточка со ссылкой на страницу Artifact', w: 4, h: 2, min: [2, 2],
       render(body, w, ctx) {
         const p = w.page && Pages.get(w.page);
         if (!p) {

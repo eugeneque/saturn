@@ -35,7 +35,7 @@ struct AddEventSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
-                MonoLabel("Календарь Saturn")
+                MonoLabel("Календарь Artifact")
                 SerifTitle("Новое", italic: "событие", size: 28)
             }
 
@@ -96,7 +96,7 @@ struct AddEventSheet: View {
                 HStack(spacing: 10) {
                     Text("Также в").font(Theme.text(13)).foregroundStyle(Theme.muted)
                     Picker("", selection: $target) {
-                        Text("Только Saturn").tag("")
+                        Text("Только Artifact").tag("")
                         ForEach(calendars.targets) { Text($0.title).tag($0.id) }
                     }
                     .labelsHidden().frame(maxWidth: 300)
@@ -180,8 +180,8 @@ struct AddEventSheet: View {
                 onDone(result)
                 dismiss()
             } catch {
-                // Событие в Saturn уже есть — не получилось только отправить в интеграцию.
-                self.error = "Событие добавлено в Saturn, но не отправлено: \(error.localizedDescription)"
+                // Событие в Artifact уже есть — не получилось только отправить в интеграцию.
+                self.error = "Событие добавлено в Artifact, но не отправлено: \(error.localizedDescription)"
                 saved = true
                 onDone(EventResult(title: result.title, start: start, end: end, allDay: result.allDay, todos: result.todos,
                                    insertTodos: result.insertTodos, target: nil))

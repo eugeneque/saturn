@@ -5,7 +5,7 @@ import { ICONS } from './icons.js';
 
 export { html, h, render };
 
-// MARK: - Цвета Saturn (Paint в macOS)
+// MARK: - Цвета Artifact (Paint в macOS)
 
 export const PAINTS = {
   agent: { title: 'По агенту', hex: '#1F8A8A' },
@@ -20,7 +20,7 @@ export const PAINTS = {
 };
 export const paintHex = (p) => (PAINTS[p] || PAINTS.sky).hex;
 
-/** Акцент приложения — основной цвет Saturn; «по агенту» — фирменная бирюза, белый — цвет текста. */
+/** Акцент приложения — основной цвет Artifact; «по агенту» — фирменная бирюза, белый — цвет текста. */
 export function accentFor(p) {
   if (p === 'agent' || !p) return '#1F8A8A';
   if (p === 'white') return 'var(--ink)';
@@ -266,11 +266,11 @@ export const Moment = ({ children, class: cls = '', style, corners }) => html`
   </div>`;
 
 /**
- * Маскот Saturn — мягкий шар с кольцом и лицом-точками; глаза смотрят за курсором и моргают.
+ * Маскот Artifact — мягкий шар с кольцом и лицом-точками; глаза смотрят за курсором и моргают.
  * Упрощённая версия Notch/SaturnView.swift: без чёлки, только для экранов приложения.
  */
 export function SaturnMascot({ size = 78, planet = 'sky', ring = 'violet', mood = 'idle' }) {
-  return html`<img src="./assets/brand/saturn-mark.svg" width=${size} height=${size} alt="Saturn" />`;
+  return html`<img src="./assets/brand/artifact-mark.svg" width=${size} height=${size} alt="Artifact" />`;
 }
 
 // MARK: - Аватар профиля

@@ -77,14 +77,14 @@ export function page(title: string, body: Safe, a?: AdminView, active = '', flas
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>${title} · Saturn Admin</title>
+<title>${title} · Artifact Admin</title>
 <link rel="stylesheet" href="/admin/assets/admin.css">
 <script src="/admin/assets/admin.js" defer></script>
 </head>
 <body>
 ${a
         ? html`<header class="top">
-  <a class="brand" href="/admin"><span class="dot"></span>Saturn Admin</a>
+  <a class="brand" href="/admin"><span class="dot"></span>Artifact Admin</a>
   <nav>${nav('/admin/requests', 'requests', 'Заявки', a.waiting)}${nav('/admin/users', 'users', 'Пользователи')}${nav('/admin/audit', 'audit', 'Журнал')}${nav('/admin/db', 'db', 'База данных')}</nav>
   <form method="post" action="/admin/logout" class="who">${csrfField(a)}<span class="muted">${a.email}</span><button class="link">Выйти</button></form>
 </header>`

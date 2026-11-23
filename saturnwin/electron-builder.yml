@@ -1,6 +1,6 @@
 appId: ru.saturn.app
-productName: Saturn
-copyright: Saturn
+productName: Artifact
+copyright: Artifact
 directories:
   output: dist
   buildResources: build
@@ -21,9 +21,9 @@ nsis:
   perMachine: false
   allowToChangeInstallationDirectory: false
   deleteAppDataOnUninstall: false
-  shortcutName: Saturn
+  shortcutName: Artifact
 protocols:
-  - name: Saturn
+  - name: Artifact
     schemes: [saturn]
 # Лента обновлений (latest.yml) лежит рядом с установщиком: /download/win/ на сервере.
 publish:

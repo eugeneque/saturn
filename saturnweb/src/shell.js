@@ -56,8 +56,8 @@ function crumbs(r) {
     case 'calendar': out.push({ title: 'Календарь', icon: 'calendar' }); break;
     case 'meetings': out.push({ title: 'Встречи', icon: 'audio-lines' }); break;
     case 'apps': out.push({ title: 'Приложения', icon: 'puzzle' }); break;
-    case 'mcp': out.push({ title: 'Saturn MCP', icon: 'waypoints' }); break;
-    case 'pro': out.push({ title: 'Saturn Pro', icon: 'sparkles' }); break;
+    case 'mcp': out.push({ title: 'Artifact MCP', icon: 'waypoints' }); break;
+    case 'pro': out.push({ title: 'Artifact Pro', icon: 'sparkles' }); break;
     case 'whatsNew': out.push({ title: 'Что нового?', icon: 'gift' }); break;
     default: out.push({ title: 'Главная', icon: 'house' });
   }

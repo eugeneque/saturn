@@ -50,8 +50,8 @@ struct AISettings: View {
                    "Дата без событий в календаре подсвечивается — по клику её можно добавить. Работает правилами, без модели.", needsModel: false)
             SettingRow(title: "Отправлять в календари интеграций",
                        subtitle: calendars.targets.isEmpty
-                       ? "Подключите Яндекс Календарь или CalDAV в «Приложениях» — события Saturn смогут попадать и туда."
-                       : "События из календаря Saturn — в Яндекс Календарь или другой CalDAV, со ссылкой на заметку.") {
+                       ? "Подключите Яндекс Календарь или CalDAV в «Приложениях» — события Artifact смогут попадать и туда."
+                       : "События из календаря Artifact — в Яндекс Календарь или другой CalDAV, со ссылкой на заметку.") {
                 Picker("", selection: binding(AIPolicy.keys.push, default: AIPolicy.Push.ask.rawValue)) {
                     ForEach(AIPolicy.Push.allCases) { Text($0.title).tag($0.rawValue) }
                 }
@@ -256,7 +256,7 @@ struct AIBanner: View {
         switch models.phase {
         case .missing: return "Саммари встреч, задачи из контекста и даты из разговоров работают на локальной модели (\(ModelStore.bytes(ModelStore.totalSize))). Загрузка — в Настройках → «Автоматизация и ИИ»."
         case .downloading: return "Можно работать дальше — загрузка идёт в фоне."
-        case .downloaded: return "Активируйте её — и Saturn начнёт собирать задачи и даты из заметок и встреч."
+        case .downloaded: return "Активируйте её — и Artifact начнёт собирать задачи и даты из заметок и встреч."
         case .activating: return "Пробный запуск, пара секунд."
         case .active: return ""
         case .failed(let e): return e

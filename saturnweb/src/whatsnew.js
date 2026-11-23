@@ -29,7 +29,7 @@ export function WhatsNewView({ focus }) {
     <header class="wn-head">
       <div class="grow">
         <h1>Что нового?</h1>
-        <p>Новые функции, улучшения и исправления Saturn.</p>
+        <p>Новые функции, улучшения и исправления Artifact.</p>
         <button class="wn-replay" onClick=${() => setTake(take + 1)}><${Icon} name="play" /> Показать презентацию ${latest.version}</button>
       </div>
       <${GiftSketch} />
@@ -47,10 +47,10 @@ const SPAN = { small: [1, 1], wide: [2, 1], tall: [1, 2], large: [2, 2] };
 function Keynote({ release }) {
   return html`<div class="keynote">
     <div class="kn-tile kn-hero" style=${{ '--d': '0s' }}>
-      <${Moment} corners=${['Saturn', dateTitle(release), '']}>
+      <${Moment} corners=${['Artifact', dateTitle(release), '']}>
         <div class="kn-hero-body">
           <div class="mono" style="color:rgba(255,255,255,.6)">Что нового</div>
-          <div class="kn-version">Saturn <em>${release.version}</em></div>
+          <div class="kn-version">Artifact <em>${release.version}</em></div>
           <div class="kn-sub">${release.title}</div>
         </div>
       <//>

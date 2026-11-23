@@ -12,7 +12,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: return "Общее"
         case .profile: return "Профиль"
-        case .saturn: return "Saturn"
+        case .saturn: return "Artifact"
         case .ai: return "Автоматизация и ИИ"
         case .models: return "Модели"
         case .mail: return "Почта"
@@ -177,7 +177,7 @@ private struct GeneralSettings: View {
                 .labelsHidden().fixedSize()
                 .onChange(of: appearance) { appearance.apply() }
         }
-        SettingRow(title: "Открывать при входе", subtitle: loginError ?? "Saturn запустится вместе с macOS и сразу появится в вырезе.") {
+        SettingRow(title: "Открывать при входе", subtitle: loginError ?? "Artifact запустится вместе с macOS и сразу появится в вырезе.") {
             Toggle("", isOn: Binding(get: { launchAtLogin }, set: { on in
                 do {
                     if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
@@ -220,11 +220,11 @@ private struct ProfileSettings: View {
                 }
             }
         }
-        SettingRow(title: "Никнейм", subtitle: nicknameSaved ? "Сохранено" : account.error ?? "Ваш адрес в Saturn. Латиница, цифры, точка и подчёркивание.") {
+        SettingRow(title: "Никнейм", subtitle: nicknameSaved ? "Сохранено" : account.error ?? "Ваш адрес в Artifact. Латиница, цифры, точка и подчёркивание.") {
             TextField("", text: $nickname, prompt: Text("nickname")).textFieldStyle(.roundedBorder).frame(width: 240)
                 .onSubmit(saveNickname)
         }
-        SettingRow(title: "Имя", subtitle: "Так Saturn обращается к вам на дашборде.") {
+        SettingRow(title: "Имя", subtitle: "Так Artifact обращается к вам на дашборде.") {
             TextField("", text: $name).textFieldStyle(.roundedBorder).frame(width: 240)
                 .onSubmit { profiles.update { $0.name = name } }
         }
@@ -304,12 +304,12 @@ private struct SaturnSettings: View {
                 .toggleStyle(.switch).labelsHidden()
         }
         SettingRow(title: "Реагировать на агентов",
-                   subtitle: "Saturn следит за Claude Code и Codex только ради настроения — история никуда не сохраняется.") {
+                   subtitle: "Artifact следит за Claude Code и Codex только ради настроения — история никуда не сохраняется.") {
             Toggle("", isOn: $agents).toggleStyle(.switch).labelsHidden()
                 .onChange(of: agents) { app.setAgentWatching(agents) }
         }
         SettingRow(title: "Предлагать запись встреч",
-                   subtitle: "Когда начинается звонок в Телемосте, Zoom, Discord, Compass или Element, Saturn предложит записать его. Расшифровка — на устройстве, страница появится в пространстве «Встречи».") {
+                   subtitle: "Когда начинается звонок в Телемосте, Zoom, Discord, Compass или Element, Artifact предложит записать его. Расшифровка — на устройстве, страница появится в пространстве «Встречи».") {
             Toggle("", isOn: $offerMeetings).toggleStyle(.switch).labelsHidden()
         }
         SettingsGroup(title: "Маскот") {
@@ -344,7 +344,7 @@ private struct MailSettings: View {
     @EnvironmentObject var workspace: Workspace
 
     var body: some View {
-        SettingRow(title: "Проверка почты", subtitle: "Каждые 5 минут, пока Saturn запущен. Письма только читаются — на сервере ничего не меняется.") {
+        SettingRow(title: "Проверка почты", subtitle: "Каждые 5 минут, пока Artifact запущен. Письма только читаются — на сервере ничего не меняется.") {
             Button("Проверить сейчас") { mail.syncAll() }.buttonStyle(QuietButtonStyle())
         }
         ForEach(mail.accounts) { a in
@@ -362,7 +362,7 @@ private struct MCPSettings: View {
     @EnvironmentObject var workspace: Workspace
 
     var body: some View {
-        SettingRow(title: "Доступ агентов", subtitle: "MCP-сервер Saturn отвечает агентам только когда включено.") {
+        SettingRow(title: "Доступ агентов", subtitle: "MCP-сервер Artifact отвечает агентам только когда включено.") {
             Toggle("", isOn: Binding(get: { library.setting("mcp.enabled") != "0" }, set: { library.setSetting("mcp.enabled", $0 ? "1" : "0") }))
                 .toggleStyle(.switch).labelsHidden()
         }
@@ -371,7 +371,7 @@ private struct MCPSettings: View {
                 .toggleStyle(.switch).labelsHidden()
         }
         SettingRow(title: "Подключить агента", subtitle: "Команды для Claude Code, Codex и Cursor.") {
-            Button("Saturn MCP") { workspace.open(.mcp) }.buttonStyle(QuietButtonStyle())
+            Button("Artifact MCP") { workspace.open(.mcp) }.buttonStyle(QuietButtonStyle())
         }
     }
 }
@@ -431,7 +431,7 @@ private struct SubscriptionSettings: View {
 
 private struct AboutSettings: View {
     var body: some View {
-        SettingRow(title: "Saturn", subtitle: "Версия \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")") { EmptyView() }
+        SettingRow(title: "Artifact", subtitle: "Версия \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")") { EmptyView() }
         SettingRow(title: "Редактор", subtitle: "Editor.js и его плагины (Apache License 2.0), встроены в приложение и работают без сети.") { EmptyView() }
     }
 }

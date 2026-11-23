@@ -1,7 +1,7 @@
 import AppKit
 
-/// Аккаунт Saturn у текущего профиля: вход по письму (кнопка или код) и подписка.
-/// Saturn в закрытой бете: пока аккаунт не одобрен в админке, вместо приложения — экран входа (`GateView`).
+/// Аккаунт Artifact у текущего профиля: вход по письму (кнопка или код) и подписка.
+/// Artifact в закрытой бете: пока аккаунт не одобрен в админке, вместо приложения — экран входа (`GateView`).
 /// Сеанс и токен подписки — в Связке ключей под "<профиль>/account.*". План профиля (`Profile.plan`)
 /// и доступ выставляются только из проверенного токена: при старте, при смене профиля и при каждом обновлении.
 @MainActor
@@ -142,7 +142,7 @@ final class AccountCenter: ObservableObject {
                     let r: AccountAPI.PollResult = try await AccountAPI.call("POST", "v1/auth/poll", body: self.deviceFields.merging(["poll": poll]) { $1 })
                     guard !Task.isCancelled, let me = r.me else { continue }
                     self.signedIn(me)
-                    // Кнопку могли нажать на телефоне — показываем Saturn.
+                    // Кнопку могли нажать на телефоне — показываем Artifact.
                     NSApp.activate()
                     return
                 } catch let e as AccountAPI.Failure where e.status == 410 || e.status == 403 {
@@ -248,7 +248,7 @@ final class AccountCenter: ObservableObject {
     }
 
     func respondToInvitation(_ id: String, accept: Bool) async throws {
-        guard let auth = syncAuth else { throw AccountAPI.Failure(message: "Войдите в аккаунт Saturn", status: 401) }
+        guard let auth = syncAuth else { throw AccountAPI.Failure(message: "Войдите в аккаунт Artifact", status: 401) }
         struct Response: Decodable { let ok: Bool }
         let _: Response = try await AccountAPI.call("POST", "v1/w/invites/\(id)/respond", body: ["action": accept ? "accept" : "decline"], token: auth.token)
         await refreshInvitations()

@@ -11,7 +11,7 @@ enum Route: Hashable, Codable {
     case tasks
     /// Планирование проекта: диаграмма Ганта и прогноз.
     case planning(String)
-    /// Saturn Wiki: список вики проекта или пространства, главная вики и её страница.
+    /// Artifact Wiki: список вики проекта или пространства, главная вики и её страница.
     case wikis(String)
     case wiki(String)
     case wikiPage(String)

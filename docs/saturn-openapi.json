@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Saturn API",
+    "title": "Artifact API",
     "version": "1.2.0",
     "description": "Схема собирается автоматически из зарегистрированных маршрутов сервера. Интеграции: сервисные токены и OAuth2 (client credentials), выборка рабочих элементов со связями и фильтрами, матрица трассировки, история, вложения, корзина, MCP."
   },
@@ -673,8 +673,8 @@
         "tags": [
           "MCP"
         ],
-        "summary": "Saturn MCP (JSON-RPC по HTTP)",
-        "description": "Saturn MCP по HTTP (Streamable HTTP, ответы обычным JSON). Токен — со страницы «Saturn MCP» (`smcp_…`), не сервисный. Инструменты: страницы — list_spaces, list_pages, search, read_page, create_page, append_to_page; рабочие элементы — list_projects, list_items, get_item, item_history, list_comments, item_pages, create_item, update_item, add_comment, link_page; корзина — list_trash, restore_from_trash. Запись (create_*, update_item, add_comment, link_page, append_to_page, restore_from_trash) — только если пользователь её разрешил; пространства и проекты, закрытые для MCP, скрыты; правила проекта (роли, переходы, обязательные поля) действуют и для агента.",
+        "summary": "Artifact MCP (JSON-RPC по HTTP)",
+        "description": "Artifact MCP по HTTP (Streamable HTTP, ответы обычным JSON). Токен — со страницы «Artifact MCP» (`smcp_…`), не сервисный. Инструменты: страницы — list_spaces, list_pages, search, read_page, create_page, append_to_page; рабочие элементы — list_projects, list_items, get_item, item_history, list_comments, item_pages, create_item, update_item, add_comment, link_page; корзина — list_trash, restore_from_trash. Запись (create_*, update_item, add_comment, link_page, append_to_page, restore_from_trash) — только если пользователь её разрешил; пространства и проекты, закрытые для MCP, скрыты; правила проекта (роли, переходы, обязательные поля) действуют и для агента.",
         "operationId": "post_mcp",
         "parameters": [],
         "responses": {
@@ -7677,7 +7677,7 @@
             }
           },
           "404": {
-            "description": "Пользователь не зарегистрирован в Saturn",
+            "description": "Пользователь не зарегистрирован в Artifact",
             "content": {
               "application/json": {
                 "schema": {
@@ -9275,7 +9275,7 @@
         "tags": [
           "Секреты"
         ],
-        "summary": "Получить секрет (только приложения Saturn)",
+        "summary": "Получить секрет (только приложения Artifact)",
         "description": "Доступно клиентам macos, ios, android, windows.",
         "operationId": "post_w_secrets_reveal",
         "parameters": [],
@@ -11515,7 +11515,7 @@
       },
       "oauth2": {
         "type": "oauth2",
-        "description": "OAuth2, поток client credentials: клиент создаётся в Saturn (POST /v1/w/oauth-clients), access_token живёт 1 час и действует от имени создателя клиента.",
+        "description": "OAuth2, поток client credentials: клиент создаётся в Artifact (POST /v1/w/oauth-clients), access_token живёт 1 час и действует от имени создателя клиента.",
         "flows": {
           "clientCredentials": {
             "tokenUrl": "/v1/oauth/token",

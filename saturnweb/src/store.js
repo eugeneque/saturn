@@ -480,7 +480,7 @@ export function deleteTask(id) {
 }
 export const taskById = (id) => db.tasks.find((t) => t.id === id);
 
-// MARK: - Saturn Wiki
+// MARK: - Artifact Wiki
 // Вики — отдельные от «Документации» и задач сайты базы знаний (saturnadmin/src/wiki.ts): вики проекта или
 // пространства и её страницы из блоков. Комментариев и виджетов на вики нет.
 export const wiki = (id) => db.wikis.find((w) => w.id === id);
@@ -609,7 +609,7 @@ export async function seed(spaces) {
   });
   const ideas = uid();
   ops.push({ kind: 'folder', id: ideas, data: { spaceId: ids[0], parentId: null, name: 'Идеи' }, sort: now });
-  ops.push({ id: uid(), page: { spaceId: ids[0], folderId: null, title: 'Добро пожаловать в Saturn', icon: '👋', content: WELCOME, sort: now / 1000 } });
+  ops.push({ id: uid(), page: { spaceId: ids[0], folderId: null, title: 'Добро пожаловать в Artifact', icon: '👋', content: WELCOME, sort: now / 1000 } });
   ops.push({ id: uid(), page: { spaceId: ids[0], folderId: ideas, title: 'Список чтения', content: READING_LIST, sort: now / 1000 + 1 } });
   DEFAULT_WIDGETS.forEach((k, i) => ops.push({ kind: 'widget', id: uid(), data: { kind: k, span: defaultSize(k), config: k === 'greeting' || k === 'calendar' ? 'color' : 'monochrome' }, sort: i }));
   ops.push({ kind: 'setting', id: 'web.seeded', data: { value: '1' } });

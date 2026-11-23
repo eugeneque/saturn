@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Рисует фон окна установщика (DMG): заголовок «Saturn» и пунктирную стрелку
+# Рисует фон окна установщика (DMG): заголовок «Artifact» и пунктирную стрелку
 # от иконки приложения к папке «Программы». Пишет background.png (1x) и background@2x.png.
 # Координаты иконок задаёт scripts/build-dmg.sh — здесь они должны совпадать.
 import sys
@@ -49,7 +49,7 @@ def render(s):
 
     d = ImageDraw.Draw(img)
     title = font(54 * s, "Bold")
-    d.text((W / 2 * s, 70 * s), "Saturn", font=title, fill=INK, anchor="mm")
+    d.text((W / 2 * s, 70 * s), "Artifact", font=title, fill=INK, anchor="mm")
 
     # Пунктир + стрелка между иконками.
     y = ICON_Y * s
@@ -69,7 +69,7 @@ def render(s):
         sparkle(d, cx * s, cy * s, r * s, SPARK)
 
     hint = font(13 * s, "Regular")
-    d.text((W / 2 * s, 352 * s), "Перетащите Saturn в папку «Программы»", font=hint, fill=ARROW, anchor="mm")
+    d.text((W / 2 * s, 352 * s), "Перетащите Artifact в папку «Программы»", font=hint, fill=ARROW, anchor="mm")
     return img
 
 
