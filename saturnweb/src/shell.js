@@ -97,7 +97,7 @@ function TopBar({ onMenu, sideHidden, onToggleSide, onSearch }) {
   ].filter(Boolean), { align: 'end', width: 200 });
   return html`<div class="topbar">
     <button class="icon-btn menu-toggle" onClick=${onMenu} title="Меню"><${Icon} name="menu" /></button>
-    <button class=${'icon-btn side-toggle' + (sideHidden ? ' on' : '')} onClick=${onToggleSide} title=${sideHidden ? 'Показать сайдбар (⌘\\)' : 'Скрыть сайдбар (⌘\\)'} aria-label="Сайдбар" aria-pressed=${!sideHidden}><${Icon} name="panel-left" /></button>
+    ${sideHidden ? html`<button class="icon-btn side-toggle" onClick=${onToggleSide} title="Показать сайдбар (⌘\\)" aria-label="Показать сайдбар"><${Icon} name="panel-left" /></button>` : null}
     <nav class="crumbs" aria-label="Где вы находитесь">
       ${trail.map((c, i) => html`${i ? html`<${Icon} name="chevron-right" class="crumb-sep" />` : null}
         ${c.route && i < trail.length - 1

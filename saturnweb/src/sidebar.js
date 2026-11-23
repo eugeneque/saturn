@@ -1,11 +1,7 @@
-// Сайдбар в двух режимах.
-// Пространство: вверху — плашка пространства (иконка, название, тип) — по клику панель переключения пространств
-// (⌃1…⌃9 — сразу), поиск, «Общее» (главная, почта, календарь, задачи, настройки пространства; в «⋯» — встречи,
-// приложения, Saturn MCP, «Что нового?»), проекты с цветными значками, страницы пространства, «Сторонние».
-// Проект: открыт проект — вверху плашка проекта (цветная буква, название, код) с выходом в пространство и меню проекта
-// (обзор, задачи, планирование, документация). Сайдбар до «Документации» — только навигация.
-// Документация: отдельный режим (проект или пространство) — кнопка «назад» и дерево папок и страниц.
-// Wiki: открыта вики — свой режим: «назад» к списку вики, главная вики и дерево её разделов.
+// Сайдбар: вверху логотип Saturn и кнопка «скрыть», под ним плашка выбора — проект или всё пространство
+// (там же другие пространства, ⌃1…⌃9). Ниже — «Общее» (главная, почта, календарь; в «⋯» — встречи, приложения,
+// Saturn MCP, «Что нового?»), разделы выбранного проекта или пространства и, в пространстве, список проектов.
+// Документация и Wiki раскрываются деревом прямо на месте — без отдельных экранов сайдбара и кнопок «назад».
 // Любой пункт и группу можно спрятать (правый клик или «Настроить сайдбар»); выбор хранится в аккаунте.
 import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
 import { isPro } from './account.js';
@@ -20,7 +16,7 @@ import { newProjectDialog, removeFolder, spaceSettings, projectSettings, SpaceIc
 import * as S from './store.js';
 import { highlighted, html, Icon, menu, modal, Mono, Moment, popover, promptBox, Toggle } from './ui.js';
 import { activeRoute, open, prune, useWorkspace } from './workspace.js';
-import { hubRoute, newWikiPage, WikiTree } from './wiki.js';
+import { WikiTree } from './wiki.js';
 
 const isOn = (r, type, id) => r.type === type && (id == null || r.id === id);
 
@@ -138,37 +134,51 @@ const people = (n) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'участник
 const orderedSpaces = () => { const all = S.workSpaces(); return [...all.filter((s) => S.spaceType(s) === 'team'), ...all.filter((s) => S.spaceType(s) !== 'team')]; };
 const spaceSub = (s) => (S.spaceType(s) === 'team' ? `Общее · ${people(memberCount(s))}` : 'Личное пространство');
 
-// MARK: - Переключение пространств
+// MARK: - Переключатель: проект или пространство целиком
+
+const plural = (n, one, few, many) => (n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many);
 
 /**
- * Панель пространств вместо выпадающего списка: у каждого — иконка, тип, участники, число проектов и ⌃1…⌃9.
- * Внизу — настройки текущего и создание нового.
+ * Одна плашка вверху сайдбара выбирает, с чем работаем: всё пространство или один из его проектов.
+ * Ниже — другие пространства (⌃1…⌃9), внизу — новый проект, новое пространство и настройки.
  */
-function SpaceSwitcher({ close, pick }) {
+function ContextSwitcher({ close, current, pickSpace, pickWhole, pickProject }) {
   S.useData();
   const [q, setQ] = useState('');
   const act = S.activeSpace();
-  const all = orderedSpaces();
+  const spaces = orderedSpaces();
+  const projects = act ? S.projects(act.id) : [];
   const needle = q.trim().toLowerCase();
-  const list = needle ? all.filter((s) => s.name.toLowerCase().includes(needle)) : all;
-  const groups = [['Общие', list.filter((s) => S.spaceType(s) === 'team')], ['Личные', list.filter((s) => S.spaceType(s) !== 'team')]];
-  const row = (s) => {
-    const n = all.indexOf(s) + 1;
-    const projects = S.projects(s.id).length;
-    return html`<button key=${s.id} class=${'sw-row' + (s.id === act?.id ? ' on' : '')} onClick=${() => { close(); pick(s.id); }}>
-      <${SpaceIcon} s=${s} size=${30} />
-      <span class="grow sw-text"><span class="ellipsis sw-name">${s.name}</span>
-        <span class="ellipsis sw-sub">${spaceSub(s)}${projects ? ` · ${projects} ${projects % 10 === 1 && projects % 100 !== 11 ? 'проект' : projects % 10 >= 2 && projects % 10 <= 4 && (projects % 100 < 10 || projects % 100 >= 20) ? 'проекта' : 'проектов'}` : ''}</span></span>
-      ${s.id === act?.id ? html`<${Icon} name="check" />` : n <= 9 ? html`<kbd class="sw-key">⌃${n}</kbd>` : null}
-    </button>`;
-  };
-  return html`<div class="switcher">
-    ${all.length > 5 ? html`<label class="field sw-search"><${Icon} name="search" /><input value=${q} onInput=${(e) => setQ(e.target.value)} placeholder="Найти пространство" autofocus /></label>` : null}
-    ${groups.map(([title, items]) => items.length ? html`<div class="sw-h">${title}</div>${items.map(row)}` : null)}
-    ${!list.length ? html`<div class="tree-empty" style="padding:8px 10px">Ничего не нашлось</div>` : null}
+  const match = (...t) => !needle || t.some((x) => (x || '').toLowerCase().includes(needle));
+  const ps = projects.filter((p) => match(p.name, p.code));
+  const ss = spaces.filter((s) => match(s.name));
+  const owner = S.isSpaceOwner(act);
+  const limited = !!act?.projects;
+  const choose = (fn) => () => { close(); fn(); };
+  const openTasks = (p) => S.db.tasks.filter((t) => t.projectId === p.id && !t.done && !['failed', 'rejected'].includes(t.status)).length;
+  return html`<div class="switcher ctx-switcher">
+    ${projects.length + spaces.length > 6 ? html`<label class="field sw-search"><${Icon} name="search" /><input value=${q} onInput=${(e) => setQ(e.target.value)} placeholder="Найти проект или пространство" autofocus /></label>` : null}
+    ${act ? html`<div class="sw-h">${act.name}</div>
+      ${!limited && match(act.name, 'всё пространство') ? html`<button class=${'sw-row' + (!current ? ' on' : '')} onClick=${choose(pickWhole)}>
+        <${SpaceIcon} s=${act} size=${26} />
+        <span class="grow sw-text"><span class="ellipsis sw-name">Всё пространство</span><span class="ellipsis sw-sub">Документация, wiki и все проекты</span></span>
+        ${!current ? html`<${Icon} name="check" />` : null}</button>` : null}
+      ${ps.map((p) => { const n = openTasks(p); return html`<button key=${p.id} class=${'sw-row' + (current?.id === p.id ? ' on' : '')} onClick=${choose(() => pickProject(p))}>
+        <${ProjectTile} p=${p} size=${26} />
+        <span class="grow sw-text"><span class="ellipsis sw-name">${p.name}</span><span class="ellipsis sw-sub">${[p.code, n ? `${n} ${plural(n, 'открытая задача', 'открытые задачи', 'открытых задач')}` : 'Нет открытых задач'].filter(Boolean).join(' · ')}</span></span>
+        ${current?.id === p.id ? html`<${Icon} name="check" />` : null}</button>`; })}
+      ${!projects.length && owner ? html`<button class="sw-row sw-muted" onClick=${choose(() => newProjectDialog(act.id, (id) => pickProject(S.folder(id))))}><span class="sw-plus"><${Icon} name="plus" /></span><span class="grow sw-name">Создать первый проект</span></button>` : null}` : null}
+    ${ss.filter((s) => s.id !== act?.id).length ? html`<div class="sw-h">Другие пространства</div>
+      ${ss.filter((s) => s.id !== act?.id).map((s) => { const n = spaces.indexOf(s) + 1; return html`<button key=${s.id} class="sw-row" onClick=${choose(() => pickSpace(s.id))}>
+        <${SpaceIcon} s=${s} size=${26} />
+        <span class="grow sw-text"><span class="ellipsis sw-name">${s.name}</span><span class="ellipsis sw-sub">${spaceSub(s)}</span></span>
+        ${n <= 9 ? html`<kbd class="sw-key">⌃${n}</kbd>` : null}</button>`; })}` : null}
+    ${needle && !ps.length && !ss.length ? html`<div class="tree-empty" style="padding:8px 10px">Ничего не нашлось</div>` : null}
     <div class="sw-foot">
-      ${act ? html`<button class="sw-act" onClick=${() => { close(); spaceSettings(act.id); }}><${Icon} name="settings" />${S.isSpaceOwner(act) ? 'Настройки пространства' : 'О пространстве'}</button>` : null}
-      <button class="sw-act" onClick=${() => { close(); newSpaceDialog(pick); }}><${Icon} name="plus" />Новое пространство</button>
+      ${act && owner ? html`<button class="sw-act" onClick=${choose(() => newProjectDialog(act.id, (id) => pickProject(S.folder(id))))}><${Icon} name="kanban" />Новый проект</button>` : null}
+      <button class="sw-act" onClick=${choose(() => newSpaceDialog(pickSpace))}><${Icon} name="plus" />Новое пространство</button>
+      ${current ? html`<button class="sw-act" onClick=${choose(() => projectSettings(current.id))}><${Icon} name="settings" />Настройки проекта</button>`
+        : act ? html`<button class="sw-act" onClick=${choose(() => spaceSettings(act.id))}><${Icon} name="settings" />${owner ? 'Настройки пространства' : 'О пространстве'}</button>` : null}
     </div>
   </div>`;
 }
@@ -325,12 +335,36 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
       ${!folders.length && !pages.length ? html`<div class="tree-empty" style=${{ paddingLeft: depth * 16 + 24 + 'px' }}>Внутри пока пусто</div>` : null}`;
   }
 
-  // Проект, в котором открыта страница или папка: сайдбар показывает только его.
+  // Где мы по маршруту: проект открытой страницы, папки, задач или вики — или пространство целиком.
   const wikiNow = route.type === 'wiki' ? S.wiki(route.id) : route.type === 'wikiPage' ? S.wiki(S.wikiPage(route.id)?.wikiId) : null;
   const routeFolder = ['folder', 'tasks', 'planning', 'docs', 'wikis'].includes(route.type) ? route.id : route.type === 'page' ? S.page(route.id)?.folderId : wikiNow?.projectId || null;
   const project = routeFolder ? S.projectOf(routeFolder) : null;
-  // Документация — отдельный режим: страницы, обычные папки, корень документации проекта или пространства.
-  const docsMode = route.type === 'space' || route.type === 'docs' || route.type === 'page' || (route.type === 'folder' && S.folder(route.id)?.type !== 'project');
+  // Маршрут внутри пространства, но вне проектов (документация, вики, страницы пространства) — контекст «всё пространство».
+  const spaceScoped = !project && ['space', 'page', 'folder', 'docs', 'wikis', 'wiki', 'wikiPage'].includes(route.type);
+  // Документация: корень проекта или пространства, его страницы и обычные папки.
+  const inDocs = route.type === 'space' || route.type === 'docs' || route.type === 'page' || (route.type === 'folder' && S.folder(route.id)?.type !== 'project');
+
+  // Выбранный проект держится и на общих экранах (главная, почта, календарь), пока не выберут другой контекст.
+  const [pinned, setPinnedState] = useState(() => { try { return localStorage.getItem('saturn.sideProject') || ''; } catch { return ''; } });
+  const setPinned = (id) => { setPinnedState(id || ''); try { localStorage.setItem('saturn.sideProject', id || ''); } catch {} };
+  useEffect(() => { if (project) setPinned(project.id); else if (spaceScoped) setPinned(''); }, [project?.id, spaceScoped]);
+  const pinnedProject = pinned ? S.folder(pinned) : null;
+  const ctx = project || (!spaceScoped && pinnedProject?.type === 'project' && pinnedProject.spaceId === act?.id ? pinnedProject : null);
+
+  // Раскрытые разделы «Документация» и «Wiki» (ключ — раздел и проект/пространство); текущий раскрывается сам.
+  const [sections, setSections] = useState(() => { try { return new Set(JSON.parse(localStorage.getItem('saturn.sideSections') || '[]')); } catch { return new Set(); } });
+  const setSection = (key, on) => setSections((prev) => {
+    if (prev.has(key) === on) return prev;
+    const next = new Set(prev); on ? next.add(key) : next.delete(key);
+    try { localStorage.setItem('saturn.sideSections', JSON.stringify([...next])); } catch {}
+    return next;
+  });
+  const ctxId = ctx?.id || act?.id;
+  useEffect(() => {
+    if (!ctxId) return;
+    if (inDocs) setSection('docs:' + ctxId, true);
+    if (['wiki', 'wikiPage'].includes(route.type)) setSection('wiki:' + ctxId, true);
+  }, [route.type, route.id, ctxId]);
 
   const soon = calendars.upcoming(3);
   const time = (e) => {
@@ -347,15 +381,17 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
     return () => removeEventListener('saturn:customize-sidebar', show);
   }, []);
 
-  // Выбор пространства — вверху сайдбара: общие и личные, настройки текущего, новое пространство.
-  const pick = (id) => { S.setActiveSpace(id); setCollapsed(new Set()); go({ type: 'dashboard' }); };
-  const switchSpace = (e) => popover(e.currentTarget, (close) => html`<${SpaceSwitcher} close=${close} pick=${pick} />`, { width: 300, padding: 6 });
+  // Плашка вверху: проект или всё пространство; там же — другие пространства.
+  const pickSpace = (id) => { setPinned(''); S.setActiveSpace(id); setCollapsed(new Set()); go({ type: 'dashboard' }); };
+  const pickWhole = () => { setPinned(''); if (project) go({ type: 'dashboard' }); };
+  const pickProject = (p) => { if (!p) return; setPinned(p.id); go({ type: 'folder', id: p.id }); };
+  const switchCtx = (e) => popover(e.currentTarget, (close) => html`<${ContextSwitcher} close=${close} current=${ctx} pickSpace=${pickSpace} pickWhole=${pickWhole} pickProject=${pickProject} />`, { width: 300, padding: 6 });
   // ⌃1…⌃9 — сразу в пространство по порядку в панели.
   useEffect(() => {
     const key = (e) => {
       if (!e.ctrlKey || e.metaKey || e.altKey || !/^Digit[1-9]$/.test(e.code)) return;
       const s = orderedSpaces()[Number(e.code.slice(5)) - 1];
-      if (s) { e.preventDefault(); pick(s.id); }
+      if (s) { e.preventDefault(); pickSpace(s.id); }
     };
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);
@@ -369,57 +405,97 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
     { label: 'Настройки Saturn', icon: 'settings', action: () => go({ type: 'settings', id: 'general' }) },
     { label: 'Настроить сайдбар…', icon: 'sliders-horizontal', action: customizeSidebar },
   ], { width: 220 });
-  const navRow = (id, icon, title, count, onClick) => html`<button key=${id} class=${'side-row nav-row' + (isOn(route, id) ? ' on' : '')} onClick=${onClick || (() => go({ type: id }))}
-      onContextMenu=${ITEMS.some((i) => i.id === id) ? (e) => { e.preventDefault(); menu(e, [{ label: `Скрыть «${title}»`, action: () => setVisible([id], false) }, { label: 'Настроить сайдбар…', action: customizeSidebar }]); } : null}>
+  const hideMenu = (id, title) => ITEMS.some((i) => i.id === id) ? (e) => { e.preventDefault(); menu(e, [{ label: `Скрыть «${title}»`, action: () => setVisible([id], false) }, { label: 'Настроить сайдбар…', action: customizeSidebar }]); } : null;
+  const navRow = (id, icon, title, count, onClick, on = isOn(route, id)) => html`<button key=${id} class=${'side-row nav-row' + (on ? ' on' : '')} onClick=${onClick || (() => go({ type: id }))} onContextMenu=${hideMenu(id, title)}>
     <span class="ico"><${Icon} name=${icon} /></span><span class="grow ellipsis">${title}</span>${count ? html`<span class="nav-count">${count}</span>` : null}</button>`;
+
+  /** Раздел с деревом внутри: клик открывает раздел, шеврон раскрывает дерево прямо в сайдбаре. */
+  const sectionRow = ({ id, key, icon, title, count, on, onClick, trail, children: body }) => {
+    const isOpen = sections.has(key);
+    return html`<div key=${key} class="sec">
+      <div class=${'side-row nav-row sec-row' + (on ? ' on' : '')} role="button" tabIndex="0" onClick=${() => { onClick(); setSection(key, true); }}
+        onKeyDown=${(e) => { if (e.key === 'Enter') { onClick(); setSection(key, true); } }} onContextMenu=${hideMenu(id, title)}>
+        <span class="ico"><${Icon} name=${icon} /></span><span class="grow ellipsis">${title}</span>
+        ${trail ? html`<span class="sec-trail" onClick=${(e) => e.stopPropagation()}>${trail}</span>` : null}
+        ${count ? html`<span class="nav-count">${count}</span>` : null}
+        <button class=${'sec-chev' + (isOpen ? ' open' : '')} aria-label=${isOpen ? 'Свернуть' : 'Развернуть'} aria-expanded=${isOpen}
+          onClick=${(e) => { e.stopPropagation(); setSection(key, !isOpen); }}><${Icon} name="chevron-right" /></button>
+      </div>
+      <${Fold} open=${isOpen}><div class="sec-tree">${isOpen ? body() : null}</div><//>
+    </div>`;
+  };
+
+  const docsSection = () => {
+    const sp = ctx ? ctx.spaceId : act.id, root = ctx ? ctx.id : null;
+    const empty = !S.foldersIn(sp, root).filter((f) => ctx || f.type !== 'project').length && !S.pagesIn(sp, root).filter((p) => !isMeetingPage(p.id)).length;
+    return sectionRow({
+      id: 'spaces', key: 'docs:' + (root || sp), icon: 'book-open', title: 'Документация',
+      on: ctx ? isOn(route, 'docs', ctx.id) : isOn(route, 'space', sp),
+      onClick: () => go(ctx ? { type: 'docs', id: ctx.id } : { type: 'space', id: sp }),
+      trail: html`<button class="icon-btn sec-add" title="Добавить страницу, базу или папку" aria-label="Добавить" onClick=${(e) => addMenu(e, sp, root)}><${Icon} name="plus" /></button>`,
+      children: () => html`<div class="proj-tree" ...${dropProps(root || sp, sp, root)}>
+        ${empty ? html`<button class="tree-add" onClick=${(e) => addMenu(e, sp, root)}><${Icon} name="plus" /><span>Добавить страницу</span></button>` : children(sp, root, 0, { skipProjects: !ctx })}</div>`,
+    });
+  };
+
+  const wikiSection = () => {
+    const sp = ctx ? ctx.spaceId : act.id, place = ctx ? ctx.id : sp;
+    const wikis = S.wikisOf(sp, ctx?.id || null);
+    return sectionRow({
+      id: 'wiki', key: 'wiki:' + place, icon: 'library', title: 'Wiki', count: wikis.length,
+      on: route.type === 'wikis' && route.id === place,
+      onClick: () => go({ type: 'wikis', id: place }),
+      children: () => html`
+        ${wikis.map((w) => html`<div key=${w.id}>
+          <button class=${'side-row sec-item' + (route.type === 'wiki' && route.id === w.id ? ' on' : '')} onClick=${() => go({ type: 'wiki', id: w.id })}>
+            <span class="ico">${w.icon ? html`<span>${w.icon}</span>` : html`<${Icon} name="library" />`}</span><span class="grow ellipsis">${w.name}</span></button>
+          ${wikiNow?.id === w.id ? html`<div class="sec-subtree"><${WikiTree} w=${w} route=${route} go=${go} nested /></div>` : null}
+        </div>`)}
+        ${!wikis.length ? html`<button class="tree-add" onClick=${() => go({ type: 'wikis', id: place })}><${Icon} name="plus" /><span>Создать вики</span></button>` : null}`,
+    });
+  };
+
   const general = () => html`<${GroupHead} group="general" ids=${[]} >
       <button class="icon-btn" style="width:22px;height:20px" title="Ещё: встречи, приложения, Saturn MCP" onClick=${more}><${Icon} name="ellipsis" />${S.setting(SEEN_KEY) !== latest.version ? html`<span class="more-dot"></span>` : null}</button><//>
     <${Fold} open=${!folded().has('general')}>
       ${navRow('dashboard', 'house', 'Главная')}
       ${shows('mail') ? navRow('mail', 'mail', 'Почта', mail.unread()) : null}
       ${shows('calendar') ? navRow('calendar', 'calendar', 'Календарь') : null}
-      ${act && shows('spaces') && !limited ? navRow('space', 'book-open', 'Документация', 0, () => go({ type: 'space', id: act.id })) : null}
-      ${act && shows('wiki') && !limited ? navRow('wikis', 'library', 'Wiki', 0, () => go({ type: 'wikis', id: act.id })) : null}
-      ${act ? navRow('space-settings', 'users', S.isSpaceOwner(act) ? 'Настройки пространства' : 'О пространстве', 0, () => spaceSettings(act.id, S.spaceType(act) === 'team' ? 'members' : 'general')) : null}
     <//>`;
+
+  /** Разделы выбранного проекта или пространства — плоско, без отдельных экранов сайдбара. */
+  const contextGroup = () => {
+    if (!act) return null;
+    if (ctx) {
+      const openTasks = db.tasks.filter((t) => t.projectId === ctx.id && !t.done && !['failed', 'rejected'].includes(t.status)).length;
+      return html`<${GroupHead} group="context" ids=${[]} title="Проект">
+          <button class="icon-btn" style="width:20px;height:20px;font-size:11px" title="Настройки проекта" onClick=${() => projectSettings(ctx.id)}><${Icon} name="settings" /></button><//>
+        <${Fold} open=${!folded().has('context')}>
+          ${navRow('overview', 'layout-grid', 'Обзор', 0, () => go({ type: 'folder', id: ctx.id }), isOn(route, 'folder', ctx.id))}
+          ${navRow('tasks', 'list-checks', 'Задачи', openTasks, () => go({ type: 'tasks', id: ctx.id }), isOn(route, 'tasks', ctx.id))}
+          ${navRow('planning', 'chart-gantt', 'Планирование', 0, () => go({ type: 'planning', id: ctx.id }), isOn(route, 'planning', ctx.id))}
+          ${shows('spaces') ? docsSection() : null}
+          ${shows('wiki') ? wikiSection() : null}
+        <//>`;
+    }
+    return html`<${GroupHead} group="context" ids=${[]} title="Пространство" />
+      <${Fold} open=${!folded().has('context')}>
+        ${shows('spaces') && !limited ? docsSection() : null}
+        ${shows('wiki') && !limited ? wikiSection() : null}
+        ${navRow('space-settings', 'users', owner ? 'Настройки пространства' : 'О пространстве', 0, () => spaceSettings(act.id, actTeam ? 'members' : 'general'), false)}
+      <//>`;
+  };
 
   const pro = isPro();
   const spaceProjects = act ? S.projects(act.id) : [];
 
-  const projectMenu = (e, p) => menu(e.currentTarget, [
-    { header: 'Проекты пространства' },
-    ...S.projects(p.spaceId).map((x) => ({ label: x.name, icon: html`<${ProjectTile} p=${x} size=${16} />`, key: x.id === p.id ? '✓' : x.code, action: () => go({ type: 'folder', id: x.id }) })),
-    '-',
-    { label: `Выйти в «${S.space(p.spaceId)?.name || 'пространство'}»`, icon: 'arrow-left', action: () => go({ type: 'dashboard' }) },
-    { label: 'Настройки проекта…', icon: 'settings', action: () => projectSettings(p.id) },
-  ], { width: 250 });
-  const projectNav = (p) => {
-    const open = db.tasks.filter((t) => t.projectId === p.id && !t.done && !['failed', 'rejected'].includes(t.status)).length;
-    const tasksOf = () => go({ type: 'tasks', id: p.id });
-    return html`
-      <div class="side-group static">Меню проекта</div>
-      <button class=${'side-row pill-row' + (isOn(route, 'folder', p.id) ? ' on' : '')} onClick=${() => go({ type: 'folder', id: p.id })}><span class="ico"><${Icon} name="layout-grid" /></span><span class="grow">Обзор</span></button>
-      <button class=${'side-row pill-row' + (isOn(route, 'tasks') ? ' on' : '')} onClick=${tasksOf}><span class="ico"><${Icon} name="list-checks" /></span><span class="grow">Задачи</span>${open ? html`<span class="nav-count">${open}</span>` : null}<${Icon} name="chevron-right" class="pill-chev" /></button>
-      <button class=${'side-row pill-row' + (isOn(route, 'planning') ? ' on' : '')} onClick=${() => go({ type: 'planning', id: p.id })}><span class="ico"><${Icon} name="chart-gantt" /></span><span class="grow">Планирование</span><${Icon} name="chevron-right" class="pill-chev" /></button>
-      <button class=${'side-row pill-row' + (isOn(route, 'docs') ? ' on' : '')} onClick=${() => go({ type: 'docs', id: p.id })}><span class="ico"><${Icon} name="book-open" /></span><span class="grow">Документация</span><${Icon} name="chevron-right" class="pill-chev" /></button>
-      <button class=${'side-row pill-row' + (['wikis', 'wiki', 'wikiPage'].includes(route.type) ? ' on' : '')} onClick=${() => go({ type: 'wikis', id: p.id })}><span class="ico"><${Icon} name="library" /></span><span class="grow">Wiki</span>${S.wikisOf(p.spaceId, p.id).length ? html`<span class="nav-count">${S.wikisOf(p.spaceId, p.id).length}</span>` : null}<${Icon} name="chevron-right" class="pill-chev" /></button>`;
-  };
-
-  /** Документация: дерево папок и страниц проекта (или пространства, если страница вне проектов). */
-  const docsView = () => {
-    const sp = project ? project.spaceId : act.id, root = project ? project.id : null;
-    return html`<div class="proj-tree" ...${dropProps(root || sp, sp, root)}>${children(sp, root, 0, { skipProjects: !project })}</div>
-      <button class="tree-add" onClick=${(e) => addMenu(e, sp, root)}><${Icon} name="plus" /><span>Добавить</span></button>`;
-  };
-
-  const projRow = (p) => html`<button key=${p.id} class=${'side-row proj-row' + (S.projectOf(routeFolder)?.id === p.id ? ' on' : '')} onClick=${() => go({ type: 'folder', id: p.id })}
+  const projRow = (p) => html`<button key=${p.id} class=${'side-row proj-row' + (ctx?.id === p.id ? ' on' : '')} onClick=${() => pickProject(p)}
             onContextMenu=${(e) => { e.preventDefault(); menu(e, [
-              { label: 'Открыть', action: () => go({ type: 'folder', id: p.id }) },
+              { label: 'Открыть', action: () => pickProject(p) },
               { label: 'Задачи проекта', action: () => go({ type: 'tasks', id: p.id }) },
               { label: 'Планирование', action: () => go({ type: 'planning', id: p.id }) },
               '-', { label: 'Настройки проекта…', action: () => projectSettings(p.id) }, ...(owner ? [{ label: 'В группу…', action: () => groupMenu(e, p) }] : []), ...(owner ? [{ label: 'Удалить проект', danger: true, action: () => remove('folder', p) }] : [])]); }}
             ...${dropProps(p.id, act.id, p.id)}>
-          <span class="grip" aria-hidden="true"><${Icon} name="grip-vertical" /></span>
           <${ProjectTile} p=${p} size=${20} /><span class="grow ellipsis">${p.name}</span>
           ${p.code ? html`<span class="proj-code">${p.code}</span>` : null}
         </button>`;
@@ -432,9 +508,8 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
     ...S.pgroups(act.id).map((g) => ({ label: g.name, key: p.groupId === g.id ? '✓' : undefined, action: () => S.setProjectGroup(p.id, g.id) })),
     ...(p.groupId ? [{ label: 'Убрать из группы', action: () => S.setProjectGroup(p.id, null) }] : []),
     '-', { label: 'Новая группа…', action: async () => { const n = await promptBox('Название группы'); if (n) S.setProjectGroup(p.id, S.createGroup(act.id, n)); } }]);
-  const spaceView = () => html`
-    ${general()}
-    ${act && shows('projects') && (spaceProjects.length || owner) ? html`<${GroupHead} group="projects" ids=${['projects']}>
+  // Список проектов — только в контексте пространства: внутри проекта переключаются через плашку вверху.
+  const projectsGroup = () => !ctx && act && shows('projects') && (spaceProjects.length || owner) ? html`<${GroupHead} group="projects" ids=${['projects']}>
         ${owner ? html`<button class="icon-btn" style="width:20px;height:20px;font-size:11px" title="Новый проект" onClick=${() => newProject(act.id)}><${Icon} name="plus" /></button>` : null}<//>
       <${Fold} open=${!folded().has('projects')}>
         ${groupedProjects().map(({ group, items }) => group ? html`<div key=${group.id} class="proj-group">
@@ -445,7 +520,12 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
               <${Icon} name=${folded().has('pg:' + group.id) ? 'chevron-right' : 'chevron-down'} size=${12} /><span class="grow ellipsis">${group.name}</span><span class="proj-code">${items.length}</span></button>
             ${folded().has('pg:' + group.id) ? null : items.map(projRow)}</div>` : items.map(projRow))}
         ${!spaceProjects.length ? html`<button class="tree-add" onClick=${() => newProject(act.id)}><${Icon} name="plus" /><span>Создать проект</span></button>` : null}
-      <//>` : null}
+      <//>` : null;
+
+  const body = () => html`
+    ${general()}
+    ${contextGroup()}
+    ${projectsGroup()}
     ${shows('ext') && db.sharedPages.length ? html`<${GroupHead} group="ext" ids=${['ext']} />
       <${Fold} open=${!folded().has('ext')}>${db.sharedPages.map((p) => html`
         <button key=${p.id} class=${'side-row side-ext' + (isOn(route, 'page', p.id) ? ' on' : '')} onClick=${() => go({ type: 'page', id: p.id })} title=${`От ${p.owner?.name || p.owner?.email || 'владельца'}`}>
@@ -463,35 +543,19 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
   return html`<aside class=${'sidebar' + (mobileOpen ? ' open' : '') + (hiddenSide ? ' collapsed' : '')} inert=${hiddenSide && !mobileOpen}>
     <div class="side-inner">
     <div class="side-top">
-      ${wikiNow ? html`<div class="side-head docs-head">
-        <button class="icon-btn head-btn" title="К списку вики" aria-label="Назад" onClick=${() => go(hubRoute(wikiNow))}><${Icon} name="arrow-left" /></button>
-        <span class="grow head-text"><span class="head-name ellipsis">${wikiNow.icon ? wikiNow.icon + ' ' : ''}${wikiNow.name}</span><span class="head-sub ellipsis">Wiki · ${project ? project.name : S.space(wikiNow.spaceId)?.name || ''}</span></span>
-        ${S.canEditWiki(wikiNow) ? html`<button class="icon-btn head-btn" title="Новая страница вики" aria-label="Новая страница" onClick=${() => newWikiPage(wikiNow.id)}><${Icon} name="plus" /></button>` : null}
-        <button class="icon-btn head-btn side-collapse" title="Скрыть сайдбар (⌘\\)" onClick=${onCollapse}><${Icon} name="panel-left" /></button>
-      </div>` : docsMode ? html`<div class="side-head docs-head">
-        <button class="icon-btn head-btn" title=${project ? 'Назад в проект' : 'Назад'} aria-label="Назад" onClick=${() => (project ? go({ type: 'folder', id: project.id }) : go({ type: 'dashboard' }))}><${Icon} name="arrow-left" /></button>
-        <span class="grow head-text"><span class="head-name ellipsis">Документация</span><span class="head-sub ellipsis">${project ? project.name : act?.name || ''}</span></span>
-        <button class="icon-btn head-btn" title="Добавить страницу, базу или папку" aria-label="Добавить" onClick=${(e) => addMenu(e, project ? project.spaceId : act.id, project ? project.id : null)}><${Icon} name="plus" /></button>
-        <button class="icon-btn head-btn side-collapse" title="Скрыть сайдбар (⌘\\)" onClick=${onCollapse}><${Icon} name="panel-left" /></button>
-      </div>` : project ? html`<div class="side-head proj-card">
-        <${ProjectTile} p=${project} size=${36} />
-        <button class="grow head-text" onClick=${(e) => projectMenu(e, project)} title="Проекты пространства">
-          <span class="head-name ellipsis">${project.name}<${Icon} name="chevron-down" /></span>
-          <span class="head-sub ellipsis">Проект${project.code ? ' · ' + project.code : ''} · ${S.space(project.spaceId)?.name || ''}</span>
-        </button>
-        <button class="icon-btn head-btn" title="Выйти в пространство" aria-label="Выйти в пространство" onClick=${() => go({ type: 'dashboard' })}><${Icon} name="arrow-left" /></button>
-        <button class="icon-btn head-btn side-collapse" title="Скрыть сайдбар (⌘\\)" onClick=${onCollapse}><${Icon} name="panel-left" /></button>
-      </div>` : html`<div class="side-head">
-        <button class="space-card" onClick=${switchSpace} title="Переключить пространство (⌃1…⌃9)">
-          <${SpaceIcon} s=${act} size=${36} />
-          <span class="grow head-text">
-            <span class="head-name ellipsis">${act?.name || 'Пространство'}</span>
-            <span class="head-sub ellipsis">${act ? spaceSub(act) : ''}</span>
-          </span>
-          <${Icon} name="chevrons-up-down" class="head-chev" />
-        </button>
-        <button class="icon-btn head-btn side-collapse" title="Скрыть сайдбар (⌘\\)" onClick=${onCollapse}><${Icon} name="panel-left" /></button>
-      </div>`}
+      <div class="side-brand">
+        <span class="side-logo" aria-hidden="true"></span><span class="side-wordmark">Saturn</span>
+        <span class="grow"></span>
+        <button class="icon-btn side-collapse" title="Скрыть сайдбар (⌘\\)" aria-label="Скрыть сайдбар" onClick=${onCollapse}><${Icon} name="chevrons-left" /></button>
+      </div>
+      <button class="ctx-card" onClick=${switchCtx} title="Проект или пространство (⌃1…⌃9 — пространства)" aria-haspopup="dialog">
+        ${ctx ? html`<${ProjectTile} p=${ctx} size=${24} />` : html`<${SpaceIcon} s=${act} size=${24} />`}
+        <span class="grow ctx-text">
+          <span class="ctx-name ellipsis">${ctx ? ctx.name : act?.name || 'Пространство'}</span>
+          <span class="ctx-sub ellipsis">${ctx ? [ctx.code, act?.name].filter(Boolean).join(' · ') : act ? spaceSub(act) : ''}</span>
+        </span>
+        <${Icon} name="chevrons-up-down" class="ctx-chev" />
+      </button>
       <label class="field side-search"><${Icon} name="search" style=${{ color: 'var(--muted)', fontSize: '13px' }} />
         <input value=${query} onInput=${(e) => setQuery(e.target.value)} placeholder="Поиск" onKeyDown=${(e) => { if (e.key === 'Escape') { setQuery(''); e.target.blur(); } }} />
         ${query ? html`<button class="icon-btn" style="width:18px;height:18px" onClick=${() => setQuery('')}><${Icon} name="x" /></button>` : html`<kbd>⌘K</kbd>`}
@@ -504,7 +568,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
           <div class="row" style="gap:6px">${h.page.icon ? html`<span>${h.page.icon}</span>` : null}<span class="ellipsis" style="font-weight:500;font-size:13px">${S.title(h.page)}</span></div>
           ${h.snippet ? html`<div class="muted" style="font-size:11.5px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${highlighted(h.snippet)}</div>` : null}
         </button>`)}
-      </div>` : wikiNow ? html`<${WikiTree} w=${wikiNow} route=${route} go=${go} />` : docsMode && act ? docsView() : project ? projectNav(project) : spaceView()}
+      </div>` : body()}
     </div>
     <div class="side-bottom">
       <${FirstSteps} go=${go} />

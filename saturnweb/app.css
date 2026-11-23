@@ -1296,49 +1296,60 @@ body { font-size: 13.5px; }
 .section-head > .grow { min-width: min(300px, 100%); }
 .section-head > .row:last-child { flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 
-/* MARK: - Сайдбар по референсам: шапка-плашка, «Общее», проекты, режим проекта */
-.sidebar { width: 232px; }
-.side-inner { width: 232px; }
-.side-top { padding: 10px 10px 0; }
-.side-head { display: flex; align-items: center; gap: 4px; padding-bottom: 10px; margin: 0 -10px 10px; padding-left: 10px; padding-right: 8px; border-bottom: 1px solid var(--line); }
-.space-card { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 6px; border: 0; border-radius: 12px; background: none; color: var(--ink); text-align: left; transition: background-color .15s; }
-.space-card:hover { background: var(--hover); }
-.space-card:active { transform: scale(.99); }
-.head-text { display: flex; flex-direction: column; min-width: 0; border: 0; background: none; padding: 0; text-align: left; color: var(--ink); }
-button.head-text { padding: 4px 6px; border-radius: 9px; }
-button.head-text:hover { background: var(--hover); }
-.head-name { display: flex; align-items: center; gap: 5px; font-weight: 650; font-size: 15px; letter-spacing: -.01em; }
-.head-name svg { font-size: 12px; color: var(--muted); flex: none; }
-.head-sub { font-size: 12px; color: var(--muted); margin-top: 1px; }
-.head-chev { color: var(--muted); font-size: 14px; flex: none; }
-.head-btn { width: 28px; height: 28px; flex: none; color: var(--muted); }
-.proj-card { padding-left: 14px; gap: 6px; }
-.side-head .side-collapse { opacity: .7; transition: opacity .2s; }
-.side-head .side-collapse:hover, .side-head .side-collapse:focus-visible { opacity: 1; }
+/* MARK: - Сайдбар: логотип, плашка выбора проекта, разделы с деревьями на месте */
+.sidebar { width: 248px; }
+.side-inner { width: 248px; }
+.side-top { padding: 14px 12px 0; }
+.side-brand { display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 0 0 6px; margin-bottom: 12px; }
+.side-logo { width: 22px; height: 22px; }
+.side-wordmark { font-family: var(--serif, var(--sans)); font-size: 19px; font-weight: 500; letter-spacing: -.02em; color: var(--ink); }
+.side-brand .side-collapse { width: 28px; height: 28px; color: var(--muted); opacity: 1; }
+.side-brand .side-collapse:hover { color: var(--ink); }
+.ctx-card { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 8px 10px 8px 9px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--surface); color: var(--ink); text-align: left; box-shadow: 0 1px 2px rgba(16,18,27,.05); transition: border-color .15s, box-shadow .15s, transform .12s; }
+.ctx-card:hover { border-color: color-mix(in srgb, var(--ink) 18%, var(--line)); box-shadow: 0 2px 8px rgba(16,18,27,.08); }
+.ctx-card:active { transform: scale(.99); }
+.ctx-card .proj-tile { border-radius: 7px; }
+.ctx-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.ctx-name { font-weight: 600; font-size: 14px; letter-spacing: -.01em; }
+.ctx-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.ctx-chev { color: var(--muted); font-size: 14px; flex: none; }
+.side-search { margin-top: 10px; }
+.side-scroll { padding: 4px 12px 12px; }
+.side-group { margin-top: 16px; }
+.side-scroll > .side-group:first-child { margin-top: 6px; }
 .proj-tile { display: inline-flex; align-items: center; justify-content: center; flex: none; border-radius: 7px; font-weight: 650; line-height: 1;
   color: var(--tc); background: color-mix(in srgb, var(--tc) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tc) 22%, transparent); }
-.side-head .proj-tile { border-radius: 10px; }
 .side-group.static { cursor: default; display: flex; align-items: center; }
 .side-group.static .icon-btn { width: 20px; height: 20px; font-size: 11px; }
-.side-sep { height: 1px; background: var(--line); margin: 12px 0 2px; }
 .nav-count { font: 500 11px var(--mono); color: var(--muted); padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .more-dot { position: absolute; top: 1px; right: 1px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .side-group .icon-btn { position: relative; }
 
-/* Режим пространства (Oripio): активный пункт — тонированный фон и полоса слева. */
-.nav-row, .proj-row { position: relative; height: 34px; }
-.nav-row.on, .proj-row.on { background: color-mix(in srgb, var(--accent) 13%, transparent); box-shadow: none; color: var(--ink); }
-.nav-row.on::before, .proj-row.on::before { content: ""; position: absolute; left: -10px; top: 7px; bottom: 7px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
-.nav-row.on .ico { color: color-mix(in srgb, var(--accent) 75%, var(--ink)); }
-.proj-row { gap: 8px; padding-left: 4px; }
-.proj-row .grip { width: 12px; display: flex; color: var(--faint); opacity: 0; font-size: 12px; transition: opacity .15s; }
-.proj-row:hover .grip { opacity: 1; }
+/* Пункты: спокойная «пилюля» на активном, как в референсе. */
+.nav-row, .proj-row { position: relative; height: 32px; border-radius: 9px; }
+.nav-row.on, .proj-row.on { background: color-mix(in srgb, var(--ink) 7%, transparent); box-shadow: none; color: var(--ink); font-weight: 550; }
+.nav-row.on .ico, .proj-row.on .ico { color: var(--ink); }
+.proj-row { gap: 9px; padding-left: 8px; }
 
-/* Режим проекта (Taskify): активный пункт — белая «пилюля» с тенью. */
-.pill-row { height: 38px; border-radius: 999px; padding: 0 12px; font-size: 14px; }
-.pill-row.on { background: var(--surface); box-shadow: 0 1px 2px rgba(16,18,27,.06), 0 0 0 1px var(--line); font-weight: 550; }
-.pill-row .pill-chev { margin-left: 6px; color: var(--faint); font-size: 12px; }
-.pill-row .nav-count { margin-left: 4px; }
+/* Раздел с деревом: шеврон справа, дерево — с направляющей линией под иконкой раздела. */
+.sec-row { cursor: pointer; padding-right: 4px; }
+.sec-row:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent); outline-offset: -2px; }
+.sec-trail { display: flex; opacity: 0; transition: opacity .15s; }
+.sec-row:hover .sec-trail, .sec-row:focus-within .sec-trail { opacity: 1; }
+.sec-add { width: 22px; height: 22px; font-size: 12px; color: var(--muted); }
+.sec-chev { width: 22px; height: 22px; flex: none; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: none; color: var(--faint); font-size: 11px; padding: 0; transition: transform .26s var(--ease), color .15s, background-color .15s; }
+.sec-chev:hover { color: var(--ink); background: var(--hover); }
+.sec-chev.open { transform: rotate(90deg); }
+.sec-tree { margin: 1px 0 4px 17px; padding-left: 5px; border-left: 1px solid var(--line); }
+.sec-tree .tree-row { min-height: 29px; }
+.sec-tree .tree-row .name { font-weight: 450; font-size: 13.5px; }
+.sec-tree .tree-add { height: 28px; font-size: 13px; padding-left: 6px; }
+.sec-item { height: 29px; padding: 0 6px; gap: 8px; font-size: 13.5px; }
+.sec-item.on { background: color-mix(in srgb, var(--ink) 7%, transparent); box-shadow: none; font-weight: 550; }
+.sec-subtree { margin: 1px 0 2px 14px; padding-left: 4px; border-left: 1px solid var(--line); }
+.wiki-tree.nested .side-row { height: 29px; }
+.wiki-tree.nested .tree-add { height: 28px; font-size: 13px; }
 
 /* Панель переключения пространств */
 .switcher { display: flex; flex-direction: column; gap: 1px; }

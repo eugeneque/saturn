@@ -705,7 +705,8 @@ function CardsEditor({ b, p, patch }) {
 
 // MARK: - Сайдбар вики: разделы и статьи деревом, как в справочном центре
 
-export function WikiTree({ w, route, go }) {
+/** Дерево вики. nested — внутри сайдбара под пунктом «Wiki»: без своей «Главной» и заголовка разделов. */
+export function WikiTree({ w, route, go, nested = false }) {
   const [open_, setOpen] = useState(() => new Set());
   const current = route.type === 'wikiPage' ? S.wikiPage(route.id) : null;
   // Раздел текущей статьи всегда раскрыт.
@@ -732,9 +733,9 @@ export function WikiTree({ w, route, go }) {
     </div>`;
   };
   const top = S.wikiPagesOf(w.id, null);
-  return html`<div class="wiki-tree">
-    <button class=${'side-row nav-row' + (route.type === 'wiki' && route.id === w.id ? ' on' : '')} onClick=${() => go({ type: 'wiki', id: w.id })}><span class="ico"><${Icon} name="house" /></span><span class="grow ellipsis">Главная вики</span></button>
-    <div class="side-group static">Разделы</div>
+  return html`<div class=${'wiki-tree' + (nested ? ' nested' : '')}>
+    ${nested ? null : html`<button class=${'side-row nav-row' + (route.type === 'wiki' && route.id === w.id ? ' on' : '')} onClick=${() => go({ type: 'wiki', id: w.id })}><span class="ico"><${Icon} name="house" /></span><span class="grow ellipsis">Главная вики</span></button>
+    <div class="side-group static">Разделы</div>`}
     ${top.map((p) => row(p, 0))}
     ${!top.length ? html`<div class="tree-empty" style="padding-left:9px">Страниц пока нет</div>` : null}
     ${edit ? html`<button class="tree-add" onClick=${() => newWikiPage(w.id)}><${Icon} name="plus" /><span>Новая страница</span></button>` : null}
