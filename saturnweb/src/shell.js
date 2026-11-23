@@ -10,7 +10,8 @@ import { MeetingsView } from './meetingsview.js';
 import { MCPView } from './mcp.js';
 import { PageView } from './page.js';
 import { ProView } from './pro.js';
-import { openSettings } from './settings.js';
+import { SettingsPage } from './settings.js';
+import { OverviewView } from './overview.js';
 import { ProjectSettingsPage, SpaceSettingsPage } from './spacesettings.js';
 import { Sidebar } from './sidebar.js';
 import { createTaskDialog, openTask, TasksView } from './tasks.js';
@@ -144,6 +145,7 @@ function Content() {
     case 'mcp': return html`<${MCPView} />`;
     case 'pro': return html`<${ProView} />`;
     case 'whatsNew': return html`<${WhatsNewView} focus=${r.id} />`;
+    case 'settings': return html`<${SettingsPage} section=${r.id} />`;
   }
   return html`<${Overview} />`;
 }
@@ -155,15 +157,15 @@ function Content() {
 function Overview() {
   S.useData();
   const sp = S.activeSpace();
-  if (sp && S.spaceType(sp) === 'personal') {
-    const id = S.overviewPage(sp);
-    return html`<${PageView} key=${id} id=${id} />`;
-  }
+  if (isPersonalOverview(W.activeRoute())) return html`<${OverviewView} key=${sp.id} sp=${sp} />`;
   return html`<${DashboardView} />`;
 }
+/** Личный «Обзор» — свой экран во всю высоту, без верхней панели с путём. */
+const isPersonalOverview = (r) => !['space', 'folder', 'docs', 'page', 'wikis', 'wiki', 'wikiPage', 'mail', 'calendar', 'meetings', 'tasks', 'planning',
+  'projectSettings', 'spaceSettings', 'apps', 'mcp', 'pro', 'whatsNew', 'settings'].includes(r.type) && !!S.activeSpace() && S.spaceType(S.activeSpace()) === 'personal';
 
 /** Настройки проекта и пространства занимают весь экран: без сайдбара и панели вкладок. */
-const isSettingsRoute = (r) => r.type === 'projectSettings' || r.type === 'spaceSettings';
+const isSettingsRoute = (r) => r.type === 'projectSettings' || r.type === 'spaceSettings' || r.type === 'settings';
 
 export function Shell({ onTheme }) {
   const w = W.useWorkspace();
@@ -178,7 +180,7 @@ export function Shell({ onTheme }) {
     return () => { mail.stop(); calendars.stop(); };
   }, []);
 
-  useEffect(() => { if (w.settings) openSettings(w.settings, onTheme); }, [w.settings]);
+  useEffect(() => { addEventListener('saturn:theme', onTheme); return () => removeEventListener('saturn:theme', onTheme); }, [onTheme]);
 
   const focusSearch = () => { setSide(true); hide(false); setTimeout(() => document.querySelector('.sidebar .field input')?.focus(), 50); };
   // Горячие клавиши: ⌘K — поиск, ⌘\ — показать или скрыть сайдбар.
@@ -186,6 +188,7 @@ export function Shell({ onTheme }) {
     const key = (e) => {
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); focusSearch(); }
+      else if (mod && e.key === '.') { e.preventDefault(); W.activeRoute().type === 'settings' ? W.closeSettings() : W.open({ type: 'settings', id: 'general' }); }
       else if (mod && e.key === '\\') { e.preventDefault(); setHidden((v) => { localStorage.setItem('saturn.sidebar', v ? '' : 'hidden'); return !v; }); }
     };
     addEventListener('keydown', key);
@@ -198,7 +201,10 @@ export function Shell({ onTheme }) {
       <${Sidebar} open=${side} collapsed=${hidden} onCollapse=${() => hide(true)} onNavigate=${() => setSide(false)} />
     </div>
     <div class="main" onClick=${() => side && setSide(false)}>
-      <${TopBar} onMenu=${(e) => { e.stopPropagation(); setSide(!side); }} sideHidden=${hidden} onToggleSide=${() => hide(!hidden)} onSearch=${focusSearch} />
+      ${isPersonalOverview(W.activeRoute()) ? html`<div class="ov-float">
+          <button class="icon-btn menu-toggle" onClick=${(e) => { e.stopPropagation(); setSide(!side); }} title="Меню"><${Icon} name="menu" /></button>
+          ${hidden ? html`<button class="icon-btn" onClick=${() => hide(false)} title="Показать сайдбар (⌘\\)" aria-label="Показать сайдбар"><${Icon} name="panel-left" /></button>` : null}</div>`
+        : html`<${TopBar} onMenu=${(e) => { e.stopPropagation(); setSide(!side); }} sideHidden=${hidden} onToggleSide=${() => hide(!hidden)} onSearch=${focusSearch} />`}
       <div class="content"><${Content} /></div>
     </div>`}
   </div>`;

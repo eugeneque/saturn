@@ -5,9 +5,11 @@ import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
 import { api } from './api.js';
 import { signOut, useAccount } from './account.js';
 import { SpaceIcon } from './spacesettings.js';
+import { BgPicker } from './overview-bg.js';
+import { setTheme, THEMES } from './settings.js';
 import { dateTitle, latest, SEEN_KEY } from './changelog.js';
 import * as S from './store.js';
-import { Avatar, html, Icon, modal, popover, relative, toast } from './ui.js';
+import { Avatar, html, Icon, modal, popover, relative, toast, viewScale } from './ui.js';
 import { open } from './workspace.js';
 import { focusComment, markRead, startNotifications, verb } from './notifications.js';
 import { openTask } from './tasks.js';
@@ -91,41 +93,76 @@ function Invitations({ close }) {
 }
 export const openInvitations = () => modal((c) => html`<${Invitations} close=${c} />`);
 
+/** Подменю «Оформление»: тема и фон «Обзора» — как Appearance в меню Lovable. */
+function Appearance() {
+  S.useData();
+  const theme = S.setting('appearance.theme') || '';
+  return html`<div class="um-fly-in">
+    <div class="um-h">Тема</div>
+    ${THEMES.map(([k, t, i]) => html`<button key=${k} class="um-item" onClick=${() => setTheme(k)}>
+      <span class="um-ico"><${Icon} name=${i} /></span><span class="grow">${t}</span>${theme === k ? html`<${Icon} name="check" class="um-check" />` : null}</button>`)}
+    <div class="um-sep"></div>
+    <div class="um-h">Фон «Обзора»</div>
+    <${BgPicker} compact />
+  </div>`;
+}
+
 /**
- * Меню пользователя внизу сайдбара: кто вы, пространства (переключение, ⌃1…⌃9, новое), входящие, приглашения,
- * настройки (профиль и подписка — их разделы) и выход.
+ * Меню пользователя внизу сайдбара: кто вы, пространства (переключение, ⌃1…⌃9, новое), входящие, настройки,
+ * оформление (подменю: тема и фон «Обзора»), приглашения и выход.
  */
 function UserMenu({ close, anchor, spaces, activeId, subtitle, pickSpace, newSpace }) {
   const db = S.useData();
   const user = useAccount().me?.user || {};
   const unread = unreadInbox();
+  const [fly, setFly] = useState(null); // верх подменю, px
+  const root = useRef(), timer = useRef(), flyRef = useRef();
+  // Подменю у нижнего края окна поднимаем, чтобы оно целиком помещалось на экране.
+  useEffect(() => {
+    const el = flyRef.current;
+    if (!el || fly == null) return;
+    const over = el.getBoundingClientRect().bottom - (innerHeight - 8);
+    if (over > 0) el.style.top = fly - over / viewScale() + 'px'; // экранные пиксели → пиксели масштабированного интерфейса
+  }, [fly]);
+  // Подменю выезжает за край карточки — у этого всплывающего окна обрезку отключаем.
+  useEffect(() => { const pop = root.current?.closest('.pop'); if (pop) pop.style.overflow = 'visible'; }, []);
   const go = (route) => { close(); open(route); };
-  const Item = ({ icon, label, onClick, children, danger }) => html`<button class=${'um-item' + (danger ? ' danger' : '')} onClick=${onClick}>
+  const showFly = (e) => { clearTimeout(timer.current); setFly(e.currentTarget.offsetTop - 6); };
+  const hideFly = () => { clearTimeout(timer.current); timer.current = setTimeout(() => setFly(null), 160); };
+  const Item = ({ icon, label, onClick, children, danger, ...rest }) => html`<button class=${'um-item' + (danger ? ' danger' : '')} onClick=${onClick} ...${rest}>
     <span class="um-ico"><${Icon} name=${icon} /></span><span class="grow ellipsis">${label}</span>${children}</button>`;
-  return html`<div class="um">
+  return html`<div class="um" ref=${root}>
     <div class="um-card">
-      <${Avatar} name=${user.name} color=${db.settings['profile.color']} photo=${db.settings['profile.avatar']} size=${36} />
+      <${Avatar} name=${user.name} color=${db.settings['profile.color']} photo=${db.settings['profile.avatar']} size=${38} />
       <span class="grow"><span class="um-name ellipsis">${user.name || 'Без имени'}</span><span class="um-mail ellipsis">${user.email}</span></span>
     </div>
+    <div class="um-sep"></div>
     <div class="um-h">Пространства</div>
     <div class="um-list um-spaces">
       ${spaces.map((sp, i) => html`<button key=${sp.id} class=${'um-space' + (sp.id === activeId ? ' on' : '')} onClick=${() => { close(); pickSpace(sp.id); }}>
         <${SpaceIcon} s=${sp} size=${26} />
         <span class="grow um-space-text"><span class="ellipsis um-space-name">${sp.name}</span><span class="ellipsis um-space-sub">${subtitle(sp)}</span></span>
-        ${sp.id === activeId ? html`<${Icon} name="check" />` : i < 9 ? html`<kbd class="sw-key">⌃${i + 1}</kbd>` : null}</button>`)}
+        ${sp.id === activeId ? html`<${Icon} name="check" class="um-check" />` : i < 9 ? html`<kbd class="sw-key">⌃${i + 1}</kbd>` : null}</button>`)}
       <${Item} icon="plus" label="Новое пространство" onClick=${() => { close(); newSpace(); }} />
     </div>
     <div class="um-sep"></div>
     <div class="um-list">
       <${Item} icon="inbox" label="Входящие" onClick=${() => { close(); popover(anchor, (c) => html`<${Inbox} close=${c} />`, { width: 360, padding: 6 }); }}>
         ${unread ? html`<span class="um-count">${unread}</span>` : null}<//>
+      <${Item} icon="settings" label="Настройки" onClick=${() => go({ type: 'settings', id: 'profile' })}><kbd class="um-kbd">⌘.</kbd><//>
+      <${Item} icon="palette" label="Оформление" class=${'um-item' + (fly != null ? ' hot' : '')} aria-haspopup="menu" aria-expanded=${fly != null}
+        onMouseEnter=${showFly} onMouseLeave=${hideFly} onClick=${(e) => (fly != null ? setFly(null) : showFly(e))}><${Icon} name="chevron-right" class="um-chev" /><//>
+    </div>
+    <div class="um-sep"></div>
+    <div class="um-list">
       <${Item} icon="user-plus" label="Пригласить в пространство" onClick=${() => { close(); openInvitations(); }} />
-      <${Item} icon="settings" label="Настройки" onClick=${() => go({ type: 'settings', id: 'profile' })} />
+      <${Item} icon="gift" label="Что нового" onClick=${() => go({ type: 'whatsNew' })} />
     </div>
     <div class="um-sep"></div>
     <div class="um-list">
       <${Item} icon="log-out" label="Выйти" onClick=${() => { close(); signOut(); }} />
     </div>
+    ${fly != null ? html`<div class="um-fly" ref=${flyRef} style=${{ top: fly + 'px' }} onMouseEnter=${() => clearTimeout(timer.current)} onMouseLeave=${hideFly}><${Appearance} /></div>` : null}
   </div>`;
 }
 

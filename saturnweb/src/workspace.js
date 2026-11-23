@@ -5,8 +5,15 @@ import { store } from './api.js';
 
 export const ws = {
   section: { type: 'dashboard' },
-  settings: null,          // открытый раздел настроек или null
+  back: null,              // куда вернуться из настроек
 };
+
+/** Недавно открытые страницы этого браузера — для панели «Недавние» на «Обзоре». */
+const VISITS = 'saturn.visits';
+export function visits() { try { return JSON.parse(localStorage.getItem(VISITS) || '[]'); } catch { return []; } }
+function visit(id) {
+  try { localStorage.setItem(VISITS, JSON.stringify([{ id, at: Date.now() }, ...visits().filter((v) => v.id !== id)].slice(0, 40))); } catch {}
+}
 
 const listeners = new Set();
 const emit = () => { listeners.forEach((fn) => fn({})); syncHash(); };
@@ -27,7 +34,12 @@ export function loadTabs(userId) {
 export const activeRoute = () => ws.section ?? { type: 'dashboard' };
 
 export function open(route) {
-  if (route.type === 'settings') { ws.settings = route.id || 'general'; emit(); return; }
+  // Настройки — отдельная страница во всё окно; «Назад» возвращает туда, откуда пришли.
+  if (route.type === 'settings') {
+    if (ws.section?.type !== 'settings') ws.back = ws.section;
+    route = { type: 'settings', id: route.id || 'general' };
+  }
+  if (route.type === 'page' && route.id) visit(route.id);
   ws.section = route;
   emit();
 }
@@ -40,7 +52,7 @@ export function prune(exists) {
   if (!exists(ws.section)) { ws.section = { type: 'dashboard' }; emit(); }
 }
 
-export function closeSettings() { ws.settings = null; emit(); }
+export function closeSettings() { ws.section = ws.back && ws.back.type !== 'settings' ? ws.back : { type: 'dashboard' }; ws.back = null; emit(); }
 
 // Адрес в строке браузера: #/page/<id>, #/mail… — ссылкой можно поделиться с собой, «назад» работает.
 let applyingHash = false;

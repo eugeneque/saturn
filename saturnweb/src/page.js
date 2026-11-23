@@ -62,7 +62,28 @@ function meta(p) {
   return `Создана ${created} · изменена ${relative(p.updated)}`;
 }
 
-export function PageView({ id }) {
+/**
+ * Встроенный вид (bare) — для «Обзора»: от страницы видна только сетка виджетов, без шапки, названия и прочих
+ * блоков; страница сразу в правке (сетку можно менять), высота фрейма — по содержимому.
+ */
+const BARE_CSS = `:root{color-scheme:light dark}
+html,body{background:transparent!important}
+#toolbar,#cover,#crumbs,#head,#title,#meta,.ce-toolbar,.ce-inline-toolbar,.ce-settings,.disc-rail,.disc-btn{display:none!important}
+.page{padding:0!important;margin:0!important;max-width:none!important;width:auto!important}
+.ce-block:not(:has(.wp)){display:none!important}
+.codex-editor__redactor{padding-bottom:0!important;margin:0!important}
+.ce-block__content{max-width:none!important;margin:0!important}`;
+function bareFrame(frame) {
+  const doc = frame.contentDocument;
+  if (!doc || doc.getElementById('bare-css')) return;
+  const st = doc.createElement('style'); st.id = 'bare-css'; st.textContent = BARE_CSS; doc.head.appendChild(st);
+  // Высота — до низа сетки: остальные блоки спрятаны, а у редактора снизу свой запас под курсор.
+  const fit = () => { const wp = doc.querySelector('.wp'); if (wp) frame.style.height = Math.max(120, Math.ceil(wp.getBoundingClientRect().bottom + 12)) + 'px'; };
+  new ResizeObserver(fit).observe(doc.body);
+  setTimeout(fit, 80);
+}
+
+export function PageView({ id, bare }) {
   S.useData();
   useCalendars();
   const frame = useRef();
@@ -73,8 +94,8 @@ export function PageView({ id }) {
   const [processing, setProcessing] = useState(null);
   const [participants, setParticipants] = useState([]);
   // Правка: страница открывается «запечённой», «Редактировать» включает правку (новая пустая — сразу в правке).
-  const [editing, setEditingState] = useState(false);
-  const editingRef = useRef(false);
+  const [editing, setEditingState] = useState(!!bare);
+  const editingRef = useRef(!!bare);
   const history = useRef('');
   const seenSave = useRef(null);
   const presenceSession = useRef(uid());
@@ -102,6 +123,7 @@ export function PageView({ id }) {
     const doc = supplied || await S.loadPage(id).catch((e) => { toast(e.message, true); return null; });
     const info = S.page(id);
     if (!doc || !info) return;
+    if (bare) bareFrame(frame.current);
     installPolygonMetrics(frame.current.contentWindow);
     const index = pageIndex();
     sentIndex.current = JSON.stringify(index);
@@ -458,6 +480,8 @@ export function PageView({ id }) {
   const model = defaultModel();
   const info = S.page(id);
   const editingNow = participants.filter(x => x.editing);
+  // color-scheme у фрейма и документа внутри одинаковый — иначе браузер рисует под прозрачной страницей белый холст.
+  if (bare) return html`<div class="page-bare"><iframe ref=${frame} class="editor-frame" src="editor/index.html" title="Виджеты" scrolling="no" style="color-scheme:light dark"></iframe></div>`;
   return html`<div class="page-wrap">
     ${editing ? null : html`<div class="page-bar">
       <div class="row grow page-editors">${editingNow.length ? html`<span class="page-editors-avatars">${editingNow.slice(0, 4).map(x => html`<i style=${{ background: PRESENCE_COLORS[(x.color || 0) % PRESENCE_COLORS.length] }} title=${x.name + ' редактирует'}>${initials(x.name)}</i>`)}</span><span class="faint small">Редактирует</span>` : null}</div>

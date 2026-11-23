@@ -8,42 +8,73 @@ import { calendars } from './calendar/center.js';
 import { mail } from './mail.js';
 import { squareImage } from './onboarding.js';
 import * as S from './store.js';
-import { accentFor, Avatar, html, Icon, modal, PAINTS, paintHex, pickFile, relative, Spinner, toast, Toggle } from './ui.js';
+import { Avatar, html, Icon, PAINTS, paintHex, pickFile, relative, Spinner, toast, Toggle } from './ui.js';
 import { closeSettings, open } from './workspace.js';
 
-const SECTIONS = [
-  ['general', 'Общее', 'settings'], ['profile', 'Профиль', 'circle-user'], ['saturn', 'Artifact', 'sparkles'], ['ai', 'Автоматизация и ИИ', 'wand-sparkles'],
-  ['models', 'Модели', 'cpu'], ['mail', 'Почта', 'mail'], ['mcp', 'Агенты и MCP', 'waypoints'], ['privacy', 'Данные и приватность', 'shield'],
-  ['subscription', 'Подписка', 'credit-card'], ['about', 'О приложении', 'info'],
+/** Разделы настроек группами, как в навигации слева: [id, название, значок, описание, слова для поиска]. */
+const GROUPS = [
+  { items: [['profile', 'Профиль', 'circle-user', 'Как вас видят соавторы: фото, имя и никнейм.', 'аватар фото имя никнейм почта email цвет аккаунт']] },
+  { title: 'Предпочтения', items: [
+    ['general', 'Оформление', 'palette', 'Тема, цвет акцента и фон «Обзора».', 'тема светлая тёмная системная акцент цвет фон обзор уведомления горячие клавиши'],
+    ['saturn', 'Artifact', 'sparkles', 'Основной цвет и записи встреч.', 'встречи запись микрофон цвет'],
+    ['ai', 'Автоматизация и ИИ', 'wand-sparkles', 'Что Artifact делает сам: даты, задачи, разбор встреч.', 'даты задачи встречи модель календарь ии'],
+  ] },
+  { title: 'Подключения', items: [
+    ['models', 'Модели', 'cpu', 'Языковые модели для автоматики и встреч.', 'claude openai ollama модель ключ'],
+    ['mail', 'Почта', 'mail', 'Подключённые ящики и проверка почты.', 'ящик imap письма'],
+    ['mcp', 'Агенты и MCP', 'waypoints', 'Доступ внешних агентов к вашим страницам.', 'mcp агенты токен запись'],
+  ] },
+  { title: 'Аккаунт', items: [
+    ['subscription', 'Подписка', 'credit-card', 'Ваш план и выход из аккаунта.', 'pro план оплата выйти'],
+    ['privacy', 'Данные и приватность', 'shield', 'Где хранятся данные, экспорт и кэш.', 'экспорт архив markdown кэш данные'],
+    ['about', 'О приложении', 'info', 'Версия, сервер и приложения для компьютера.', 'версия сервер mac скачать'],
+  ] },
 ];
+const SECTIONS = GROUPS.flatMap((g) => g.items);
 
-let closer = null;
-export function openSettings(section, onTheme) {
-  closer?.();
-  closer = modal((close) => html`<${Settings} initial=${section} close=${close} onTheme=${onTheme} />`, { size: 'xwide', onClose: () => { closer = null; closeSettings(); } });
-}
+/** Раньше настройки были окном поверх; теперь — отдельная страница. Старые вызовы ведут на неё. */
+export const openSettings = (section) => open({ type: 'settings', id: section || 'general' });
 
-const Row = ({ title, detail, children }) => html`<div class="set-row"><div class="grow"><div>${title}</div>${detail ? html`<div>${detail}</div>` : null}</div>${children}</div>`;
+import { BgPicker } from './overview-bg.js';
+
+const Row = ({ title, detail, children }) => html`<div class="set-row"><div class="grow"><div class="set-row-title">${title}</div>${detail ? html`<div class="set-row-detail">${detail}</div>` : null}</div>${children ? html`<div class="set-row-ctl">${children}</div>` : null}</div>`;
+const Card = ({ title, detail, children }) => html`${title ? html`<div class="set-card-head"><h2>${title}</h2>${detail ? html`<p>${detail}</p>` : null}</div>` : null}<div class="set-group">${children}</div>`;
 const flag = (key, def = true) => (S.setting(key) == null ? def : S.setting(key) !== '0');
 const FlagRow = ({ k, title, detail, def = true }) => html`<${Row} title=${title} detail=${detail}><${Toggle} on=${flag(k, def)} onChange=${(v) => S.setSetting(k, v ? '1' : '0')} /><//>`;
 
-function Settings({ initial, close, onTheme }) {
-  const [section, setSection] = useState(initial || 'general');
+/** Тема оформления: '' — как в системе. Применяется сразу (main.js слушает событие). */
+export function setTheme(t) { S.setSetting('appearance.theme', t || null); dispatchEvent(new Event('saturn:theme')); }
+export const THEMES = [['', 'Системная', 'monitor'], ['light', 'Светлая', 'sun'], ['dark', 'Тёмная', 'moon-star']];
+
+export function SettingsPage({ section }) {
   S.useData();
   const a = useAccount();
-  const go = (r) => { close(); open(r); };
+  const [q, setQ] = useState('');
+  const current = SECTIONS.find((x) => x[0] === section) || SECTIONS.find((x) => x[0] === 'general');
+  const go = (r) => open(r);
+  const pick = (id) => open({ type: 'settings', id });
+  const onTheme = () => dispatchEvent(new Event('saturn:theme'));
+  const needle = q.trim().toLowerCase();
+  const fits = (it) => !needle || (it[1] + ' ' + it[3] + ' ' + it[4]).toLowerCase().includes(needle);
+  const user = a.me?.user || {};
   const Swatches = ({ k, def, skip = [] }) => html`<div class="row" style="gap:6px">${Object.keys(PAINTS).filter((p) => !skip.includes(p)).map((p) => html`
     <button class=${'swatch' + ((S.setting(k) || def) === p ? ' on' : '')} title=${PAINTS[p].title} style=${{ background: p === 'agent' ? '#1F8A8A' : paintHex(p) }}
-      onClick=${() => { S.setSetting(k, p); onTheme?.(); }}></button>`)}</div>`;
+      onClick=${() => { S.setSetting(k, p); onTheme(); }}></button>`)}</div>`;
 
   const body = {
-    general: () => html`<div class="set-group">
-      <${Row} title="Оформление" detail="Как в системе, светлое или тёмное"><div class="seg">${[['', 'Системное'], ['light', 'Светлое'], ['dark', 'Тёмное']].map(([k, t]) => html`
-        <button class=${(S.setting('appearance.theme') || '') === k ? 'on' : ''} onClick=${() => { S.setSetting('appearance.theme', k || null); onTheme?.(); }}>${t}</button>`)}</div><//>
-      <${Row} title="Цвет акцента" detail="Основной цвет Artifact — кнопки, ссылки, выделение"><${Swatches} k="saturn.planet" def="sky" /><//>
-      <${Row} title="Уведомления" detail="Конец фокус-сессии и напоминания"><button class="btn" onClick=${() => Notification.requestPermission().then((p) => toast(p === 'granted' ? 'Уведомления включены' : 'Браузер не разрешил уведомления'))}>Разрешить</button><//>
-      <${Row} title="Горячие клавиши" detail="⌥T — новая вкладка, ⌥W — закрыть, ⌃Tab — следующая, ⌘K — поиск" />
-    </div>`,
+    general: () => html`
+      <${Card} title="Тема" detail="Как выглядит Artifact на этом и других ваших устройствах.">
+        <div class="set-themes">${THEMES.map(([k, t, i]) => html`<button class=${'set-theme' + ((S.setting('appearance.theme') || '') === k ? ' on' : '')} onClick=${() => setTheme(k)}>
+          <span class=${'set-theme-prev t-' + (k || 'system')}><i></i><i></i><i></i></span><span class="row" style="gap:7px"><${Icon} name=${i} />${t}</span></button>`)}</div>
+        <${Row} title="Цвет акцента" detail="Кнопки, ссылки и выделение"><${Swatches} k="saturn.planet" def="sky" /><//>
+      <//>
+      <${Card} title="Фон «Обзора»" detail="Градиент, готовый фон или своё фото за приветствием и виджетами личного пространства.">
+        <div class="set-bgp"><${BgPicker} /></div>
+      <//>
+      <${Card} title="Система">
+        <${Row} title="Уведомления" detail="Конец фокус-сессии и напоминания"><button class="btn" onClick=${() => Notification.requestPermission().then((p) => toast(p === 'granted' ? 'Уведомления включены' : 'Браузер не разрешил уведомления'))}>Разрешить</button><//>
+        <${Row} title="Горячие клавиши" detail="⌘K — поиск, ⌘. — настройки, ⌘\\ — сайдбар, ⌃1…⌃9 — пространства" />
+      <//>`,
     profile: () => html`<${Profile} />`,
     saturn: () => html`<div class="set-group">
       <${Row} title="Основной цвет" detail="Акцент приложения и карточек Главной"><${Swatches} k="saturn.planet" def="sky" /><//>
@@ -76,17 +107,27 @@ function Settings({ initial, close, onTheme }) {
     privacy: () => html`<${Privacy} />`,
     subscription: () => html`<div class="set-group">
       <${Row} title=${isPro() ? 'Artifact Pro' : 'Бесплатный план'} detail=${a.me?.plan?.until ? 'До ' + new Date(a.me.plan.until).toLocaleDateString('ru') : ''}><button class="btn" onClick=${() => go({ type: 'pro' })}>Подробнее</button><//>
-      <${Row} title="Аккаунт" detail=${a.me?.user?.email}><button class="btn danger" onClick=${() => { close(); signOut(); }}>Выйти</button><//></div>`,
+      <${Row} title="Аккаунт" detail=${a.me?.user?.email}><button class="btn danger" onClick=${() => signOut()}>Выйти</button><//></div>`,
     about: () => html`<div class="set-group">
       <${Row} title="Artifact для браузера" detail="Версия 0.1.0 · та же база, что и в приложениях" />
       <${Row} title="Сервер" detail=${location.origin} />
       <${Row} title="Приложение для Mac" detail="Сатурн в вырезе камеры, встречи и локальные модели"><a class="btn" href="/download/Saturn.dmg">Скачать</a><//></div>`,
   };
-  const current = SECTIONS.find((s) => s[0] === section);
-  return html`<div class="settings">
-    <nav class="settings-nav">${SECTIONS.map(([k, t, i]) => html`<button class=${'side-row' + (k === section ? ' on' : '')} onClick=${() => setSection(k)}><span class="ico"><${Icon} name=${i} /></span>${t}</button>`)}</nav>
-    <div class="settings-body"><div class="row" style="margin-bottom:18px"><div class="serif grow" style="font-size:28px">${current[1]}</div><button class="icon-btn" onClick=${close}><${Icon} name="x" /></button></div>
-      ${body[section]()}</div>
+  return html`<div class="setp">
+    <nav class="setp-nav" aria-label="Разделы настроек">
+      <button class="setp-back" onClick=${closeSettings}><${Icon} name="chevron-left" />Назад</button>
+      <label class="setp-search"><${Icon} name="search" /><input value=${q} onInput=${(e) => setQ(e.target.value)} placeholder="Поиск…" aria-label="Поиск по настройкам" /></label>
+      ${GROUPS.map((g, gi) => { const items = g.items.filter(fits); return items.length ? html`<div key=${gi} class="setp-group">
+        ${g.title ? html`<div class="setp-h">${g.title}</div>` : null}
+        ${items.map(([k, t, i]) => html`<button key=${k} class=${'setp-item' + (k === current[0] ? ' on' : '')} onClick=${() => pick(k)}>
+          ${k === 'profile' ? html`<${Avatar} name=${user.name} color=${S.setting('profile.color')} photo=${S.setting('profile.avatar')} size=${20} />` : html`<${Icon} name=${i} />`}
+          <span class="ellipsis">${k === 'profile' ? user.name || t : t}</span></button>`)}</div>` : null; })}
+      ${needle && !SECTIONS.some(fits) ? html`<div class="setp-empty">Ничего не нашлось</div>` : null}
+    </nav>
+    <main class="setp-main"><div class="setp-inner" key=${current[0]}>
+      <header class="setp-title"><h1>${current[1]}</h1><p>${current[3]}</p></header>
+      ${body[current[0]]()}
+    </div></main>
   </div>`;
 }
 
@@ -98,14 +139,18 @@ function Profile() {
   const color = S.setting('profile.color') || 'sky';
   const photo = S.setting('profile.avatar') || '';
   const choose = async () => { const f = await pickFile('image/*'); if (f) { const r = await upload(await squareImage(f)); S.setSetting('profile.avatar', r.url); } };
-  return html`<div class="set-group">
-    <${Row} title=${html`<div class="row"><${Avatar} name=${u.name} color=${color} photo=${photo} size=${48} pro=${isPro()} /><div><b>${u.name}</b><div class="muted small">@${u.nickname} · ${u.email}</div></div></div>`}>
-      <button class="btn" onClick=${choose}>Выбрать фото…</button>${photo ? html`<button class="btn" onClick=${() => S.setSetting('profile.avatar', null)}>Убрать</button>` : null}<//>
-    <${Row} title="Цвет аватара"><div class="row" style="gap:6px">${Object.keys(PAINTS).filter((p) => p !== 'agent').map((p) => html`<button class=${'swatch' + (color === p ? ' on' : '')} style=${{ background: paintHex(p) }} onClick=${() => S.setSetting('profile.color', p)}></button>`)}</div><//>
-    <${Row} title="Имя"><input class="input" style="width:240px" value=${name} onInput=${(e) => setName(e.target.value)} /><//>
-    <${Row} title="Никнейм" detail="3–24 символа: латиница, цифры, точка и подчёркивание"><input class="input" style="width:240px" value=${nick} onInput=${(e) => setNick(e.target.value.toLowerCase().replace(/[^a-z0-9_.]/g, ''))} /><//>
-    <${Row} title=${a.error ? html`<span class="error-text">${a.error}</span>` : ''}><button class="btn primary" disabled=${a.busy || nick.length < 3 || !name.trim()} onClick=${async () => { if (await saveProfile(name.trim(), nick)) toast('Сохранено'); }}>Сохранить</button><//>
-  </div>`;
+  const dirty = name.trim() !== (u.name || '') || nick !== (u.nickname || '');
+  return html`<${Card}>
+      <${Row} title="Фото" detail="Квадратная картинка — её видят соавторы в комментариях и задачах.">
+        <div class="row" style="gap:8px">${photo ? html`<button class="btn small" onClick=${() => S.setSetting('profile.avatar', null)}>Убрать</button>` : null}
+          <button class="set-avatar" onClick=${choose} title="Выбрать фото"><${Avatar} name=${u.name} color=${color} photo=${photo} size=${44} /></button></div><//>
+      <${Row} title="Имя" detail="Полное имя, как его видят другие."><input class="input set-input" value=${name} maxLength="100" onInput=${(e) => setName(e.target.value)} /><//>
+      <${Row} title="Никнейм" detail="3–24 символа: латиница, цифры, точка и подчёркивание."><input class="input set-input" value=${nick} onInput=${(e) => setNick(e.target.value.toLowerCase().replace(/[^a-z0-9_.]/g, ''))} /><//>
+      <${Row} title="Почта" detail="Адрес, с которым вы входите в Artifact."><span class="set-value">${u.email}</span><//>
+      <${Row} title="Цвет аватара" detail="Фон буквы, пока фото нет."><div class="row" style="gap:6px">${Object.keys(PAINTS).filter((p) => p !== 'agent').map((p) => html`<button class=${'swatch' + (color === p ? ' on' : '')} style=${{ background: paintHex(p) }} onClick=${() => S.setSetting('profile.color', p)}></button>`)}</div><//>
+    <//>
+    <div class="set-actions">${a.error ? html`<span class="error-text grow">${a.error}</span>` : html`<span class="grow"></span>`}
+      <button class="btn primary" disabled=${!dirty || a.busy || nick.length < 3 || !name.trim()} onClick=${async () => { if (await saveProfile(name.trim(), nick)) toast('Сохранено'); }}>Сохранить</button></div>`;
 }
 
 function Privacy() {
