@@ -31,6 +31,8 @@ struct Sidebar: View {
     @State private var connectingCalendar = false
     @State private var newProject = false
     @State private var avatarProject: Folder?
+    @State private var trashProject: Folder?
+    @State private var configProject: Folder?
     @State private var newSpace = false
     @State private var hoveringTop = false
     /// Версия, плашку которой закрыли до следующего запуска.
@@ -92,6 +94,8 @@ struct Sidebar: View {
             footer
         }
         .background { spaceHotkeys }
+        .sheet(item: $trashProject) { TrashSheet(project: $0) }
+        .sheet(item: $configProject) { ProjectSettingsSheet(project: $0) }
         .alert(deleteTitle, isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } })) {
             Button(deleteButton, role: .destructive) { confirmDelete() }
             Button("Отмена", role: .cancel) {}
@@ -149,6 +153,10 @@ struct Sidebar: View {
         case .page(let id): return library.project(of: library.page(id)?.folderId)
         // Доска задач принадлежит проекту — сайдбар остаётся в его меню.
         case .tasks: return AppPaths.defaults.string(forKey: TasksView.projectKey).flatMap { library.folder($0) }.flatMap { $0.isProject ? $0 : nil }
+        case .planning(let id): return library.folder(id).flatMap { $0.isProject ? $0 : nil }
+        case .wikis(let id): return library.folder(id).flatMap { $0.isProject ? $0 : nil }
+        case .wiki(let id): return WikiStore.shared.wiki(id)?.projectId.flatMap { library.folder($0) }
+        case .wikiPage(let id): return WikiStore.shared.page(id)?.projectId.flatMap { library.folder($0) }
         default: return nil
         }
     }
@@ -284,6 +292,7 @@ struct Sidebar: View {
                         NavRow(symbol: "waveform", title: "Встречи", selected: true) { workspace.open(.meetings(nil)) }
                     }
                     if let s = activeSpace {
+                        NavRow(symbol: "books.vertical", title: "Wiki", selected: workspace.activeRoute == .wikis(s.id)) { workspace.open(.wikis(s.id)) }
                         NavRow(symbol: "person.2", title: isShared(s) ? "О пространстве" : "Настройки пространства", selected: false) { openWebSettings(s) }
                     }
                 }
@@ -365,10 +374,12 @@ struct Sidebar: View {
                     NavRow(symbol: "", title: p.name, selected: workspace.activeRoute == .folder(p.id), tile: p, code: p.code) { workspace.open(.folder(p.id)) }
                     .contextMenu {
                         Button("Открыть") { workspace.open(.folder(p.id)) }
+                        Button("Настройки проекта…") { configProject = p }
                         if owner {
                             Divider()
                             Button("Изменить аватарку…") { avatarProject = p }
                             Button("Переименовать") { startRename(p.id, p.name) }
+                            Button("Корзина проекта…") { trashProject = p }
                             Button("Удалить проект…", role: .destructive) { pendingDelete = .folder(p) }
                         }
                     }
@@ -386,6 +397,13 @@ struct Sidebar: View {
             PillRow(symbol: "square.grid.2x2", title: "Обзор", selected: workspace.activeRoute == .folder(p.id)) { workspace.open(.folder(p.id)) }
             PillRow(symbol: "checklist", title: "Задачи", chevron: true, count: myTasks(in: p.id), selected: workspace.activeRoute == .tasks) {
                 AppPaths.defaults.set(p.id, forKey: TasksView.projectKey); workspace.open(.tasks)
+            }
+            PillRow(symbol: "chart.bar.doc.horizontal", title: "Планирование", selected: workspace.activeRoute == .planning(p.id)) {
+                workspace.open(.planning(p.id))
+            }
+            PillRow(symbol: "books.vertical", title: "Wiki", chevron: true, count: WikiStore.shared.wikis(space: p.spaceId, project: p.id).count,
+                    selected: workspace.activeRoute?.isWiki == true) {
+                workspace.open(.wikis(p.id))
             }
             Rectangle().fill(Theme.line).frame(height: 1).padding(.vertical, 10)
             HStack {
@@ -691,7 +709,11 @@ struct Sidebar: View {
 
     /// Что пропадёт вместе с папкой: страницы и вложенные папки — человек видит это до удаления.
     private var deleteMessage: String {
-        guard case .folder(let f) = pendingDelete else { return "Страница будет удалена без возможности восстановления." }
+        guard case .folder(let f) = pendingDelete else {
+            // Страницы проекта сервер кладёт в корзину проекта на 30 дней.
+            if case .page(let p) = pendingDelete, library.project(of: p.folderId) != nil { return "Страница попадёт в корзину проекта: вернуть её можно в течение 30 дней." }
+            return "Страница будет удалена без возможности восстановления."
+        }
         let ids = Set(library.folderTree(f.id))
         let pages = library.pages.filter { $0.folderId.map(ids.contains) ?? false }.count
         let folders = ids.count - 1

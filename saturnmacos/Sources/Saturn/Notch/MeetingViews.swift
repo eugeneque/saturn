@@ -171,8 +171,7 @@ struct MeetingCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             actions
         }
-        .frame(width: 380)
-        .widgetCard()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .transition(.opacity)
     }
 

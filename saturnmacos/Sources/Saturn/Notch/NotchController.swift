@@ -3,12 +3,8 @@ import SwiftUI
 
 @MainActor
 final class NotchState: ObservableObject {
-    static let ear: CGFloat = 46
-    static let flare: CGFloat = 6
-    static let expandedSize = CGSize(width: 680, height: 300)
-    static let greetingSize = CGSize(width: 510, height: 184)
-    /// Добавка по высоте, когда под задачей агента живёт полноценный плеер.
-    static let playerShelf: CGFloat = 54
+    static let expandedSize = CGSize(width: Island.width, height: Island.height)
+    static let greetingSize = CGSize(width: Island.width, height: Island.greetingHeight)
     static let panelSize = CGSize(width: 760, height: 420)
     /// Высота строки с новым треком под свёрнутой чёлкой.
     static let bannerHeight: CGFloat = 22
@@ -17,6 +13,17 @@ final class NotchState: ObservableObject {
     static let promptWidth: CGFloat = 360
 
     @Published var expanded = false
+    /// Вкладка раскрытой чёлки.
+    enum Tab: Hashable { case home, shelf }
+    @Published var tab: Tab = .home
+    /// Свёрнута крестиком: не раскрываться снова, пока курсор не уйдёт с чёлки.
+    @Published var dismissed = false
+
+    func dismiss() {
+        expanded = false
+        hovering = false
+        dismissed = true
+    }
     @Published var greetingStarted: Date?
     var greeting: Bool { greetingStarted != nil && !expanded && !prompt && !draggingFile }
 
@@ -29,7 +36,7 @@ final class NotchState: ObservableObject {
     func finishGreeting() { greetingStarted = nil }
     @Published var draggingFile = false
     @Published var clipboardVisible = false
-    /// Агент работает, а музыка играет — плеер уезжает вниз, шторка вытягивается.
+    /// Оставлено для снапшотов; в новой раскладке плеер — пилюля, шторка не вытягивается.
     @Published var tall = false
     /// Курсор над чёлкой, но она ещё не раскрылась — чуть «подаётся» навстречу.
     @Published var hovering = false
@@ -44,14 +51,14 @@ final class NotchState: ObservableObject {
     var mouse = CGPoint(x: -10_000, y: -10_000)
 
     var collapsedSize: CGSize {
-        CGSize(width: notch.width + Self.ear * 2 + Self.flare * 2, height: notch.height)
+        CGSize(width: notch.width + Island.ear * 2, height: notch.height)
     }
 
     var visibleSize: CGSize {
-        if !appeared { return CGSize(width: notch.width + Self.flare * 2, height: notch.height) }
+        if !appeared { return CGSize(width: notch.width, height: notch.height) }
         if expanded {
             return CGSize(width: max(Self.expandedSize.width, collapsedSize.width),
-                          height: Self.expandedSize.height + (tall ? Self.playerShelf : 0))
+                          height: Self.expandedSize.height)
         }
         if greeting { return CGSize(width: max(Self.greetingSize.width, collapsedSize.width), height: Self.greetingSize.height) }
         var c = collapsedSize
@@ -221,12 +228,12 @@ final class NotchController {
             leftAt = nil
             if hoverSince == nil {
                 hoverSince = now
-                if !state.expanded, !state.prompt, !state.greeting {
+                if !state.expanded, !state.prompt, !state.greeting, !state.dismissed {
                     tap(.alignment)
                     withAnimation(NotchMotion.peek) { state.hovering = true }
                 }
             }
-            if !state.expanded, !state.prompt, !state.greeting, let since = hoverSince, now.timeIntervalSince(since) > 0.22 {
+            if !state.expanded, !state.prompt, !state.greeting, !state.dismissed, let since = hoverSince, now.timeIntervalSince(since) > 0.22 {
                 tap(.generic)
                 withAnimation(NotchMotion.open) {
                     state.expanded = true
@@ -235,6 +242,7 @@ final class NotchController {
             }
         } else {
             hoverSince = nil
+            if state.dismissed { state.dismissed = false }
             if state.hovering { withAnimation(NotchMotion.peek) { state.hovering = false } }
             if state.expanded {
                 if leftAt == nil { leftAt = now }

@@ -117,7 +117,24 @@ final class SyncCenter: ObservableObject {
                 ops.append(op)
                 sent.append((kind, id, seq))
             }
-            _ = try await request("POST", "v1/w/sync", ["ops": ops], token: token)
+            do {
+                _ = try await request("POST", "v1/w/sync", ["ops": ops], token: token)
+            } catch let failure as AccountAPI.Failure where [400, 403, 409].contains(failure.status) {
+                // Сервер отклонил пачку целиком: отправляем по одной, чтобы одна запись не держала остальные.
+                var rejected: [(String, String, Int64)] = []
+                for (op, row) in zip(ops, sent) {
+                    do { _ = try await request("POST", "v1/w/sync", ["ops": [op]], token: token) }
+                    catch let f as AccountAPI.Failure where [400, 403, 409].contains(f.status) { rejected.append(row); error = f.message }
+                }
+                for (kind, id, seq) in rejected {
+                    if kind == "task" {
+                        // Правку задачи сервер не принял (переход не по пути, нет прав) — возвращаем серверную версию.
+                        db.run("DELETE FROM sync_outbox WHERE kind = ? AND id = ? AND seq = ?", [kind, id, seq])
+                        library?.setSetting("sync.projectConfig", "0")
+                    } else { skipped.insert(id) }
+                }
+                sent.removeAll { r in rejected.contains { $0.1 == r.1 && $0.0 == r.0 } }
+            }
             for (kind, id, _) in sent where kind == "mailAccount" || kind == "calAccount" || kind == "model" {
                 try await pushSecret(kind, id, token: token)
             }
@@ -333,11 +350,14 @@ final class SyncCenter: ObservableObject {
 
     private func pull(_ token: String) async throws {
         guard let library else { return }
-        let since = library.setting("sync.cursor") ?? "0"
+        // Настройки проектов (типы, статусы, пути) появились в приложении позже: один раз перечитываем всё с начала.
+        let refetch = library.setting("sync.projectConfig") != "1"
+        let since = refetch ? "0" : library.setting("sync.cursor") ?? "0"
         let r = try await request("GET", "v1/w/changes?since=\(since)", nil, token: token)
         lastPull = Date()
         try await apply(r, token: token)
         if let now = r["now"] as? Double { library.setSetting("sync.cursor", String(Int64(now))) }
+        if refetch { library.setSetting("sync.projectConfig", "1") }
     }
 
     /// Применяет изменения с сервера, не будя триггеры. Возвращает «вид/id» всего, что пришло.
@@ -448,13 +468,16 @@ final class SyncCenter: ObservableObject {
                 folders.removeAll { f in
                     let parent = f["parentId"] as? String
                     if let parent, waiting.contains(parent), db.scalar("SELECT COUNT(*) FROM folders WHERE id = ?", [parent]) == 0 { return false }
+                    var extra = f
+                    for k in ["id", "kind", "spaceId", "parentId", "name", "sort", "type", "code", "icon", "iconImage", "updated", "created"] { extra.removeValue(forKey: k) }
+                    let config = extra.isEmpty ? "" : (try? JSONSerialization.data(withJSONObject: extra)).map { String(decoding: $0, as: UTF8.self) } ?? ""
                     db.run("""
-                        INSERT INTO folders(id, space_id, parent_id, name, sort, created, kind, code, icon, icon_image) VALUES(?,?,?,?,?,?,?,?,?,?)
+                        INSERT INTO folders(id, space_id, parent_id, name, sort, created, kind, code, icon, icon_image, config) VALUES(?,?,?,?,?,?,?,?,?,?,?)
                         ON CONFLICT(id) DO UPDATE SET space_id = excluded.space_id, parent_id = excluded.parent_id,
                             name = excluded.name, sort = excluded.sort, kind = excluded.kind, code = excluded.code,
-                            icon = excluded.icon, icon_image = excluded.icon_image
+                            icon = excluded.icon, icon_image = excluded.icon_image, config = excluded.config
                         """, [f["id"] as? String, f["spaceId"] as? String ?? "", parent, f["name"] as? String ?? "", f["sort"] as? Double ?? 0, Date(),
-                              f["type"] as? String == "project" ? "project" : "folder", f["code"] as? String ?? "", f["icon"] as? String ?? "", f["iconImage"] as? String ?? ""])
+                              f["type"] as? String == "project" ? "project" : "folder", f["code"] as? String ?? "", f["icon"] as? String ?? "", f["iconImage"] as? String ?? "", config])
                     return true
                 }
                 if folders.count == before { break }

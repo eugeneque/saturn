@@ -1,54 +1,339 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+// Island design system recreated from Coucou, Copyright (c) 2026 Louis Raillé, MIT
+// (license in Resources/Companions/Coucou-LICENSE.txt): geometry, palette, motion curves,
+// header tabs, cards, step ticker and pills. The character stays Saturn's own.
+
+/// Размеры, палитра и кривые острова. Высота раскрытой чёлки одна на все вкладки — «закон» оригинала.
+enum Island {
+    static let width: CGFloat = 640
+    static let height: CGFloat = 160
+    static let greetingHeight: CGFloat = 150
+    /// Ширина «уха» свёрнутой чёлки с каждой стороны выреза.
+    static let ear: CGFloat = 80
+    static let restCorner: CGFloat = 14
+    static let openCorner: CGFloat = 22
+    static let header: CGFloat = 34
+    static let leftCard: CGFloat = 322
+    static let cardHeight: CGFloat = 98
+    /// Отступ текста в левой карточке: слева живёт маскот.
+    static let botColumn: CGFloat = 108
+    /// Центр маскота в раскрытой чёлке (координаты острова шириной 640).
+    static let botCenter = CGPoint(x: 68, y: 98)
+    static let botDiameter: CGFloat = 58
+
+    static let ink = Color(hex: 0xF5F6F8)
+    static let muted = Color(hex: 0x8E939C)
+    static let faint = Color(hex: 0x6B7079)
+    static let hoverInk = Color(hex: 0xB0B5BE)
+    static let card = Color(hex: 0x141518)
+    static let pill = Color(hex: 0x0E0F11)
+    static let tabOn = Color(hex: 0x1D1F23)
+
+    /// Свечение за маскотом — цвет состояния.
+    static func glow(_ mood: ActivityHub.Mood, tint: Color) -> (Color, Double) {
+        switch mood {
+        case .working: return (Color(hex: 0x3B9EFF), 0.65)
+        case .thinking: return (Color(hex: 0xA78BFA), 0.65)
+        case .listening: return (Color(hex: 0x6366F1), 0.65)
+        case .happy: return (Color(hex: 0x34D399), 0.65)
+        case .vibing, .watching: return (tint, 0.65)
+        case .idle, .sleeping: return (.white, 0.15)
+        }
+    }
+}
+
 struct NotchShape: Shape {
-    var flare: CGFloat
     var bottomRadius: CGFloat
 
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(flare, bottomRadius) }
-        set { flare = newValue.first; bottomRadius = newValue.second }
+    var animatableData: CGFloat {
+        get { bottomRadius }
+        set { bottomRadius = newValue }
     }
 
+    /// Плоский верх вровень со строкой меню, скруглённый низ.
     func path(in r: CGRect) -> Path {
-        let t = flare, b = min(bottomRadius, r.height / 2)
+        let cr = max(0, min(bottomRadius, r.height / 2, r.width / 2))
         var p = Path()
         p.move(to: CGPoint(x: r.minX, y: r.minY))
-        p.addQuadCurve(to: CGPoint(x: r.minX + t, y: r.minY + t), control: CGPoint(x: r.minX + t, y: r.minY))
-        p.addLine(to: CGPoint(x: r.minX + t, y: r.maxY - b))
-        p.addQuadCurve(to: CGPoint(x: r.minX + t + b, y: r.maxY), control: CGPoint(x: r.minX + t, y: r.maxY))
-        p.addLine(to: CGPoint(x: r.maxX - t - b, y: r.maxY))
-        p.addQuadCurve(to: CGPoint(x: r.maxX - t, y: r.maxY - b), control: CGPoint(x: r.maxX - t, y: r.maxY))
-        p.addLine(to: CGPoint(x: r.maxX - t, y: r.minY + t))
-        p.addQuadCurve(to: CGPoint(x: r.maxX, y: r.minY), control: CGPoint(x: r.maxX - t, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - cr))
+        p.addArc(center: CGPoint(x: r.maxX - cr, y: r.maxY - cr), radius: cr,
+                 startAngle: .degrees(0), endAngle: .degrees(90), clockwise: false)
+        p.addLine(to: CGPoint(x: r.minX + cr, y: r.maxY))
+        p.addArc(center: CGPoint(x: r.minX + cr, y: r.maxY - cr), radius: cr,
+                 startAngle: .degrees(90), endAngle: .degrees(180), clockwise: false)
         p.closeSubpath()
         return p
     }
 }
 
-/// Появление/исчезновение содержимого: размытие + прозрачность + лёгкий масштаб от верхнего края.
-private struct BlurFade: ViewModifier {
-    let radius: CGFloat
-    let opacity: Double
-    let scale: CGFloat
+/// Карточка острова: почти чёрная, радиус 20, волосяная обводка и цветная подсветка снизу.
+struct IslandCard<Content: View>: View {
+    var wash: Color? = nil
+    @ViewBuilder var content: () -> Content
 
-    func body(content: Content) -> some View {
-        content
-            .blur(radius: radius)
-            .opacity(opacity)
-            .scaleEffect(scale, anchor: .top)
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 20)
+        ZStack {
+            shape.fill(Island.card)
+                .overlay(
+                    RadialGradient(stops: [.init(color: wash ?? .clear, location: 0), .init(color: .clear, location: 0.7)],
+                                   center: UnitPoint(x: 0.5, y: 1.3), startRadius: 0, endRadius: 280)
+                        .clipShape(shape)
+                )
+                .overlay(shape.stroke(Color.white.opacity(0.035), lineWidth: 1))
+            content()
+        }
     }
 }
 
-private extension AnyTransition {
-    static func blurFade(delay: Double) -> AnyTransition {
-        .asymmetric(
-            insertion: .modifier(active: BlurFade(radius: 10, opacity: 0, scale: 0.94),
-                                 identity: BlurFade(radius: 0, opacity: 1, scale: 1))
-                .animation(.smooth(duration: 0.42).delay(delay)),
-            removal: .modifier(active: BlurFade(radius: 6, opacity: 0, scale: 0.97),
-                               identity: BlurFade(radius: 0, opacity: 1, scale: 1))
-                .animation(.easeOut(duration: 0.14)))
+extension IslandCard where Content == EmptyView {
+    init(wash: Color? = nil) { self.init(wash: wash) { EmptyView() } }
+}
+
+/// Вкладка-капсула в шапке.
+private struct IslandTab: View {
+    let icon: String
+    let on: Bool
+    let help: String
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 13))
+                .foregroundStyle(on ? Island.ink : hovered ? Island.hoverInk : Island.muted)
+                .frame(width: 30, height: 22)
+                .background(on ? Island.tabOn : hovered ? Color.white.opacity(0.07) : .clear)
+                .clipShape(Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .help(help)
+    }
+}
+
+/// Значок действия справа в шапке.
+private struct IslandIcon: View {
+    let symbol: String
+    let help: String
+    var tint: Color? = nil
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 14))
+                .foregroundStyle(tint ?? (hovered ? Island.ink : Island.muted))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .help(help)
+    }
+}
+
+/// Строка тикера: шеврон → галочка, перелив → тусклый текст. phase 0 — текущий шаг, 1 — пройденный.
+private struct IslandTickerRow: View {
+    let text: String
+    let phase: Double
+    var active = true
+    var shimmerPaused = false
+
+    var body: some View {
+        let chevron = active ? max(0, 1 - phase * 2) : 0
+        let check = active ? max(0, phase * 2 - 1) : 1
+        let shimmer = active ? max(0, 1 - phase * 1.6) : 0
+        let still = active ? min(1, max(0, phase * 2 - 0.4)) : 1
+        let stillColor = (!active && phase < 0.5) ? Color(hex: 0xC9CDD4) : Island.faint
+        HStack(spacing: 6) {
+            ZStack {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(Island.muted)
+                    .opacity(chevron)
+                Image(systemName: "checkmark")
+                    .font(.system(size: 8))
+                    .foregroundStyle(Color(hex: 0x454850))
+                    .opacity(check)
+            }
+            .frame(width: 12)
+            ZStack(alignment: .leading) {
+                IslandShimmerText(text: text, paused: shimmerPaused || !active)
+                    .opacity(shimmer)
+                Text(text)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(stillColor)
+                    .lineLimit(1).truncationMode(.tail)
+                    .opacity(still)
+            }
+        }
+        .frame(height: 22, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Блик пробегает по тексту текущего шага за 2,2 с.
+private struct IslandShimmerText: View {
+    let text: String
+    var paused = false
+
+    var body: some View {
+        TimelineView(.animation(paused: paused)) { tl in
+            let t = tl.date.timeIntervalSinceReferenceDate
+            let phase = CGFloat(t.truncatingRemainder(dividingBy: 2.2) / 2.2) * 1.2 - 0.1
+            Text(text)
+                .font(.system(size: 13, weight: .medium))
+                .lineLimit(1).truncationMode(.tail)
+                .foregroundStyle(LinearGradient(stops: [
+                    .init(color: Color(hex: 0x7C818A), location: max(0, phase - 0.3)),
+                    .init(color: Color(hex: 0xF2F3F5), location: max(0, min(1, phase))),
+                    .init(color: Color(hex: 0x7C818A), location: min(1, phase + 0.3)),
+                ], startPoint: .leading, endPoint: .trailing))
+        }
+    }
+}
+
+/// Два шага: пройденный сверху, текущий снизу. Новый шаг въезжает снизу,
+/// текущий уходит по диагонали вверх-влево и уменьшается до размера пройденного.
+struct IslandTicker: View {
+    let current: String
+    let previous: String
+    var active = true
+
+    @State private var rowA = ""
+    @State private var rowB = ""
+    @State private var rowC = ""
+    @State private var aY: CGFloat = 0
+    @State private var aOpacity = 1.0
+    @State private var bY: CGFloat = 22
+    @State private var bPhase = 0.0
+    @State private var cY: CGFloat = 44
+    @State private var cOpacity = 0.0
+    @State private var moving = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let small: CGFloat = 11.5 / 13
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            IslandTickerRow(text: rowA, phase: 1, active: active, shimmerPaused: true)
+                .scaleEffect(small, anchor: .leading)
+                .offset(x: -10, y: aY)
+                .opacity(rowA.isEmpty ? 0 : aOpacity)
+            IslandTickerRow(text: rowB, phase: bPhase, active: active)
+                .scaleEffect(1 - bPhase * (1 - small), anchor: .leading)
+                .offset(x: -bPhase * 10, y: bY)
+            IslandTickerRow(text: rowC, phase: 0, active: active, shimmerPaused: true)
+                .offset(y: cY)
+                .opacity(cOpacity)
+        }
+        .frame(height: 44)
+        .clipped()
+        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.12),
+                                     .init(color: .black, location: 0.85), .init(color: .clear, location: 1)],
+                             startPoint: .top, endPoint: .bottom))
+        .onAppear {
+            rowA = previous
+            rowB = current
+        }
+        .onChange(of: current) { _, _ in advance() }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(current)
+    }
+
+    private func advance() {
+        guard !moving, current != rowB else { return }
+        if reduceMotion {
+            rowA = rowB
+            rowB = current
+            return
+        }
+        moving = true
+        rowC = current
+        cY = 44
+        cOpacity = 0
+        withAnimation(.easeOut(duration: 0.28)) {
+            aY = -22
+            aOpacity = 0
+        }
+        withAnimation(.timingCurve(0.4, 0, 0.2, 1, duration: 0.38)) {
+            bY = 0
+            bPhase = 1
+            cY = 22
+            cOpacity = 1
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            rowA = rowB
+            aY = 0
+            aOpacity = 1
+            rowB = rowC
+            bY = 22
+            bPhase = 0
+            cY = 44
+            cOpacity = 0
+            moving = false
+            // Шаг успел смениться ещё раз за время перехода.
+            if current != rowB { advance() }
+        }
+    }
+}
+
+/// Пилюля источника в правой карточке.
+private struct IslandPill: View {
+    let title: String
+    let symbol: String
+    let color: Color
+    var badge: Color? = nil
+    var selected = false
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            ZStack(alignment: .topTrailing) {
+                ZStack {
+                    Capsule().fill(hovered ? color.opacity(0.18) : Island.pill)
+                    Capsule().stroke(color.opacity(hovered ? 0.55 : selected ? 0.3 : 0.14), lineWidth: 1)
+                    HStack(spacing: 0) {
+                        Image(systemName: symbol)
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.black.opacity(0.7))
+                            .frame(width: 18, height: 18)
+                            .background(Circle().fill(LinearGradient(colors: [RGB(color).mix(.white, 0.35).color, color],
+                                                                     startPoint: .top, endPoint: .bottom)))
+                            .shadow(color: color.opacity(0.5), radius: 4)
+                            .padding(.leading, 6)
+                        Spacer(minLength: 0)
+                    }
+                    Text(title)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(hovered ? RGB(color).mix(.white, 0.3).color : selected ? Island.hoverInk : Island.faint)
+                        .lineLimit(1).truncationMode(.tail)
+                        .padding(.horizontal, 28)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 28)
+                .shadow(color: color.opacity(hovered ? 0.35 : 0), radius: 10, y: 2)
+                if let badge {
+                    Circle().fill(badge)
+                        .frame(width: 7, height: 7)
+                        .overlay(Circle().stroke(.black, lineWidth: 1.5))
+                        .offset(x: 2, y: -2)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .scaleEffect(hovered ? 1.04 : 1)
+        .brightness(hovered ? 0.06 : 0)
+        .onHover { on in withAnimation(.spring(response: 0.2, dampingFraction: 0.7)) { hovered = on } }
+        .help(title)
     }
 }
 
@@ -66,15 +351,12 @@ struct NotchView: View {
     var isPreview = false
     /// Номер показа строки с треком: старый таймер не прячет новую строку.
     @State private var bannerToken = 0
+    /// Пилюля, выбранная руками; nil — карточка следует за событиями.
+    @State private var picked: Focus?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Слоты быстрых действий справа в раскрытой чёлке; пустые — заготовка под будущие шорткаты.
-    private var shortcuts: [Shortcut] {
-        [Shortcut(symbol: "books.vertical.fill", title: "Saturn", action: openMain),
-         Shortcut(symbol: "square.and.pencil", title: "Новая страница", action: openInbox),
-         Shortcut(symbol: meetings.isRecording ? "stop.circle.fill" : "record.circle",
-                  title: meetings.isRecording ? "Остановить запись" : "Записать встречу", action: meetings.toggle)]
-    }
+    /// Что показывает левая карточка.
+    enum Focus: Hashable { case agent, music, meeting, saturn }
 
     /// Агент свободен, а звук играет: из музыкального сервиса — Saturn надевает наушники и качается, из браузера — смотрит.
     private var mood: ActivityHub.Mood {
@@ -92,13 +374,34 @@ struct NotchView: View {
     private var bpm: Double? { music.isPlaying && music.track?.isMusic == true ? music.track?.bpm : nil }
     /// На смену трека — новая «комета» по контуру.
     private var stage: String { media ? music.track?.title ?? "" : hub.step }
-    /// Агент работает, а плеер есть — плеер уезжает на полку внизу.
-    private var shelf: Bool { hub.mood.isBusy && music.track != nil }
-    /// Карточка встречи в раскрытой чёлке; идущая запись не прячет задачу агента — о ней скажет шапка.
+    /// Встреча ждёт решения — карточка во всю ширину, как запрос разрешения в оригинале.
     private var showsMeeting: Bool {
         meetings.phase != .idle && !(meetings.isRecording && hub.mood.isBusy)
     }
     private var trackKey: String? { music.track.map { $0.title + "\u{1}" + $0.artist } }
+    private var agentLive: Bool { hub.mood.isBusy || hub.task != nil }
+
+    private var available: [Focus] {
+        var list: [Focus] = []
+        if agentLive { list.append(.agent) }
+        if music.track != nil { list.append(.music) }
+        if meetings.phase != .idle { list.append(.meeting) }
+        list.append(.saturn)
+        return list
+    }
+
+    private var automatic: Focus {
+        if showsMeeting { return .meeting }
+        if hub.mood.isBusy { return .agent }
+        if music.track != nil { return .music }
+        if agentLive { return .agent }
+        return .saturn
+    }
+
+    private var focus: Focus {
+        if let picked, available.contains(picked) { return picked }
+        return automatic
+    }
 
     private func saturn(compact: Bool) -> some View {
         SaturnView(mood: mood, accent: accent, stage: stage, mouse: { state.mouse }, onPoke: hub.poke, compact: compact,
@@ -131,54 +434,61 @@ struct NotchView: View {
 
     var body: some View {
         let size = state.visibleSize
-        let shape = NotchShape(flare: NotchState.flare, bottomRadius: state.expanded || state.greeting ? 30 : state.prompt ? 18 : state.banner ? 14 : state.hovering ? 12 : 10)
+        let open = state.expanded || state.greeting
+        let shape = NotchShape(bottomRadius: open ? Island.openCorner : Island.restCorner)
+        let glow = Island.glow(mood, tint: music.tint)
+        let bot = botFrame(size)
         VStack(spacing: 0) {
-            ZStack(alignment: .top) {
+            ZStack(alignment: .topLeading) {
+                shape.fill(Color.black)
                 if state.appeared {
-                    if state.expanded {
-                        expanded.transition(.blurFade(delay: 0.08))
-                    } else if state.greeting {
-                        greeting.transition(.blurFade(delay: 0.12))
-                    } else {
-                        collapsed.transition(.blurFade(delay: 0.05))
+                    Group {
+                        if state.expanded {
+                            expanded
+                        } else if state.greeting {
+                            greeting
+                        } else {
+                            collapsed
+                        }
                     }
+                    .frame(width: size.width, height: size.height, alignment: .top)
+                    .transition(.opacity)
                 }
-            }
-            .frame(width: size.width, height: size.height, alignment: .top)
-            .background(shape.fill(Color.black))
-            .overlay(alignment: .topLeading) {
-                // One persistent canvas travels with the shell; opening never resets its physics or beat.
-                saturn(compact: !state.expanded && !state.greeting)
-                    .frame(width: state.expanded || state.greeting ? 144 : NotchState.ear,
-                           height: state.expanded || state.greeting ? 132 : state.notch.height)
-                    .offset(x: mascotOrigin.x, y: mascotOrigin.y)
+                // Свечение цвета состояния за маскотом — только в раскрытой чёлке.
+                Circle()
+                    .fill(RadialGradient(stops: [.init(color: glow.0, location: 0), .init(color: .clear, location: 0.62)],
+                                         center: .center, startRadius: 0, endRadius: Island.botDiameter * 1.1))
+                    .frame(width: Island.botDiameter * 2.2, height: Island.botDiameter * 2.2)
+                    .blur(radius: 6)
+                    .opacity(state.expanded && state.appeared ? glow.1 : 0)
+                    .position(x: bot.midX, y: bot.midY)
+                    .animation(.easeInOut(duration: 0.4), value: mood)
+                    .allowsHitTesting(false)
+                // Один холст на все состояния: раскрытие не сбивает его пружины и такт.
+                saturn(compact: !open)
+                    .frame(width: bot.width, height: bot.height)
+                    .position(x: bot.midX, y: bot.midY)
                     .opacity(state.appeared ? 1 : 0)
             }
-            .clipShape(shape)
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
             .onDrop(of: [UTType.fileURL.identifier], isTargeted: Binding(get: { state.draggingFile }, set: { targeted in
                 if targeted {
                     state.draggingFile = true
+                    state.tab = .shelf
                     withAnimation(NotchMotion.open) { state.finishGreeting(); state.expanded = true }
                 }
             })) { providers in
                 clipboard.accept(providers)
             }
-            .background(
-                shape.fill(Color.black)
-                    .shadow(color: accent.opacity(state.expanded && (mood.isBusy || media) ? 0.3 : 0),
-                            radius: 22, y: 4)
-                    .shadow(color: .black.opacity(state.expanded ? 0.55 : 0), radius: 16, y: 8)
-            )
+            .clipShape(shape)
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .coordinateSpace(name: "notch")
+        .foregroundStyle(Island.ink)
         .transaction { if reduceMotion { $0.animation = nil } }
         .onChange(of: clipboard.clips.isEmpty, initial: true) { _, empty in
             withAnimation(NotchMotion.open) { state.clipboardVisible = !empty }
-        }
-        .onChange(of: shelf, initial: true) { _, on in
-            withAnimation(NotchMotion.open) { state.tall = on }
         }
         .onChange(of: meetings.phase, initial: true) { _, phase in
             let show: Bool
@@ -190,6 +500,12 @@ struct NotchView: View {
                 state.prompt = show
                 if show || meetings.isRecording { state.finishGreeting() }
             }
+        }
+        .onChange(of: automatic) { _, _ in
+            withAnimation(NotchMotion.swap) { picked = nil }
+        }
+        .onChange(of: state.expanded) { _, open in
+            if !open, !state.draggingFile { state.tab = .home }
         }
         .onChange(of: trackKey) { old, new in
             guard old != nil, new != nil, music.isPlaying else { return }
@@ -211,10 +527,18 @@ struct NotchView: View {
         }
     }
 
-    private var mascotOrigin: CGPoint {
-        if state.greeting { return CGPoint(x: 42, y: state.notch.height + 8) }
-        if state.expanded { return CGPoint(x: 17, y: state.notch.height + 1) }
-        return CGPoint(x: NotchState.flare + (state.visibleSize.width - state.collapsedSize.width) / 2, y: 0)
+    /// Где стоит холст маскота: в ухе свёрнутой чёлки, слева в карточке раскрытой, по центру приветствия.
+    private func botFrame(_ size: CGSize) -> CGRect {
+        let side: CGFloat = 132
+        if state.greeting {
+            return CGRect(x: size.width / 2 - side / 2, y: 84 - side / 2, width: side, height: side)
+        }
+        if state.expanded {
+            let x = (size.width - Island.width) / 2 + Island.botCenter.x
+            return CGRect(x: x - side / 2, y: Island.botCenter.y - side / 2, width: side, height: side)
+        }
+        let inset = (size.width - state.collapsedSize.width) / 2
+        return CGRect(x: inset, y: 0, width: Island.ear, height: state.notch.height)
     }
 
     private func replayGreeting() {
@@ -224,41 +548,23 @@ struct NotchView: View {
         }
     }
 
+    /// Приветствие как в оригинале: карточка проявляется, маскот в центре, вокруг — ореол и искры.
     private var greeting: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text(mascot.displayName)
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                Spacer(minLength: state.notch.width)
-                Image(systemName: "sparkle")
-                    .font(.system(size: 11, weight: .medium))
-            }
-            .foregroundStyle(.white.opacity(0.55))
-            .padding(.horizontal, 26)
-            .frame(height: state.notch.height)
-            HStack(spacing: 18) {
-                Color.clear.frame(width: 150, height: 132)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(CompanionGreeting.salutation(at: state.greetingStarted ?? Date()))
-                        .font(.system(size: 23, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Color(red: 0.97, green: 0.95, blue: 0.91))
-                    Text("Готов к работе.")
-                        .font(.system(size: 12, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.52))
-                        .fixedSize(horizontal: false, vertical: true)
-
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 28)
+        ZStack(alignment: .topLeading) {
+            GreetingCard(started: state.greetingStarted)
+                .frame(width: 620, height: 104)
+                .offset(x: 10, y: 36)
+            AssistantBackdrop(greetingStarted: state.greetingStarted)
+                .frame(width: Island.width, height: Island.greetingHeight)
+            Text(CompanionGreeting.salutation(at: state.greetingStarted ?? Date()) + " · готов к работе")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Island.muted)
+                .frame(width: Island.width)
+                .offset(y: 122)
         }
-        .background(ambient)
+        .frame(width: Island.width, height: Island.greetingHeight, alignment: .topLeading)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(CompanionGreeting.salutation()). Нажмите, чтобы открыть шторку.")
-    }
-
-    private var ambient: some View {
-        AssistantBackdrop(greetingStarted: state.greetingStarted)
     }
 
     /// Свёрнутая чёлка вытягивается вниз со строкой трека и через несколько секунд втягивается обратно.
@@ -276,7 +582,7 @@ struct NotchView: View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 Color.clear
-                    .frame(width: NotchState.ear, height: state.notch.height)
+                    .frame(width: Island.ear, height: state.notch.height)
                 Spacer(minLength: state.notch.width)
                 Group {
                     if meetings.isRecording, let started = meetings.started {
@@ -287,17 +593,17 @@ struct NotchView: View {
                         ActivityGlyph(mood: mood, accent: accent)
                     }
                 }
-                .frame(width: NotchState.ear, height: state.notch.height)
+                .frame(width: Island.ear, height: state.notch.height)
             }
             if state.prompt {
                 MeetingPrompt()
                     .frame(height: NotchState.promptHeight - 4)
-                    .transition(.blurFade(delay: 0.08))
+                    .transition(.opacity)
             } else if state.banner, let track = music.track {
                 TrackBanner(title: track.title, artist: track.artist.isEmpty ? track.app : track.artist, tint: music.tint)
                     .frame(height: NotchState.bannerHeight - 4)
                     .padding(.horizontal, 12)
-                    .transition(.blurFade(delay: 0.08))
+                    .transition(.opacity)
             }
             if let clip = clipboard.clips.first {
                 TrackBanner(title: clip.text.replacingOccurrences(of: "\n", with: " "), artist: "Скопировано", tint: .cyan)
@@ -307,182 +613,279 @@ struct NotchView: View {
                     .accessibilityLabel("Скопировано: \(clip.text)")
             }
         }
-        .padding(.horizontal, NotchState.flare)
         .frame(height: state.visibleSize.height, alignment: .top)
     }
+
+    // MARK: Раскрытая чёлка
 
     private var expanded: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(spacing: 0) {
             header
-            HStack(alignment: .center, spacing: 18) {
-                Color.clear.frame(width: 124, height: 120)
-                Group {
-                    if showsMeeting { MeetingCard() }
-                    else if hub.mood.isBusy { taskInfo }
-                    else if let track = music.track { player(track) }
-                    else { feed }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: Island.header)
+            ZStack {
+                page(.home) { home }
+                page(.shelf) { shelf }
             }
-            .frame(height: 128)
-            .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: hub.mood.isBusy)
-            .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: music.track == nil)
-            .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: showsMeeting)
-            if shelf, let track = music.track {
-                player(track)
-                    .frame(height: NotchState.playerShelf)
-                    .padding(.bottom, 8)
-                    .transition(.blurFade(delay: 0.08))
-            }
-            ClipboardShelfView(clipboard: clipboard, dragging: state.draggingFile)
-                .frame(height: 86)
-            HStack(spacing: 16) {
-                ForEach(Array(shortcuts.enumerated()), id: \.offset) { _, shortcut in
-                    Button(action: shortcut.action) {
-                        Label(shortcut.title, systemImage: shortcut.symbol)
-                            .font(.system(size: 10, weight: .medium, design: .rounded))
-                    }
-                    .help(shortcut.title)
-                }
-                Spacer(minLength: 0)
-                Text(hub.status.isEmpty ? "Saturn" : hub.status)
-                    .lineLimit(1)
-                    .font(.system(size: 9, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.28))
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.white.opacity(0.55))
-            .frame(height: 32)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 10)
         }
-        .padding(.horizontal, 18 + NotchState.flare)
-        .padding(.bottom, 12)
-        .frame(maxWidth: .infinity)
-        .frame(height: state.visibleSize.height, alignment: .top)
-        .background(ambient)
+        .padding(.top, 8)
+        .padding(.bottom, 10)
+        .frame(width: Island.width, height: Island.height)
     }
 
-    /// Верхняя строка по бокам от физического выреза: название слева, источник и таймер задачи справа.
+    /// Вкладки остаются в дереве: при переключении одна гаснет, другая проявляется с задержкой и пружиной.
+    private func page<V: View>(_ tab: NotchState.Tab, @ViewBuilder _ content: () -> V) -> some View {
+        let on = state.tab == tab
+        return content()
+            .frame(maxWidth: .infinity)
+            .frame(height: Island.cardHeight)
+            .opacity(on ? 1 : 0)
+            .scaleEffect(on ? 1 : 0.97)
+            .allowsHitTesting(on)
+            .accessibilityHidden(!on)
+            .animation(on ? NotchMotion.contentIn : NotchMotion.contentOut, value: state.tab)
+    }
+
+    private func select(_ tab: NotchState.Tab) {
+        withAnimation(NotchMotion.swap) { state.tab = tab }
+    }
+
     private var header: some View {
         HStack(spacing: 0) {
-            Text(mascot.displayName)
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white)
-                .contentShape(Rectangle())
-            .onTapGesture(perform: openMain)
-            .help("Открыть базу знаний")
-            Spacer(minLength: state.notch.width + 8)
-            HStack(spacing: 6) {
-                if meetings.isRecording, hub.mood.isBusy, let started = meetings.started {
-                    RecDot(size: 6)
-                    Text(started, style: .timer)
-                        .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.85))
-                        .padding(.trailing, 4)
+            HStack(spacing: 5) {
+                IslandTab(icon: "house.fill", on: state.tab == .home, help: "Главная") { select(.home) }
+                IslandTab(icon: "plus", on: state.tab == .shelf, help: "Файлы и буфер обмена") { select(.shelf) }
+            }
+            .padding(.leading, 14)
+            Spacer(minLength: state.notch.width)
+            HStack(spacing: 8) {
+                if meetings.isRecording, let started = meetings.started {
+                    HStack(spacing: 5) {
+                        RecDot(size: 6)
+                        Text(started, style: .timer)
+                    }
+                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .foregroundStyle(Island.muted)
                 }
-                ActivityGlyph(mood: mood, accent: accent).frame(width: 22)
-                if let label = hub.activeSource.map(SourceInfo.title) ?? (media ? music.track?.app : nil) {
-                    Text(label)
-                        .font(.system(size: 11, weight: .medium, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.6))
+                HStack(spacing: 14) {
+                    IslandIcon(symbol: "books.vertical", help: "Открыть Saturn", action: openMain)
+                    IslandIcon(symbol: "square.and.pencil", help: "Новая страница", action: openInbox)
+                    IslandIcon(symbol: meetings.isRecording ? "stop.circle.fill" : "record.circle",
+                               help: meetings.isRecording ? "Остановить запись" : "Записать встречу",
+                               tint: meetings.isRecording ? Color(hex: 0xF4505E) : nil, action: meetings.toggle)
+                    IslandIcon(symbol: "xmark", help: "Свернуть") {
+                        withAnimation(NotchMotion.close) { state.dismiss() }
+                    }
                 }
+            }
+            .padding(.trailing, 16)
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    @ViewBuilder private var home: some View {
+        if focus == .meeting {
+            // Решение по встрече — во всю ширину, как запрос разрешения.
+            IslandCard(wash: Color(hex: 0xF4505E).opacity(meetings.isRecording ? 0.4 : 0.22)) {
+                MeetingCard()
+                    .padding(.leading, Island.botColumn)
+                    .padding(.trailing, 14)
+            }
+            .transition(.opacity)
+        } else {
+            HStack(alignment: .top, spacing: 10) {
+                leftCard
+                    .frame(width: Island.leftCard)
+                IslandCard {
+                    pills
+                }
+                .frame(height: Island.cardHeight)
+            }
+            .transition(.opacity)
+        }
+    }
+
+    private var leftCard: some View {
+        ZStack(alignment: .topLeading) {
+            IslandCard()
+            Group {
+                switch focus {
+                case .agent: agentCard
+                case .music: if let track = music.track { musicCard(track) }
+                case .meeting, .saturn: saturnCard
+                }
+            }
+            .id(focus)
+            .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .leading)))
+            Button(action: jump) {
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 8, weight: .medium))
+                    .foregroundStyle(Color(hex: 0x5F646D))
+                    .frame(width: 16, height: 16)
+                    .background(Color.white.opacity(0.07))
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help(focus == .music ? "Открыть \(music.track?.app ?? "плеер")" : "Открыть Saturn")
+            .padding(.top, 8)
+            .padding(.trailing, 10)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .frame(height: Island.cardHeight)
+        .animation(NotchMotion.contentIn, value: focus)
+    }
+
+    private func jump() {
+        if focus == .music { music.openSource() } else { openMain() }
+    }
+
+    /// Строка заголовка карточки: цветная точка, имя, источник, справа — счётчик.
+    private func titleRow<Trailing: View>(_ color: Color, _ name: String, _ source: String,
+                                          @ViewBuilder trailing: () -> Trailing) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 7, height: 7)
+            Text(name)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Island.ink)
+                .lineLimit(1).truncationMode(.tail)
+                .layoutPriority(1)
+            Text(source)
+                .font(.system(size: 11))
+                .foregroundStyle(Island.muted)
+                .lineLimit(1).truncationMode(.tail)
+            Spacer(minLength: 2)
+            trailing()
+        }
+        .padding(.top, 6)
+        .padding(.leading, Island.botColumn)
+        .padding(.trailing, 36)
+    }
+
+    private func cardBody<Title: View, Rows: View>(@ViewBuilder _ title: () -> Title, @ViewBuilder rows: () -> Rows) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            title()
+            rows()
+                .frame(height: 44)
+                .padding(.top, 6)
+                .padding(.leading, Island.botColumn)
+                .padding(.trailing, 12)
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .padding(.top, 4)
+    }
+
+    private var agentProject: String {
+        hub.recent.last(where: { $0.source == hub.activeSource })?.project ?? mascot.displayName
+    }
+
+    private var agentCard: some View {
+        cardBody {
+            titleRow(accent, agentProject, hub.activeSource.map(SourceInfo.title) ?? "Агент") {
                 if hub.mood.isBusy, let started = hub.taskStarted {
                     Text(started, style: .timer)
-                        .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.85))
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundStyle(Island.faint)
+                        .fixedSize()
+                } else if hub.toolCount > 0 {
+                    Text("\(hub.toolCount)")
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundStyle(Island.faint)
                 }
             }
+        } rows: {
+            IslandTicker(current: hub.step.isEmpty ? hub.mood.line : hub.step,
+                         previous: hub.task ?? "",
+                         active: hub.mood.isBusy)
         }
-        .frame(height: state.notch.height)
     }
 
-    private var taskInfo: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(hub.task ?? hub.mood.line)
-                .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white)
-                .lineLimit(2)
-            HStack(spacing: 6) {
-                PulseDot(color: accent)
-                Text(hub.step.isEmpty ? hub.mood.line : hub.step)
-                    .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.7))
-                    .lineLimit(1)
-                    .contentTransition(.opacity)
-                    .animation(.smooth(duration: 0.3), value: hub.step)
-            }
-            Text(hub.toolCount == 0 ? hub.mood.line : "\(hub.toolCount) \(Self.steps(hub.toolCount)) · \(hub.mood.line.lowercased())")
-                .font(.system(size: 10.5, design: .rounded))
-                .foregroundStyle(.white.opacity(0.4))
+    private var saturnCard: some View {
+        let last = hub.recent.last
+        return cardBody {
+            titleRow(ActivityHub.accent(for: nil), mascot.displayName, "Saturn") { EmptyView() }
+        } rows: {
+            IslandTicker(current: mood == .idle || mood == .sleeping ? "Готов к работе" : mood.line,
+                         previous: last.map { ($0.role == "user" ? "Вы: " : "") + $0.text.replacingOccurrences(of: "\n", with: " ") } ?? "",
+                         active: false)
         }
-        .transition(.opacity)
     }
 
-    private var feed: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text(mood == .idle || mood == .sleeping ? "Готов к работе" : mood.line)
-                .font(.system(size: 20, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white)
-            if hub.recent.isEmpty {
-                Text("Твоя музыка, мысли и файлы — под рукой.")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.white.opacity(0.5))
+    private func musicCard(_ t: NowPlaying) -> some View {
+        cardBody {
+            titleRow(music.tint, t.app, t.isMusic ? "Музыка" : "Видео") {
+                EQBars(tint: music.tint, playing: t.playing, height: 11)
             }
-            ForEach(hub.recent.prefix(2)) { e in
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Circle().fill(ActivityHub.accent(for: e.source)).frame(width: 5, height: 5)
-                    Text(e.role == "user" ? "Вы" : SourceInfo.title(e.source))
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.75))
-                    Text(e.text.replacingOccurrences(of: "\n", with: " "))
+        } rows: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(t.title)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Island.ink)
+                    Text(t.artist.isEmpty ? t.app : t.artist)
                         .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.5))
-                        .lineLimit(1)
+                        .foregroundStyle(Island.muted)
+                }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentTransition(.opacity)
+                .animation(.smooth(duration: 0.3), value: t.title)
+                HStack(spacing: 2) {
+                    round("backward.fill", 22, .clear, music.previous, ink: Island.muted).help("Предыдущий трек")
+                    round(t.playing ? "pause.fill" : "play.fill", 28, .white.opacity(0.12), music.toggle)
+                        .help(t.playing ? "Пауза" : "Воспроизвести")
+                    round("forward.fill", 22, .clear, music.next, ink: Island.muted).help("Следующий трек")
                 }
             }
         }
-        .transition(.opacity)
     }
 
-    /// Плеер — виджет-карточка: обложка, эквалайзер со временем, трек и круглые кнопки.
-    private func player(_ t: NowPlaying) -> some View {
-        let wide = music.artwork.map { $0.size.width > $0.size.height * 1.2 } ?? !t.isMusic
-        return HStack(spacing: 10) {
-            Artwork(image: music.artwork, tint: music.tint, kind: t.kind, radius: 10)
-                .frame(width: wide ? 70 : 44, height: 44)
-                .shadow(color: music.tint.opacity(t.playing ? 0.45 : 0), radius: 8)
-                .scaleEffect(t.playing ? 1 : 0.92)
-                .opacity(t.playing ? 1 : 0.7)
-                .animation(.spring(response: 0.4, dampingFraction: 0.6), value: t.playing)
-                .onTapGesture(perform: music.openSource)
-                .help("Открыть \(t.app)")
-            TrackTime(track: t, tint: music.tint)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(t.title)
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                Text(t.artist.isEmpty ? t.app : t.artist)
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.5))
-                    .lineLimit(1)
+    private var pills: some View {
+        let columns = [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)]
+        return VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            LazyVGrid(columns: columns, spacing: 4) {
+                ForEach(available, id: \.self) { item in
+                    pill(item)
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 4) {
-                // Перемотка — без подложки, главное — пауза и источник.
-                round("backward.fill", 24, .clear, music.previous, ink: .white.opacity(0.6)).help("Предыдущий трек")
-                round(t.playing ? "pause.fill" : "play.fill", 34, .white.opacity(0.16), music.toggle).help(t.playing ? "Пауза" : "Воспроизвести")
-                round("forward.fill", 24, .clear, music.next, ink: .white.opacity(0.6)).help("Следующий трек")
-                    .padding(.trailing, 2)
-                // Значок источника цвета приложения — открыть его.
-                round(Self.symbol(t.kind), 34, music.tint, music.openSource, ink: .black.opacity(0.75))
-                    .help("Открыть \(t.app)")
-            }
+            .padding(.horizontal, 8)
+            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity)
-        .widgetCard()
-        .contentTransition(.opacity)
-        .animation(.smooth(duration: 0.3), value: t.title)
-        .transition(.opacity)
+    }
+
+    private func pill(_ item: Focus) -> some View {
+        let pick = { withAnimation(NotchMotion.swap) { picked = item } }
+        switch item {
+        case .agent:
+            let source = hub.activeSource
+            return IslandPill(title: source.map(SourceInfo.title) ?? "Агент", symbol: source.map(SourceInfo.symbol) ?? "sparkle",
+                              color: ActivityHub.accent(for: source),
+                              badge: hub.mood.isBusy ? Color(hex: 0x3B9EFF) : hub.mood == .happy ? Color(hex: 0x34D399) : nil,
+                              selected: focus == item, action: pick)
+        case .music:
+            return IslandPill(title: music.track?.app ?? "Музыка", symbol: music.track?.isMusic == false ? "play.rectangle.fill" : "music.note",
+                              color: music.tint, badge: music.isPlaying ? music.tint : nil,
+                              selected: focus == item, action: pick)
+        case .meeting:
+            return IslandPill(title: "Встреча", symbol: "waveform", color: Color(hex: 0xF4505E),
+                              badge: meetings.isRecording ? Color(hex: 0xF4505E) : nil,
+                              selected: focus == item, action: pick)
+        case .saturn:
+            return IslandPill(title: mascot.displayName, symbol: "circle.circle.fill", color: ActivityHub.accent(for: nil),
+                              selected: focus == item, action: pick)
+        }
+    }
+
+    /// Файлы и буфер обмена — вторая вкладка.
+    private var shelf: some View {
+        IslandCard(wash: state.draggingFile ? Color(hex: 0x22D3EE).opacity(0.38) : nil) {
+            ClipboardShelfView(clipboard: clipboard, dragging: state.draggingFile)
+                .padding(.leading, Island.botColumn)
+                .padding(.trailing, 12)
+                .padding(.vertical, 6)
+        }
+        .animation(.easeInOut(duration: 0.25), value: state.draggingFile)
     }
 
     private func round(_ symbol: String, _ size: CGFloat, _ fill: Color, _ action: @escaping () -> Void,
@@ -497,20 +900,20 @@ struct NotchView: View {
         }
         .buttonStyle(CompanionButtonStyle())
     }
+}
 
-    private static func symbol(_ k: NowPlaying.Kind) -> String {
-        switch k {
-        case .browser: return "globe"
-        case .video: return "play.rectangle.fill"
-        default: return "music.note"
+/// Карточка приветствия проявляется вместе с ореолом (0,18–0,45 с).
+private struct GreetingCard: View {
+    let started: Date?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion || started == nil)) { tl in
+            let t = started.map { tl.date.timeIntervalSince($0) } ?? 1
+            let k = reduceMotion ? 1 : min(1, max(0, (t - 0.18) / 0.27))
+            IslandCard().opacity(k)
         }
-    }
-
-    private static func steps(_ n: Int) -> String {
-        let d = n % 10, dd = n % 100
-        if d == 1, dd != 11 { return "шаг" }
-        if (2...4).contains(d), !(12...14).contains(dd) { return "шага" }
-        return "шагов"
+        .allowsHitTesting(false)
     }
 }
 

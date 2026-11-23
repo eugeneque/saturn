@@ -29,7 +29,7 @@ enum SpaceAPI {
 /// Настройки пространства — как в вебе (spacesettings.js). Создатель управляет названием и иконкой, участниками
 /// и их доступом к проектам, проектами с кодами задач и запретами Saturn MCP; участник видит всё для чтения и может выйти.
 struct SpaceSettingsView: View {
-    enum Tab: String, CaseIterable { case general = "Общие", members = "Участники", projects = "Проекты", mcp = "Saturn MCP" }
+    enum Tab: String, CaseIterable { case general = "Общие", members = "Участники", invites = "Приглашения", projects = "Проекты", mcp = "Saturn MCP" }
 
     @EnvironmentObject var library: Library
     @EnvironmentObject var account: AccountCenter
@@ -56,7 +56,7 @@ struct SpaceSettingsView: View {
                 Button { dismiss() } label: { Image(systemName: "xmark") }.buttonStyle(IconButtonStyle()).keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 12)
-            Picker("", selection: $tab) { ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+            Picker("", selection: $tab) { ForEach(Tab.allCases.filter { $0 != .invites || (team && owner) }, id: \.self) { Text($0.rawValue).tag($0) } }
                 .pickerStyle(.segmented).labelsHidden().padding(.horizontal, 20)
             Rectangle().fill(Theme.line).frame(height: 1).padding(.top, 12)
             ScrollView {
@@ -66,6 +66,7 @@ struct SpaceSettingsView: View {
                         switch tab {
                         case .general: general
                         case .members: members
+                        case .invites: InviteLinksView(spaceID: spaceID)
                         case .projects: projects
                         case .mcp: mcp
                         }
@@ -397,6 +398,7 @@ private struct ProjectSettingsRow: View {
     @State private var code = ""
     @State private var confirm = false
     @State private var avatarPicker = false
+    @State private var configure = false
 
     var body: some View {
         let tasks = library.tasks.filter { $0.projectId == project.id }.count
@@ -420,10 +422,12 @@ private struct ProjectSettingsRow: View {
                     guard Library.validCode(code), !taken else { code = project.code; return }
                     if tasks > 0 { confirm = true } else { library.setProjectCode(project.id, code) }
                 }
+            Button { configure = true } label: { Image(systemName: "gearshape") }.buttonStyle(IconButtonStyle()).help("Настройки проекта: типы, таскфлоу, роли, поля, версии")
             if owner { Button(action: remove) { Image(systemName: "trash") }.buttonStyle(IconButtonStyle()).help("Удалить проект") }
         }
         .padding(10).background(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.line))
         .onAppear { name = project.name; code = project.code }
+        .sheet(isPresented: $configure) { ProjectSettingsSheet(project: project) }
         .alert("Сменить код задач?", isPresented: $confirm) {
             Button("Сменить") { library.setProjectCode(project.id, code) }
             Button("Отмена", role: .cancel) { code = project.code }

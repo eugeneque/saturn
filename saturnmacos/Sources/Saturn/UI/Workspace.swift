@@ -9,6 +9,12 @@ enum Route: Hashable, Codable {
     case mail
     case calendar
     case tasks
+    /// Планирование проекта: диаграмма Ганта и прогноз.
+    case planning(String)
+    /// Saturn Wiki: список вики проекта или пространства, главная вики и её страница.
+    case wikis(String)
+    case wiki(String)
+    case wikiPage(String)
     case apps
     case mcp
     case settings
@@ -18,6 +24,13 @@ enum Route: Hashable, Codable {
     case meetings(String?)
 
     var isMeetings: Bool { if case .meetings = self { return true } else { return false } }
+    var isPlanning: Bool { if case .planning = self { return true } else { return false } }
+    var isWiki: Bool {
+        switch self {
+        case .wikis, .wiki, .wikiPage: return true
+        default: return false
+        }
+    }
 
     /// Вкладками открываются только страницы из пространств; разделы приложения показываются без вкладки.
     var isTabbable: Bool {

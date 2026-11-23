@@ -135,15 +135,16 @@ struct WidgetGrid: View {
     @State private var dragStart: CGRect = .zero
     @State private var translation: CGSize = .zero
     @State private var resizing: Resize?
+    @State private var editMetric: Widget?
 
     private var columns: Int { 4 }
     private var cell: CGFloat { (width - Self.spacing * CGFloat(columns - 1)) / CGFloat(columns) }
 
     private var items: [Widget] {
-        let allowed = library.widgets.filter { [.weather, .mail, .calendar, .rates].contains($0.kind) }
+        let allowed = library.widgets.filter { WidgetKind.defaults.contains($0.kind) }
         guard let order else { return allowed }
         let byID = Dictionary(uniqueKeysWithValues: library.widgets.map { ($0.id, $0) })
-        return order.compactMap { byID[$0] }.filter { [.weather, .mail, .calendar, .rates].contains($0.kind) }
+        return order.compactMap { byID[$0] }.filter { WidgetKind.defaults.contains($0.kind) }
     }
 
     private func size(_ w: Widget) -> WidgetSize { w.size }
@@ -213,6 +214,7 @@ struct WidgetGrid: View {
         }
         .frame(width: width, height: height, alignment: .topLeading)
         .coordinateSpace(name: "widget-grid")
+        .sheet(item: $editMetric) { MetricEditor(widget: $0) }
         .animation(spring, value: layoutSignature)
         .animation(.easeOut(duration: 0.2), value: editing)
     }
@@ -432,6 +434,7 @@ struct WidgetGrid: View {
         Picker("Стиль", selection: Binding(get: { w.style }, set: { library.setWidgetStyle(w.id, $0) })) {
             ForEach(DashboardWidgetStyle.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) }
         }
+        if w.kind == .metric { Button("Настроить метрику…") { editMetric = w } }
         Divider()
         Button("Переместить раньше") { move(w, by: -1) }
         Button("Переместить позже") { move(w, by: 1) }
@@ -475,7 +478,7 @@ struct WidgetCard: View {
         let selected = library.setting("home.tint." + widget.id) ?? "theme"
         let accent = UInt32(selected, radix: 16).map { Color(hex: $0) } ?? Theme.accent(.agent)
         let palette = WidgetPalette(style: widget.style, accent: tint ?? accent, symbol: kind.symbol)
-        WidgetContent(kind: kind)
+        WidgetContent(kind: kind, widget: widget)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .environment(\.widgetPalette, palette)
             .environment(\.widgetSize, size)
@@ -492,6 +495,7 @@ struct WidgetCard: View {
 
 struct WidgetContent: View {
     let kind: WidgetKind
+    var widget: Widget?
 
     var body: some View {
         switch kind {
@@ -514,6 +518,7 @@ struct WidgetContent: View {
         case .rates: RatesWidget()
         case .worldClock: WorldClockWidget()
         case .system: SystemWidget()
+        case .metric: MetricWidget(widget: widget)
         }
     }
 }

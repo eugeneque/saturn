@@ -4,9 +4,15 @@ import SwiftUI
 /// Shared timing keeps the shell and its contents on the same spring.
 enum NotchMotion {
     static var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-    static var open: Animation { reduced ? .easeOut(duration: 0.16) : .spring(response: 0.56, dampingFraction: 0.82) }
-    static var close: Animation { reduced ? .easeOut(duration: 0.14) : .spring(response: 0.46, dampingFraction: 0.94) }
+    /// Раскрытие — пружина с лёгким перелётом; сворачивание — быстрая кривая без отскока (как у острова Coucou).
+    static var open: Animation { reduced ? .easeOut(duration: 0.16) : .spring(response: 0.5, dampingFraction: 0.72) }
+    static var close: Animation { reduced ? .easeOut(duration: 0.14) : .timingCurve(0.45, 0, 0.2, 1, duration: 0.34) }
     static var peek: Animation { reduced ? .linear(duration: 0.1) : .spring(response: 0.32, dampingFraction: 0.76) }
+    /// Переключение вкладок и пилюль.
+    static var swap: Animation { reduced ? .linear(duration: 0.1) : .spring(response: 0.3, dampingFraction: 0.8) }
+    /// Новое содержимое проявляется после того, как старое погасло.
+    static var contentIn: Animation { reduced ? .linear(duration: 0.1) : .spring(response: 0.4, dampingFraction: 0.8).delay(0.16) }
+    static var contentOut: Animation { .easeIn(duration: 0.16) }
 }
 
 struct CompanionButtonStyle: ButtonStyle {

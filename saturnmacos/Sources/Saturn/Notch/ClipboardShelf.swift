@@ -234,11 +234,12 @@ struct ClipboardShelfView: View {
         }
         .buttonStyle(CompanionButtonStyle())
         .padding(10)
-        .background(dragging ? Color.cyan.opacity(0.12) : Color.white.opacity(hovered ? 0.055 : 0.035), in: RoundedRectangle(cornerRadius: 14))
+        // Сама полка лежит в карточке острова; своя рамка — только пунктир зоны сброса во время перетаскивания.
+        .background(dragging ? Color.cyan.opacity(0.12) : Color.white.opacity(hovered ? 0.025 : 0), in: RoundedRectangle(cornerRadius: 14))
         .overlay {
             TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !dragging || reduceMotion)) { time in
                 RoundedRectangle(cornerRadius: 14)
-                    .strokeBorder(dragging ? Color.cyan : Color.white.opacity(hovered ? 0.16 : 0.09),
+                    .strokeBorder(dragging ? Color.cyan : Color.clear,
                                   style: StrokeStyle(lineWidth: dragging ? 1.5 : 1, dash: dragging ? [6, 5] : [],
                                                      dashPhase: dragging && !reduceMotion ? -CGFloat(time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1)) * 22 : 0))
             }.allowsHitTesting(false)

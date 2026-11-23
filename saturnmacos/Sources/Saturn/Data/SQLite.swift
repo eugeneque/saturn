@@ -31,6 +31,8 @@ final class SQLite {
         exec("COMMIT")
     }
 
+    var lastError: String { String(cString: sqlite3_errmsg(db)) }
+
     @discardableResult
     func run(_ sql: String, _ args: [Any?] = []) -> Int {
         lock.lock(); defer { lock.unlock() }

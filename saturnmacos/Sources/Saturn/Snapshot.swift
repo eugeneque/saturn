@@ -306,15 +306,16 @@ extension Snapshot {
         let raw = try! JSONSerialization.data(withJSONObject: [space: members])
         library.setSetting("sync.members", String(decoding: raw, as: UTF8.self))
         // Настройки пользователя временно подменяем и возвращаем после рендера.
-        let keys = [Sidebar.activeSpaceKey, TasksView.projectKey, TasksView.scopeKey]
+        let keys = [Sidebar.activeSpaceKey, TasksView.projectKey, TasksView.scopeKey, TasksView.viewKey]
         let saved = keys.map { AppPaths.defaults.object(forKey: $0) }
         defer { for (k, v) in zip(keys, saved) { AppPaths.defaults.set(v, forKey: k) }; try? FileManager.default.removeItem(at: tmp) }
         AppPaths.defaults.set(space, forKey: Sidebar.activeSpaceKey)
         AppPaths.defaults.set(project, forKey: TasksView.projectKey)
         AppPaths.defaults.set("all", forKey: TasksView.scopeKey)
         let day: TimeInterval = 86400
-        func task(_ title: String, _ status: String, _ who: String?, notes: String = "", due: TimeInterval? = nil, prio: String = "none", tags: [String] = [], subs: (Int, Int) = (0, 0), n: Int) {
+        func task(_ title: String, _ status: String, _ who: String?, notes: String = "", due: TimeInterval? = nil, prio: String = "none", tags: [String] = [], subs: (Int, Int) = (0, 0), type: String = "task", parent: Int? = nil, n: Int) {
             var t = TaskItem(id: "t\(n)", title: title)
+            t.type = type; t.parentId = parent.map { "t\($0)" }
             t.status = status; t.spaceId = space; t.projectId = project; t.number = n; t.assignee = who; t.notes = notes
             t.due = due.map { Date().addingTimeInterval($0) }; t.priority = prio; t.tags = tags
             t.subtasks = (0..<subs.1).map { .init(title: "s\($0)", done: $0 < subs.0) }
@@ -327,6 +328,33 @@ extension Snapshot {
         task("Интеграция с Bitrix", "progress", "me", due: 0, prio: "low", subs: (2, 2), n: 5)
         task("Созвон с поставщиком", "done", "olga", n: 6)
         task("Выгрузить отчёт за октябрь", "done", "anna", tags: ["Отчёты"], n: 7)
+        task("Личный кабинет заказчика", "progress", "me", type: "story", n: 8)
+        task("Не сохраняется фильтр реестра", "new", "ivan", prio: "high", type: "defect", parent: 8, n: 9)
+        task("Требования к экспорту в Excel", "review", "olga", type: "requirement", parent: 8, n: 10)
+        task("Исправить вёрстку таблицы", "fixed", "anna", type: "defect", n: 11)
+        // Для планирования: даты, зависимости, версия и история закрытий.
+        func plan(_ n: Int, _ a: Int?, _ b: Int, closedAgo: Int? = nil, follows: Int? = nil, createdAgo: Int = 30) {
+            guard var t = library.task("t\(n)") else { return }
+            let d = PlanDay.today
+            t.start = a.map { PlanDay.noon(d + $0) }; t.due = PlanDay.noon(d + b)
+            t.created = PlanDay.noon(d - createdAgo)
+            if let c = closedAgo {
+                t.history = [.init(id: "h\(n)", type: "status", at: PlanDay.noon(d - c), by: "", from: "progress", to: t.status)]
+            }
+            if let f = follows { t.relations = [.init(type: "follows", to: "t\(f)")] }
+            library.saveTask(t)
+        }
+        plan(1, -3, 2, createdAgo: 40); plan(2, 3, 6, follows: 1, createdAgo: 35); plan(3, 0, 4, createdAgo: 20)
+        plan(4, -6, 1, createdAgo: 25); plan(5, -2, 0, createdAgo: 12); plan(6, -20, -15, closedAgo: 14, createdAgo: 38)
+        plan(7, -12, -9, closedAgo: 6, createdAgo: 33); plan(9, 1, 5, follows: 11, createdAgo: 10); plan(10, -4, 8, createdAgo: 18)
+        plan(11, -5, 2, createdAgo: 22)
+        let version = (Date().timeIntervalSince1970 + 12 * day) * 1000
+        library.db.run("UPDATE folders SET config = ? WHERE id = ?", ["{\"versions\":[{\"id\":\"v1\",\"name\":\"1.0\",\"date\":\(version)}],"
+            + "\"fields\":[{\"id\":\"os\",\"name\":\"Платформа\",\"kind\":\"list\",\"options\":[\"iOS\",\"Android\",\"Веб\"],\"types\":[\"defect\"],\"required\":true},"
+            + "{\"id\":\"est\",\"name\":\"Оценка, ч\",\"kind\":\"number\"},{\"id\":\"env\",\"name\":\"Окружения\",\"kind\":\"multi\",\"options\":[\"Тест\",\"Прод\"]}],"
+            + "\"categories\":[{\"id\":\"c1\",\"name\":\"Интерфейс\"}],\"typeConfig\":{\"defect\":{\"required\":[\"versionId\"]}},"
+            + "\"listViews\":[{\"id\":\"f1\",\"name\":\"Открытые ошибки\",\"isDefault\":true,\"filters\":{\"types\":[\"defect\"]}},{\"id\":\"f2\",\"name\":\"Мои задачи\",\"filters\":{\"assignee\":\"me\"}}]}", project])
+        library.reload()
         let presence = SpacePresence.shared
         presence.preview(space: space, [.init(userId: "anna", name: "Анна Смирнова", email: "a@x", task: ""),
                                         .init(userId: "ivan", name: "Иван Петров", email: "i@x", task: "t4"),
@@ -334,7 +362,8 @@ extension Snapshot {
         TasksView.rendering = true
         let account = AccountCenter()
         account.previewUser(.init(id: "me", email: "me@x", name: "Евгений Орлов", nickname: nil, onboarded: true))
-        for dark in [false, true] {
+        for (dark, mode) in [(false, "board"), (true, "board"), (false, "list")] {
+            AppPaths.defaults.set(mode, forKey: TasksView.viewKey)
             let view = TasksView().background(Theme.surface)
             .environmentObject(library).environmentObject(Workspace()).environmentObject(account)
             .foregroundStyle(Theme.ink)
@@ -342,7 +371,79 @@ extension Snapshot {
             .environment(\.colorScheme, dark ? .dark : .light)
             let r = ImageRenderer(content: view)
             r.scale = 2
-            write(r, to: dir.appendingPathComponent(dark ? "tasks-dark.png" : "tasks-light.png"))
+            write(r, to: dir.appendingPathComponent(mode == "list" ? "tasks-list.png" : dark ? "tasks-dark.png" : "tasks-light.png"))
+        }
+        AppPaths.defaults.set("list", forKey: TasksView.viewKey)
+        let filtered = TasksView().background(Theme.surface)
+            .environmentObject(library).environmentObject(Workspace()).environmentObject(account)
+            .foregroundStyle(Theme.ink).frame(width: 1240, height: 560)
+        let fr = ImageRenderer(content: filtered)
+        fr.scale = 2
+        write(fr, to: dir.appendingPathComponent("tasks-filters.png"))
+        if var d = library.task("t9") {
+            d.versionId = "v1"; d.categoryId = "c1"; d.fields = ["os": "iOS", "est": 6, "env": ["Тест", "Прод"]]
+            d.history = [.init(id: "f1", type: "field", at: Date().addingTimeInterval(-3600), by: "Анна Смирнова", field: "fields.est",
+                               rawFrom: "4", rawTo: "6")]
+            library.saveTask(d)
+            if let s = library.space(space) {
+                let card = TaskDetail(taskID: "t9", space: s).background(Theme.surface)
+                    .environmentObject(library).environmentObject(Workspace()).environmentObject(account).foregroundStyle(Theme.ink)
+                let r = ImageRenderer(content: card)
+                r.scale = 2
+                write(r, to: dir.appendingPathComponent("task-detail.png"))
+            }
+        }
+        // Вики: главная и статья.
+        WikiStore.shared.preview(wikis: [["id": "w1", "spaceId": space, "projectId": project, "name": "Справочный центр", "icon": "📘",
+                                          "description": "Руководства и ответы на частые вопросы по проекту."]], pages: [
+            ["id": "wp1", "wikiId": "w1", "spaceId": space, "title": "Начало работы", "icon": "🚀", "label": "Руководство", "tags": ["Основы"], "sort": 1,
+             "summary": "С чего начать: как устроена эта вики и где что искать.", "updated": Date().timeIntervalSince1970 * 1000 - 3_600_000,
+             "updatedBy": ["name": "Анна Смирнова"], "blocks": [
+                ["id": "a", "type": "text", "text": "Эта вики — **база знаний** команды. Ответы на частые вопросы — в разделе [Вопросы и ответы](wiki:wp2)."],
+                ["id": "b", "type": "h2", "text": "Как устроена вики"],
+                ["id": "c", "type": "bullets", "items": ["Разделы слева — страницы верхнего уровня.", "Теги помогают отфильтровать статьи."]],
+                ["id": "d", "type": "callout", "tone": "tip", "text": "Ссылки на страницы добавляет кнопка «Ссылка» у блока."],
+                ["id": "e", "type": "table", "header": true, "rows": [["Раздел", "Для кого"], ["Руководства", "Новые участники"], ["FAQ", "Все"]], "caption": ""],
+                ["id": "f", "type": "cards", "title": "Что почитать дальше", "pages": ["wp2"]],
+             ]],
+            ["id": "wp2", "wikiId": "w1", "spaceId": space, "title": "Вопросы и ответы", "icon": "💬", "label": "FAQ", "tags": ["Основы"], "sort": 2,
+             "summary": "Короткие ответы на частые вопросы.", "blocks": [
+                ["id": "g", "type": "faq", "title": "Частые вопросы", "items": [["id": "q1", "q": "Кто может править вики?", "a": "Участники с правом записи в проект."]]]]],
+            ["id": "wp3", "wikiId": "w1", "spaceId": space, "parentId": "wp1", "title": "Регламент релизов", "icon": "📦", "tags": ["Процессы"], "sort": 3,
+             "summary": "Как готовим и выпускаем версии.", "blocks": []],
+        ])
+        for (route, name) in [(Route.wiki("w1"), "wiki-home"), (Route.wikiPage("wp1"), "wiki-article")] {
+            let view = WikiRouteView(route: route).background(Theme.surface)
+                .environmentObject(library).environmentObject(Workspace()).environmentObject(account)
+                .foregroundStyle(Theme.ink).frame(width: 1300, height: 900)
+            let r = ImageRenderer(content: view)
+            r.scale = 2
+            write(r, to: dir.appendingPathComponent("\(name).png"))
+        }
+        // Корзина проекта.
+        let now = Date().timeIntervalSince1970 * 1000, dayMs = 86_400_000.0
+        let trash = [
+            ["id": "x1", "kind": "task", "key": "TEST-14", "title": "Убрать старый экспорт в CSV", "deletedBy": ["name": "Анна Смирнова"], "deletedAt": now - 2 * 3_600_000, "expiresAt": now + 30 * dayMs],
+            ["id": "x2", "kind": "task", "key": "TEST-12", "title": "Черновик письма поставщику", "deletedBy": ["name": "Евгений Орлов"], "deletedAt": now - 3 * dayMs, "expiresAt": now + 27 * dayMs],
+            ["id": "x3", "kind": "page", "key": "", "title": "Заметки со встречи", "deletedBy": ["name": "Иван Петров"], "deletedAt": now - dayMs, "expiresAt": now + 29 * dayMs],
+        ].map { TrashItem($0) }
+        if let pf = library.folder(project) {
+            let view = TrashSheet(project: pf, preview: trash).background(Theme.surface)
+                .environmentObject(account).environmentObject(SyncCenter()).foregroundStyle(Theme.ink)
+            let r = ImageRenderer(content: view)
+            r.scale = 2
+            write(r, to: dir.appendingPathComponent("trash.png"))
+        }
+        let tabKey = "saturn.plan.tab", savedTab = AppPaths.defaults.object(forKey: tabKey)
+        defer { AppPaths.defaults.set(savedTab, forKey: tabKey) }
+        for tab in ["gantt", "forecast"] {
+            AppPaths.defaults.set(tab, forKey: tabKey)
+            let view = PlanningView(projectID: project).background(Theme.surface)
+                .environmentObject(library).environmentObject(Workspace()).environmentObject(account)
+                .foregroundStyle(Theme.ink).frame(width: 1400, height: 900)
+            let r = ImageRenderer(content: view)
+            r.scale = 2
+            write(r, to: dir.appendingPathComponent("planning-\(tab).png"))
         }
     }
 }

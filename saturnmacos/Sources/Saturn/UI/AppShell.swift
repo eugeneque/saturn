@@ -23,7 +23,7 @@ struct AppShell: View {
             }
             VStack(spacing: 0) {
                 // На доске задач панели вкладок нет: доска занимает окно целиком.
-                if workspace.activeRoute == .tasks {
+                if workspace.activeRoute == .tasks || workspace.activeRoute?.isPlanning == true || workspace.activeRoute?.isWiki == true {
                     TasksChrome()
                 } else {
                     TabBar()
@@ -62,6 +62,8 @@ struct AppShell: View {
         case .mail: MailView()
         case .calendar: CalendarView()
         case .tasks: TasksView()
+        case .planning(let id): PlanningView(projectID: id)
+        case .wikis, .wiki, .wikiPage: WikiRouteView(route: workspace.activeRoute!)
         case .apps: AppsView()
         case .mcp: MCPView()
         case .settings: DashboardView() // старые сохранённые вкладки; «Настройки» теперь окно поверх
@@ -118,6 +120,8 @@ struct RouteLabel {
         case .mail: (symbol, emoji, title) = ("envelope", "", "Почта")
         case .calendar: (symbol, emoji, title) = ("calendar", "", "Календарь")
         case .tasks: (symbol, emoji, title) = ("checklist", "", "Задачи")
+        case .planning: (symbol, emoji, title) = ("chart.bar.doc.horizontal", "", "Планирование")
+        case .wikis, .wiki, .wikiPage: (symbol, emoji, title) = ("books.vertical", "", "Wiki")
         case .apps: (symbol, emoji, title) = ("puzzlepiece.extension", "", "Приложения")
         case .mcp: (symbol, emoji, title) = ("point.3.connected.trianglepath.dotted", "", "Saturn MCP")
         case .settings: (symbol, emoji, title) = ("gearshape", "", "Настройки")

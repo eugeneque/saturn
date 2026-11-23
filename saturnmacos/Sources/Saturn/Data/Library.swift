@@ -21,14 +21,18 @@ struct Folder: Identifiable, Hashable {
     var code: String = ""
     var icon: String = ""
     var iconImage: String = ""
+    /// Настройки проекта из веба (типы, статусы, пути, роли…) — JSON записи папки без основных полей; только для чтения.
+    var config: String = ""
 
     var isProject: Bool { kind == "project" && parentId == nil }
+    var work: WorkItems.Project { WorkItems.Project(config) }
 }
 
 /// Задача проекта — как в вебе (saturnweb/src/tasks.js): статус, исполнитель, срок, приоритет, теги, подзадачи.
 /// Ключ — код проекта и номер от сервера (SYNT-12). Хранится JSON-ом, как запись `task` на сервере.
 struct TaskItem: Identifiable, Hashable {
     struct Subtask: Hashable { var title: String; var done: Bool }
+    struct Relation: Hashable { var type: String; var to: String }
     /// Событие пути задачи. Историю ведёт сервер (создание, статусы, комментарии, файлы) — приложение её только показывает.
     struct Event: Hashable, Identifiable {
         var id: String
@@ -39,22 +43,43 @@ struct TaskItem: Identifiable, Hashable {
         var to: String?
         var text: String?
         var name: String?
+        var byId: String?
+        /// Событие «field»: какое поле и подписи значений «было → стало» (считаются при показе).
+        var field: String?
+        var rawFrom: String?
+        var rawTo: String?
     }
-    /// Статусы и разрешённые переходы — как в вебе: «Взять в работу» → «В работе» → «Выполнено»;
-    /// из работы также «Ошибки», «Не выполнено», «Отклонено».
-    static let statuses = ["todo", "progress", "done", "error", "failed", "rejected"]
-    static let closedStatuses: Set<String> = ["done", "failed", "rejected"]
-    static let transitions: [String: [(to: String, label: String)]] = [
-        "todo": [("progress", "Взять в работу")],
-        "progress": [("done", "Выполнено"), ("error", "Ошибки"), ("failed", "Не выполнено"), ("rejected", "Отклонено"), ("todo", "Вернуть в очередь")],
-        "error": [("progress", "Взять в работу")],
-        "done": [("todo", "Переоткрыть")], "failed": [("todo", "Переоткрыть")], "rejected": [("todo", "Переоткрыть")],
-    ]
-    static func canMove(_ from: String, to: String) -> Bool { transitions[from]?.contains { $0.to == to } ?? false }
     let id: String
     var title: String
     var notes = ""
     var status = "todo"
+    /// Тип элемента: task, defect, epic… или собственный тип проекта.
+    var type = "task"
+    /// Родитель в иерархии (сборник → история → задача → подзадача).
+    var parentId: String?
+    var start: Date?
+    var relations: [Relation] = []
+    /// Версия и категория проекта, шаблон задачи.
+    var versionId: String?
+    var categoryId: String?
+    var templateId: String?
+    /// Значения собственных полей проекта (id поля → значение) — JSON, как на сервере.
+    var fieldsRaw = "{}"
+    var fields: [String: Any] {
+        get { (try? JSONSerialization.jsonObject(with: Data(fieldsRaw.utf8))) as? [String: Any] ?? [:] }
+        set { fieldsRaw = Self.encode(newValue) ?? "{}" }
+    }
+
+    static func encode(_ v: Any?) -> String? {
+        guard let v, !(v is NSNull) else { return nil }
+        return (try? JSONSerialization.data(withJSONObject: v, options: [.fragmentsAllowed, .sortedKeys])).map { String(decoding: $0, as: UTF8.self) }
+    }
+    static func decode(_ s: String?) -> Any? { s.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8), options: .fragmentsAllowed) } }
+    /// Категория статуса (queue, active, done, closed) — по настройкам проекта, считает Library.
+    var category = "queue"
+    /// Все поля записи с сервера: при сохранении известные поля накладываются поверх, остальные (поля проекта,
+    /// версии, шаблон, вложения, комментарии…) уходят обратно как были.
+    var raw = "{}"
     var spaceId: String?
     var projectId: String?
     var number: Int?
@@ -69,9 +94,10 @@ struct TaskItem: Identifiable, Hashable {
     var sort: Double = 0
     var history: [Event] = []
 
-    var done: Bool { status == "done" }
-    /// Закрыта: выполнена, не выполнена или отклонена.
-    var closed: Bool { Self.closedStatuses.contains(status) }
+    var done: Bool { category == "done" }
+    /// Закрыта: выполнена, не выполнена или отклонена (категории «Готово» и «Закрыто»).
+    var closed: Bool { category == "done" || category == "closed" }
+    var open: Bool { !closed }
 
     init(id: String, title: String) { self.id = id; self.title = title }
 
@@ -79,8 +105,20 @@ struct TaskItem: Identifiable, Hashable {
         self.id = id
         title = json["title"] as? String ?? ""
         notes = json["notes"] as? String ?? ""
-        let raw = json["status"] as? String ?? ""
-        status = Self.statuses.contains(raw) ? raw : ((json["done"] as? Bool) == true ? "done" : "todo")
+        raw = (try? JSONSerialization.data(withJSONObject: json)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+        let s = json["status"] as? String ?? ""
+        status = s.isEmpty ? ((json["done"] as? Bool) == true ? "done" : "todo") : s
+        type = (json["type"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "task"
+        parentId = json["parentId"] as? String
+        start = (json["start"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
+        relations = (json["relations"] as? [[String: Any]] ?? []).compactMap { r in
+            (r["to"] as? String).map { Relation(type: r["type"] as? String ?? "relates", to: $0) }
+        }
+        versionId = json["versionId"] as? String
+        categoryId = json["categoryId"] as? String
+        templateId = json["templateId"] as? String
+        fieldsRaw = Self.encode(json["fields"] as? [String: Any] ?? [:]) ?? "{}"
+        category = WorkItems.statusMeta(status, nil).cat
         spaceId = json["spaceId"] as? String
         projectId = json["projectId"] as? String
         number = (json["number"] as? NSNumber)?.intValue
@@ -95,24 +133,33 @@ struct TaskItem: Identifiable, Hashable {
             Event(id: e["id"] as? String ?? "e\(i)", type: e["type"] as? String ?? "",
                   at: (e["at"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) },
                   by: (e["by"] as? [String: Any])?["name"] as? String ?? "",
-                  from: e["from"] as? String, to: e["to"] as? String, text: e["text"] as? String, name: e["name"] as? String)
+                  from: e["from"] as? String, to: e["to"] as? String, text: e["text"] as? String, name: e["name"] as? String,
+                  byId: (e["by"] as? [String: Any])?["id"] as? String, field: e["field"] as? String,
+                  rawFrom: Self.encode(e["from"]), rawTo: Self.encode(e["to"]))
         }
         self.sort = sort
     }
 
     /// Поля для сервера; номер не отправляем — его назначает сервер.
     var json: [String: Any] {
-        var o: [String: Any] = ["title": title, "notes": notes, "status": status, "done": done, "priority": priority, "tags": tags,
+        var o = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any] ?? [:]
+        for (k, v) in ["title": title, "notes": notes, "status": status, "done": done, "priority": priority, "tags": tags,
                                 "subtasks": subtasks.map { ["title": $0.title, "done": $0.done] },
                                 "spaceId": spaceId ?? NSNull(), "projectId": projectId ?? NSNull(), "assignee": assignee ?? NSNull(),
                                 "due": due.map { ($0.timeIntervalSince1970 * 1000).rounded() } ?? NSNull(),
                                 "created": (created.timeIntervalSince1970 * 1000).rounded(),
-                                "closedAt": closedAt.map { ($0.timeIntervalSince1970 * 1000).rounded() } ?? NSNull()]
+                                "closedAt": closedAt.map { ($0.timeIntervalSince1970 * 1000).rounded() } ?? NSNull(),
+                                "type": type, "parentId": parentId ?? NSNull(),
+                                "start": start.map { ($0.timeIntervalSince1970 * 1000).rounded() } ?? NSNull(),
+                                "relations": relations.map { ["type": $0.type, "to": $0.to] },
+                                "versionId": versionId ?? NSNull(), "categoryId": categoryId ?? NSNull(), "fields": fields] as [String: Any] { o[k] = v }
         if let number { o["number"] = number }
-        // История хранится локально, чтобы не пропадать до следующей синхронизации; сервер её не принимает от клиента.
+        // История ведёт сервер и от клиента не принимает; локально храним её, чтобы не пропадала до синхронизации.
         if !history.isEmpty {
+            let rawHistory = Dictionary(((o["history"] as? [[String: Any]]) ?? []).compactMap { e in (e["id"] as? String).map { ($0, e) } }, uniquingKeysWith: { a, _ in a })
             o["history"] = history.map { e -> [String: Any] in
-                var x: [String: Any] = ["id": e.id, "type": e.type, "by": ["name": e.by]]
+                if let r = rawHistory[e.id] { return r }
+                var x: [String: Any] = ["id": e.id, "type": e.type, "by": ["name": e.by, "id": e.byId ?? ""] as [String: Any]]
                 if let at = e.at { x["at"] = (at.timeIntervalSince1970 * 1000).rounded() }
                 for (k, v) in [("from", e.from), ("to", e.to), ("text", e.text), ("name", e.name)] { if let v { x[k] = v } }
                 return x
@@ -123,7 +170,7 @@ struct TaskItem: Identifiable, Hashable {
 }
 
 /// Участник общего пространства — для исполнителей задач.
-struct SpaceMember: Identifiable, Hashable { let id: String; let name: String; let email: String; var title: String { name.isEmpty ? email : name } }
+struct SpaceMember: Identifiable, Hashable { let id: String; let name: String; let email: String; var role = ""; var title: String { name.isEmpty ? email : name } }
 
 /// Страница без содержимого — для списков и сайдбара.
 struct PageInfo: Identifiable, Hashable {
@@ -220,6 +267,8 @@ enum Schema {
         db.exec("ALTER TABLE folders ADD COLUMN code TEXT NOT NULL DEFAULT ''")
         db.exec("ALTER TABLE folders ADD COLUMN icon TEXT NOT NULL DEFAULT ''")
         db.exec("ALTER TABLE folders ADD COLUMN icon_image TEXT NOT NULL DEFAULT ''")
+        // Настройки проекта из веба (типы, статусы, пути, роли) — не синхронизируются обратно, триггер их не видит.
+        db.exec("ALTER TABLE folders ADD COLUMN config TEXT NOT NULL DEFAULT ''")
         db.exec("ALTER TABLE spaces ADD COLUMN type TEXT NOT NULL DEFAULT ''")
         db.exec("ALTER TABLE spaces ADD COLUMN icon_image TEXT NOT NULL DEFAULT ''")
         // Триггер синхронизации папок следит и за типом с кодом — пересоздаётся ниже с новым списком колонок.
@@ -298,8 +347,8 @@ final class Library: ObservableObject {
         spaces = db.query("SELECT id, name, icon, type, icon_image FROM spaces ORDER BY sort, created") {
             Space(id: $0.text(0), name: $0.text(1), icon: $0.text(2), type: $0.text(3), iconImage: $0.text(4))
         }
-        folders = db.query("SELECT id, space_id, parent_id, name, kind, code, icon, icon_image FROM folders ORDER BY sort, name COLLATE NOCASE") {
-            Folder(id: $0.text(0), spaceId: $0.text(1), parentId: $0.optText(2), name: $0.text(3), kind: $0.text(4), code: $0.text(5), icon: $0.text(6), iconImage: $0.text(7))
+        folders = db.query("SELECT id, space_id, parent_id, name, kind, code, icon, icon_image, config FROM folders ORDER BY sort, name COLLATE NOCASE") {
+            Folder(id: $0.text(0), spaceId: $0.text(1), parentId: $0.optText(2), name: $0.text(3), kind: $0.text(4), code: $0.text(5), icon: $0.text(6), iconImage: $0.text(7), config: $0.text(8))
         }
         pages = db.query("SELECT id, space_id, folder_id, title, icon, created, updated FROM pages ORDER BY sort, created") {
             PageInfo(id: $0.text(0), spaceId: $0.text(1), folderId: $0.optText(2), title: $0.text(3), icon: $0.text(4),
@@ -308,6 +357,9 @@ final class Library: ObservableObject {
         tasks = db.query("SELECT id, data, sort FROM tasks ORDER BY sort") { row in
             TaskItem(id: row.text(0), json: (try? JSONSerialization.jsonObject(with: Data(row.text(1).utf8))) as? [String: Any] ?? [:], sort: row.double(2))
         }
+        // Категория статуса зависит от собственных статусов проекта.
+        let configs = Dictionary(folders.filter(\.isProject).map { ($0.id, $0.work) }, uniquingKeysWith: { a, _ in a })
+        for i in tasks.indices { tasks[i].category = WorkItems.statusMeta(tasks[i].status, tasks[i].projectId.flatMap { configs[$0] }).cat }
         widgets = db.query("SELECT id, kind, span, config FROM widgets ORDER BY sort") {
             Widget(id: $0.text(0), kind: WidgetKind(rawValue: $0.text(1)) ?? .recent, span: Int($0.int(2)), config: $0.text(3))
         }
@@ -396,11 +448,53 @@ final class Library: ObservableObject {
 
     func saveTask(_ t: TaskItem) {
         var t = t
+        t.category = WorkItems.statusMeta(t.status, work(of: t)).cat
         // Отметка закрытия ставится при переходе в «Готово»; у задач, закрытых до появления поля, её нет.
         if !t.closed { t.closedAt = nil } else if task(t.id)?.closed != true { t.closedAt = Date() }
         let data = (try? JSONSerialization.data(withJSONObject: t.json)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
-        db.run("INSERT INTO tasks(id, data, sort) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, sort = excluded.sort", [t.id, data, t.sort])
+        // Не UPSERT: его ON CONFLICT подменяет «INSERT OR REPLACE» в триггере синхронизации, и повторная правка,
+        // пока прошлая ещё не ушла на сервер, падала на UNIQUE в sync_outbox и не сохранялась.
+        if db.run("UPDATE tasks SET data = ?, sort = ? WHERE id = ?", [data, t.sort, t.id]) == 0 {
+            db.run("INSERT INTO tasks(id, data, sort) VALUES(?,?,?)", [t.id, data, t.sort])
+        }
         reload()
+    }
+
+    /// Сохранённые фильтры задач проекта (listViews): запись проекта на сервере дополняется этим полем,
+    /// остальные настройки проекта не трогаются; локальная копия обновляется сразу.
+    func saveListViews(_ project: Folder, _ views: [[String: Any]], token: String) async throws {
+        _ = try await SaturnServer.json("POST", "v1/w/sync", ["ops": [["kind": "folder", "id": project.id,
+            "data": ["spaceId": project.spaceId, "type": "project", "listViews": views] as [String: Any]]]], token: token)
+        var config = (try? JSONSerialization.jsonObject(with: Data((folder(project.id)?.config ?? "").utf8))) as? [String: Any] ?? [:]
+        config["listViews"] = views
+        let raw = (try? JSONSerialization.data(withJSONObject: config)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        db.run("UPDATE folders SET config = ? WHERE id = ?", [raw, project.id])
+        reload()
+    }
+
+    /// Записывает настройки проекта на сервер (он проверяет их и отвечает ошибкой, если схема неверна) и обновляет локальную копию.
+    /// Остальные поля записи проекта не трогаются — сервер сливает присланное с сохранённым.
+    func saveProjectConfig(_ project: Folder, _ patch: [String: Any], token: String) async throws {
+        var data = patch
+        data["spaceId"] = project.spaceId
+        data["type"] = "project"
+        _ = try await SaturnServer.json("POST", "v1/w/sync", ["ops": [["kind": "folder", "id": project.id, "data": data]]], token: token)
+        var config = (try? JSONSerialization.jsonObject(with: Data((folder(project.id)?.config ?? "").utf8))) as? [String: Any] ?? [:]
+        for (k, v) in patch { config[k] = v }
+        let raw = (try? JSONSerialization.data(withJSONObject: config)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        db.run("UPDATE folders SET config = ? WHERE id = ?", [raw, project.id])
+        // Сервер приводит настройки к своему виду (чистит ссылки, раскладку) — при ближайшей синхронизации берём его версию.
+        setSetting("sync.projectConfig", "0")
+        reload()
+    }
+
+    /// Настройки проекта задачи (типы, статусы, пути).
+    func work(of t: TaskItem) -> WorkItems.Project? { t.projectId.flatMap(folder).map(\.work) }
+
+    /// Можно менять настройки и любые переходы: владелец пространства, Архитектор или Модератор.
+    func isManager(space: String, me: String?) -> Bool {
+        if setting("sync.shared.\(space)") != "1" { return true }
+        return ["architect", "moderator"].contains(members(of: space).first { $0.id == me }?.role ?? "")
     }
 
     func deleteTask(_ id: String) { db.run("DELETE FROM tasks WHERE id = ?", [id]); reload() }
@@ -408,7 +502,7 @@ final class Library: ObservableObject {
     /// Участники общих пространств — приходят с сервера при синхронизации.
     func members(of space: String) -> [SpaceMember] {
         guard let raw = setting("sync.members"), let all = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: [[String: Any]]] else { return [] }
-        return (all[space] ?? []).map { SpaceMember(id: $0["id"] as? String ?? "", name: $0["name"] as? String ?? "", email: $0["email"] as? String ?? "") }
+        return (all[space] ?? []).map { SpaceMember(id: $0["id"] as? String ?? "", name: $0["name"] as? String ?? "", email: $0["email"] as? String ?? "", role: $0["role"] as? String ?? "") }
     }
 
     // MARK: - Проекты
@@ -670,12 +764,33 @@ final class Library: ObservableObject {
         db.run("UPDATE widgets SET span = ? WHERE id = ?", [size.rawValue, id]); reload()
     }
 
+    /// У «Своей метрики» в config лежит JSON настроек — стиль меняется внутри него.
+    private func styled(_ w: Widget, _ style: DashboardWidgetStyle) -> String {
+        guard w.kind == .metric else { return style.rawValue }
+        var c = MetricConfig(w.config)
+        c.style = style.rawValue
+        return c.json
+    }
+
     func setWidgetStyle(_ id: String, _ style: DashboardWidgetStyle) {
-        db.run("UPDATE widgets SET config = ? WHERE id = ?", [style.rawValue, id]); reload()
+        guard let w = widgets.first(where: { $0.id == id }) else { return }
+        db.run("UPDATE widgets SET config = ? WHERE id = ?", [styled(w, style), id]); reload()
     }
 
     func setAllWidgetsStyle(_ style: DashboardWidgetStyle) {
-        db.run("UPDATE widgets SET config = ?", [style.rawValue]); reload()
+        for w in widgets { db.run("UPDATE widgets SET config = ? WHERE id = ?", [styled(w, style), w.id]) }
+        reload()
+    }
+
+    /// Новая «Своя метрика» или правка существующей (id) — настройки и размер.
+    func saveMetric(_ id: String?, config: MetricConfig, size: WidgetSize) {
+        if let id {
+            db.run("UPDATE widgets SET config = ?, span = ? WHERE id = ?", [config.json, size.rawValue, id])
+        } else {
+            let sort = (db.query("SELECT MAX(sort) FROM widgets") { $0.double(0) }.first ?? 0) + 1
+            db.run("INSERT INTO widgets(id, kind, span, config, sort) VALUES(?,?,?,?,?)", [UUID().uuidString, WidgetKind.metric.rawValue, size.rawValue, config.json, sort])
+        }
+        reload()
     }
 
     /// Порядок после перетаскивания в редакторе сетки.

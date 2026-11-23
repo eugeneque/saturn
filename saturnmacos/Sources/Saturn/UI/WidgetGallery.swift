@@ -8,6 +8,7 @@ struct WidgetGallery: View {
     @State private var category: WidgetCategory?
     @State private var style: DashboardWidgetStyle = .color
     @State private var size: WidgetSize = .compact
+    @State private var newMetric = false
 
     private var filtered: [WidgetKind] {
         WidgetKind.defaults.filter { kind in
@@ -68,7 +69,7 @@ struct WidgetGallery: View {
                         ForEach(filtered) { kind in
                             GalleryCard(kind: kind, size: size, style: style,
                                         added: library.widgets.contains { $0.kind == kind }) {
-                                library.addWidget(kind, size: size, style: style)
+                                if kind == .metric { newMetric = true } else { library.addWidget(kind, size: size, style: style) }
                             }
                         }
                     }
@@ -79,6 +80,7 @@ struct WidgetGallery: View {
         .padding(26)
         .frame(width: 980, height: 700)
         .background(Theme.bg)
+        .sheet(isPresented: $newMetric) { MetricEditor(widget: nil, size: size, style: style) }
     }
 }
 
