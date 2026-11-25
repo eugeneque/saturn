@@ -1,0 +1,155 @@
+import Foundation
+
+struct DigestMailItem {
+    let id: Int64
+    let from: String
+    let subject: String
+    let body: String
+    let date: Date
+}
+
+struct DigestCard {
+    let kind: String
+    let status: String
+    let title: String
+    let meta: String
+    let metric: String
+    let summary: String
+    let points: [String]
+
+    var json: [String: Any] {
+        ["kind": kind, "status": status, "title": title, "meta": meta, "metric": metric, "summary": summary, "points": points]
+    }
+
+    static func unavailable(_ kind: String, title: String, text: String, status: String = "error", meta: String = "") -> DigestCard {
+        DigestCard(kind: kind, status: status, title: title, meta: meta, metric: "", summary: text, points: [])
+    }
+}
+
+@MainActor
+final class DigestCenter {
+    static let shared = DigestCenter()
+
+    private var cache: [String: DigestCard] = [:]
+
+    func cards(library: Library, force: Bool = false) async -> [String: Any] {
+        if force { cache.removeAll() }
+        let profile = library.directory.path
+        let messages = Self.today(Self.mail(library: library), now: Date())
+        let accounts = library.db.scalar("SELECT COUNT(*) FROM mail_accounts")
+        let mailKey = profile + "|mail|" + Self.mailKey(messages)
+        if let card = cache[mailKey] {
+            return ["mail": card.json, "weather": await weather(profile: profile).json]
+        }
+        guard LocalLLM.available else {
+            let text = "Загрузите и активируйте локальную модель в Настройках → «Автоматизация и ИИ»."
+            return ["mail": DigestCard.unavailable("mail", title: "Почта сегодня", text: text, status: "model").json,
+                    "weather": DigestCard.unavailable("weather", title: "Погода", text: text, status: "model").json]
+        }
+        let mail = await mailCard(messages: messages, accounts: accounts, key: mailKey)
+        let weather = await weather(profile: profile)
+        return ["mail": mail.json, "weather": weather.json]
+    }
+
+    private func mailCard(messages: [DigestMailItem], accounts: Int64, key: String) async -> DigestCard {
+        if accounts == 0 {
+            return .unavailable("mail", title: "Почта сегодня", text: "Подключите почтовый ящик, и здесь появится краткий обзор писем за день.", status: "empty")
+        }
+        if messages.isEmpty {
+            return .unavailable("mail", title: "Почта сегодня", text: "Сегодня писем нет — можно спокойно заняться другими делами.", status: "empty")
+        }
+        let meta = "\(messages.count) " + plural(messages.count, "письмо", "письма", "писем")
+        do {
+            let schema: [String: Any] = ["type": "object", "properties": [
+                "summary": ["type": "string"],
+                "points": ["type": "array", "items": ["type": "string"], "maxItems": 4],
+            ], "required": ["summary", "points"]]
+            let r = try await LocalLLM.shared.json(
+                system: "Ты составляешь короткий дайджест почты на русском. summary — один связный абзац до 45 слов о главном за день. "
+                    + "points — 2–4 самых важных конкретных пункта: что требует внимания, решения или ответа; сохраняй имена, темы, даты и цифры. "
+                    + "Не выдумывай факты, сроки и намерения. Рассылки и уведомления не выдавай за личные просьбы.",
+                user: Self.mailPrompt(messages), schema: schema, maxTokens: 650)
+            let card = DigestCard(kind: "mail", status: "ok", title: "Почта сегодня", meta: meta, metric: "\(messages.count)",
+                                  summary: (r["summary"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+                                  points: Self.points(r["points"]))
+            cache[key] = card
+            return card
+        } catch {
+            return .unavailable("mail", title: "Почта сегодня", text: "Не удалось составить саммари: \(error.localizedDescription)", meta: meta)
+        }
+    }
+
+    private func weather(profile: String) async -> DigestCard {
+        let store = WeatherStore.shared
+        store.refreshIfNeeded()
+        guard let f = store.forecast else {
+            return .unavailable("weather", title: "Погода", text: store.failed ? "Не удалось загрузить прогноз. Проверьте сеть." : "Загружаю прогноз…",
+                                status: store.failed ? "error" : "loading", meta: store.place.name)
+        }
+        let key = profile + "|weather|" + store.place.id + "|\(f.updated.timeIntervalSince1970)"
+        if let card = cache[key] { return card }
+        do {
+            let schema: [String: Any] = ["type": "object", "properties": [
+                "summary": ["type": "string"],
+                "points": ["type": "array", "items": ["type": "string"], "maxItems": 3],
+            ], "required": ["summary", "points"]]
+            let r = try await LocalLLM.shared.json(
+                system: "Ты составляешь короткий погодный дайджест на русском строго по переданным данным. "
+                    + "summary — до 35 слов: какой будет погода сегодня и что важно учесть. "
+                    + "points — 2–3 коротких пункта: осадки и время, ветер или ощущаемая температура; последний пункт — практичная рекомендация по одежде. "
+                    + "Не называй показатели, которых нет во входных данных.",
+                user: Self.weatherPrompt(place: store.place, forecast: f), schema: schema, maxTokens: 500)
+            let card = DigestCard(kind: "weather", status: "ok", title: "Погода", meta: store.place.name,
+                                  metric: WeatherCode.temp(f.temp),
+                                  summary: (r["summary"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+                                  points: Self.points(r["points"]))
+            cache[key] = card
+            return card
+        } catch {
+            return .unavailable("weather", title: "Погода", text: "Не удалось составить саммари: \(error.localizedDescription)", meta: store.place.name)
+        }
+    }
+
+    private static func mail(library: Library) -> [DigestMailItem] {
+        library.db.query("""
+            SELECT id, COALESCE(NULLIF(from_name, ''), from_addr), subject, CASE WHEN body = '' THEN snippet ELSE body END, date
+            FROM mail_messages ORDER BY date DESC
+            """) {
+            DigestMailItem(id: $0.int(0), from: $0.text(1), subject: $0.text(2), body: $0.text(3), date: $0.date(4))
+        }
+    }
+
+    static func today(_ messages: [DigestMailItem], now: Date = Date(), calendar: Calendar = .current) -> [DigestMailItem] {
+        messages.filter { calendar.isDate($0.date, inSameDayAs: now) }.sorted { $0.date > $1.date }
+    }
+
+    static func mailKey(_ messages: [DigestMailItem]) -> String {
+        messages.map(\.id).map(String.init).joined(separator: ",")
+    }
+
+    static func mailPrompt(_ messages: [DigestMailItem], limit: Int = 24_000) -> String {
+        var out = "Письма за сегодня, сначала новые:\n"
+        for m in messages {
+            let body = m.body.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).prefix(2400)
+            let item = "\nОт: \(m.from)\nТема: \(m.subject)\nВремя: \(m.date.formatted(.dateTime.hour().minute()))\nТекст: \(body)\n"
+            if out.count + item.count > limit { break }
+            out += item
+        }
+        return out
+    }
+
+    private static func weatherPrompt(place: WeatherStore.Place, forecast f: WeatherStore.Forecast) -> String {
+        var out = "Место: \(place.name). Сейчас: \(WeatherCode.title(f.code)), \(WeatherCode.temp(f.temp)), ощущается \(WeatherCode.temp(f.feels)), "
+            + "ветер \(Int(f.wind.rounded())) м/с, влажность \(f.humidity)%.\n"
+        if let d = f.days.first { out += "Дневной диапазон: от \(WeatherCode.temp(d.min)) до \(WeatherCode.temp(d.max)).\n" }
+        out += "Ближайшие часы:\n"
+        for h in f.hours.prefix(12) {
+            out += "\(h.date.formatted(.dateTime.hour().minute())): \(WeatherCode.title(h.code)), \(WeatherCode.temp(h.temp)), осадки \(h.rain)%.\n"
+        }
+        return out
+    }
+
+    private static func points(_ any: Any?) -> [String] {
+        (any as? [Any] ?? []).compactMap { ($0 as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.prefix(4).map { $0 }
+    }
+}

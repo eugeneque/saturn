@@ -1346,6 +1346,29 @@ body.wp-growing, body.wp-growing * { cursor: ns-resize !important; user-select: 
 .wg-folder small { font-size: 11px; color: var(--muted); }
 .wg-more-folders { justify-content: center; border-style: dashed; }
 
+/* Дайджест: две карточки в обычном виджете; смена — как у капсулы «Обзора». */
+.dg { flex: 1; min-height: 0; overflow: hidden; }
+.dg-slide { height: 100%; min-height: 0; display: flex; flex-direction: column; animation: dg-in .5s cubic-bezier(.16,1,.3,1) both; }
+@keyframes dg-in { from { opacity: 0; transform: translateY(60%); filter: blur(3px); } }
+.dg-heading { display: flex; align-items: center; gap: 7px; min-width: 0; margin-bottom: 8px; }
+.dg-heading i { display: inline-flex; flex: none; color: var(--wp); }
+.dg-heading i svg { width: 17px; height: 17px; }
+.dg-heading b { font-size: 13.5px; font-weight: 650; white-space: nowrap; }
+.dg-heading small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11.5px; }
+.dg-heading strong { margin-left: auto; flex: none; font: 600 22px/1 var(--sans); font-variant-numeric: tabular-nums; }
+.dg-summary { margin: 0; color: var(--ink); font-size: 13px; line-height: 1.48; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.dg-summary.muted { color: var(--muted); }
+.dg-points { min-height: 0; margin: 9px 0 0; padding: 0; list-style: none; overflow: hidden; }
+.dg-points li { position: relative; padding: 3px 0 3px 13px; color: var(--muted); font-size: 12px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dg-points li::before { content: ''; position: absolute; left: 1px; top: 10px; width: 4px; height: 4px; border-radius: 50%; background: var(--wp); }
+.dg-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 8px; }
+.dg-action { all: unset; padding: 3px 0; color: var(--wp); font-size: 11.5px; font-weight: 550; }
+.dg-action:hover { text-decoration: underline; text-underline-offset: 3px; }
+.dg-dots { display: flex; gap: 5px; padding: 5px; }
+.dg-dot { all: unset; width: 5px; height: 5px; border-radius: 50%; background: var(--line); transition: background .2s, transform .2s; }
+.dg-dot.on { background: var(--wp); transform: scale(1.25); }
+@media (prefers-reduced-motion: reduce) { .dg-slide { animation: none; } .dg-dot { transition: none; } }
+
 /* Smart Graph · Graph View: записи проекта узлами, связи линиями; выбранная запись — в центре. */
 :root { --gv-hot: #E4572E; --gv-node: #3B3A37; --gv-edge: #8E8C86; --gv-ext: #B5B3AD; }
 @media (prefers-color-scheme: dark) { :root { --gv-hot: #FF6A3D; --gv-node: #D9D8D4; --gv-edge: #77767F; --gv-ext: #5D5C63; } }

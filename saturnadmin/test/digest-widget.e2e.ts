@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { resolve } from 'node:path';
+import { chromium, expect } from '@playwright/test';
+
+declare const SaturnUI: any;
+const initial = { blocks: [
+  { id: 'grid', type: 'polygon', data: { rows: 3, widgets: [{ id: 'note', kind: 'note', x: 0, y: 0, w: 4, h: 2, text: 'Заметка' }] } },
+] };
+
+for (const platform of ['saturnweb/editor', 'saturnmacos/Resources/editor']) {
+  test(`дайджест Polygon: размер, слайды и сохранение: ${platform}`, { timeout: 90_000 }, async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({ reducedMotion: 'reduce' });
+      const errors: string[] = [];
+      page.on('pageerror', e => errors.push(e.message));
+      await page.goto('file://' + resolve('..', platform, 'index.html'));
+      await page.evaluate(async data => {
+        (window as any).SaturnNativeDigest = true;
+        (window as any).digestRequests = [];
+        (window as any).webkit = { messageHandlers: { saturn: { postMessage: (msg: any) => {
+          if (msg.editSeq) (window as any).saturn.ackLocal(msg.editSeq);
+          if (msg.type === 'digest') {
+            (window as any).digestRequests.push(msg);
+            setTimeout(() => (window as any).saturn.reply(msg.requestId, {
+              mail: { kind: 'mail', status: 'ok', title: 'Почта сегодня', meta: '3 письма', metric: '3', summary: 'Главное за день', points: ['Ответить по договору'] },
+              weather: { kind: 'weather', status: 'ok', title: 'Погода', meta: 'Москва', metric: '+7°', summary: 'Облачно и без осадков', points: ['Ветер слабый'] },
+            }), 0);
+          }
+        } } } };
+        await (window as any).saturn.load({ id: 'test', title: 'Тест', editing: true, data: JSON.stringify(data) });
+      }, initial);
+      await page.clock.install();
+
+      await page.locator('.wp-toggle').evaluate((el: HTMLElement) => el.click());
+      await page.locator('.wp-cell[data-x="0"][data-y="2"]').evaluate((el: HTMLElement) => el.click());
+      await page.locator('.sp-menu .sp-item', { hasText: 'Дайджест' }).evaluate((el: HTMLElement) => el.click());
+      const widget = page.locator('.wg-k-digest');
+      await expect(widget).toHaveCount(1);
+      await expect(widget).toHaveCSS('grid-column', '1 / span 6');
+      await expect(widget).toHaveCSS('grid-row', '3 / span 4');
+      await expect(page.locator('.dg-summary')).toHaveText('Главное за день');
+
+      await widget.hover();
+      const resize = await page.locator('.wg-k-digest .wg-resize').boundingBox();
+      assert.ok(resize);
+      await page.mouse.move(resize.x + 12, resize.y + 12);
+      await page.mouse.down();
+      await page.mouse.move(resize.x - 500, resize.y - 100, { steps: 4 });
+      await page.mouse.up();
+      await expect(widget).toHaveCSS('grid-column', '1 / span 4');
+      await expect(widget).toHaveCSS('grid-row', '3 / span 3');
+      await page.locator('.wp-toggle').evaluate((el: HTMLElement) => el.click());
+
+      await page.locator('[data-page="1"]').click();
+      await expect(page.locator('.dg-summary')).toHaveText('Облачно и без осадков');
+      await page.locator('[data-page="0"]').click();
+      await expect(page.locator('.dg-summary')).toHaveText('Главное за день');
+      await page.locator('.dg').hover();
+      await page.clock.runFor(16000);
+      await expect(page.locator('.dg-summary')).toHaveText('Главное за день');
+      await page.locator('.wg-title').first().hover();
+      await page.clock.runFor(15100);
+      await expect(page.locator('.dg-summary')).toHaveText('Облачно и без осадков');
+      await expect(page.locator('.dg-slide')).toHaveCSS('animation-name', 'none');
+
+      const saved = await page.evaluate(async () => {
+        const doc = await SaturnUI.Editors.owner(document.querySelector('#editor .wg-k-digest')).editor.save();
+        return doc.blocks[0].data.widgets.find((w: any) => w.kind === 'digest');
+      });
+      assert.equal(saved.w, 4);
+      assert.equal(saved.h, 3);
+      assert.equal(saved.x, 0);
+      assert.equal(saved.y, 2);
+
+      await page.evaluate(async data => {
+        (window as any).SaturnNativeDigest = false;
+        await (window as any).saturn.load({ id: 'test', title: 'Тест', editing: true, data: JSON.stringify(data) });
+      }, { blocks: [{ id: 'grid', type: 'polygon', data: { rows: 5, widgets: [saved] } }] });
+      await expect(page.locator('.dg-summary')).toContainText('доступно в приложении для macOS');
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser.close();
+    }
+  });
+}

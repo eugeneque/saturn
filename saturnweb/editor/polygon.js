@@ -22,6 +22,9 @@
     countdown: ti('<circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/>'),
     folders: ti('<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>'),
     graph: ti('<circle cx="12" cy="11" r="2.6"/><circle cx="5" cy="5" r="1.8"/><circle cx="19.5" cy="6" r="1.8"/><circle cx="6" cy="19" r="1.8"/><circle cx="18" cy="18.5" r="1.8"/><path d="m6.4 6.4 3.6 3M17.8 7l-3.5 2.6M7.4 17.6l2.8-4.6M16.6 17.2l-2.8-4.2"/>'),
+    digest: ti('<path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/><path d="m16 2 2 2M20 2l-2 2"/>'),
+    mail: ti('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>'),
+    weather: ti('<path d="M8 17h9a4 4 0 0 0 .5-8A6 6 0 0 0 6 8a4.5 4.5 0 0 0 2 9Z"/><path d="M12 2v2M4.9 4.9l1.4 1.4M19.1 4.9l-1.4 1.4"/>'),
     edit: ti('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'),
     check: ti('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
     plus: ti('<path d="M12 5v14M5 12h14"/>'),
@@ -541,10 +544,101 @@
     status(text) { this.el.querySelector('.gv-status').textContent = text || ''; }
   }
 
+  // MARK: - Дайджест
+
+  class DigestView {
+    constructor(body, ctx) {
+      this.body = body;
+      this.ctx = ctx;
+      this.slide = 0;
+      this.data = null;
+      this.serial = 0;
+      this.hovered = false;
+      body.innerHTML = '<div class="dg" role="group" aria-label="Дайджест"></div>';
+      this.el = body.firstElementChild;
+      this.el.addEventListener('mouseenter', () => { this.hovered = true; clearInterval(this.slideTimer); });
+      this.el.addEventListener('mouseleave', () => { this.hovered = false; this.restart(); });
+      this.render();
+      this.load(false);
+      this.restart();
+      this.refreshTimer = setInterval(() => this.load(false), 60000);
+    }
+
+    async load(force) {
+      if (!window.SaturnNativeDigest) {
+        this.data = ['mail', 'weather'].map(kind => ({ kind, title: kind === 'mail' ? 'Почта сегодня' : 'Погода',
+          summary: 'Саммари формируется локальной моделью и доступно в приложении для macOS.', points: [], status: 'unsupported' }));
+        this.render();
+        return;
+      }
+      const serial = ++this.serial;
+      if (!this.data) { this.loading = true; this.render(); }
+      const r = await Bridge.request({ type: 'digest', force: !!force }, 900000);
+      if (serial !== this.serial || !this.body.isConnected) return;
+      this.loading = false;
+      this.data = r && !r.error ? [r.mail, r.weather].filter(Boolean) : ['mail', 'weather'].map(kind => ({
+        kind, title: kind === 'mail' ? 'Почта сегодня' : 'Погода', summary: r?.error || 'Не удалось получить дайджест.', points: [], status: 'error',
+      }));
+      this.render();
+    }
+
+    show(i) {
+      this.slide = (i + 2) % 2;
+      this.render();
+      this.restart();
+    }
+
+    restart() {
+      clearInterval(this.slideTimer);
+      if (!this.hovered) this.slideTimer = setInterval(() => this.show(this.slide + 1), 15000);
+    }
+
+    render() {
+      if (!this.el) return;
+      const card = this.data?.[this.slide] || { kind: this.slide ? 'weather' : 'mail', title: this.slide ? 'Погода' : 'Почта сегодня',
+        summary: this.loading ? 'Формирую саммари локальной моделью…' : 'Загружаю данные…', points: [], status: 'loading' };
+      const points = (card.points || []).filter(Boolean);
+      this.el.innerHTML = `
+        <section class="dg-slide dg-${esc(card.kind || '')}" aria-live="polite">
+          <div class="dg-heading"><i>${ICON[card.kind] || ICON.digest}</i><b>${esc(card.title || '')}</b>
+            ${card.meta ? `<small>${esc(card.meta)}</small>` : ''}${card.metric ? `<strong>${esc(card.metric)}</strong>` : ''}</div>
+          <p class="dg-summary ${card.status === 'ok' ? '' : 'muted'}">${esc(card.summary || '')}</p>
+          ${points.length ? `<ul class="dg-points">${points.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
+          <div class="dg-foot">
+            ${window.SaturnNativeDigest ? `<button type="button" class="dg-action">${card.kind === 'mail' ? 'Открыть почту' : 'Выбрать город'}</button>` : '<span></span>'}
+            <div class="dg-dots" aria-label="Страницы дайджеста">${[0, 1].map(i => `<button type="button" class="dg-dot ${i === this.slide ? 'on' : ''}" data-page="${i}" aria-label="${i ? 'Погода' : 'Почта'}" aria-pressed="${i === this.slide}"></button>`).join('')}</div>
+          </div>
+        </section>`;
+      this.el.querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => this.show(+b.dataset.page)));
+      this.el.querySelector('.dg-action')?.addEventListener('click', () => Bridge.post({ type: card.kind === 'mail' ? 'openMail' : 'pickDigestCity' }));
+    }
+
+    destroy() {
+      ++this.serial;
+      clearInterval(this.slideTimer);
+      clearInterval(this.refreshTimer);
+      this.el = null;
+    }
+  }
+
   // MARK: - Виды виджетов
 
   /** w, h — размер по умолчанию в клетках; min — наименьший. render(body, w, ctx) рисует содержимое. */
   const KINDS = {
+    digest: {
+      title: 'Дайджест', desc: 'Локальные саммари писем за сегодня и погоды', w: 6, h: 4, min: [4, 3],
+      render(body, w, ctx) {
+        if (!body.digest) body.digest = new DigestView(body, ctx);
+        else body.digest.ctx = ctx;
+      },
+      settings(w, ctx) {
+        if (!window.SaturnNativeDigest) return [];
+        return [
+          { label: 'Обновить саммари', onClick: () => ctx.el.querySelector('.wg-body')?.digest?.load(true) },
+          { label: 'Выбрать город', onClick: () => Bridge.post({ type: 'pickDigestCity' }) },
+        ];
+      },
+    },
     activity: {
       title: 'Лента активности', desc: 'События только этого проекта: страницы, комментарии и задачи', w: 12, h: 6, min: [4, 3],
       render(body, w) {
@@ -840,6 +934,7 @@
       this.observers.forEach((o) => o.disconnect());
       this.observers = [];
       this.items.querySelectorAll('.wg-k-custom .wg-body').forEach(body => window.SaturnCustomWidgets?.dispose(body));
+      this.items.querySelectorAll('.wg-body').forEach((b) => b.digest?.destroy());
       this.items.innerHTML = '';
       for (const w of this.widgets) this.items.appendChild(this.widgetEl(w));
       this.el.classList.toggle('empty', !this.widgets.length);
@@ -1070,7 +1165,11 @@
 
     validate() { return true; }
 
-    destroy() { this.items?.querySelectorAll('.wg-k-custom .wg-body').forEach(body => window.SaturnCustomWidgets?.dispose(body)); clearInterval(this.activityTimer); clearTimeout(this.timer); this.unsubscribe.forEach((u) => u()); this.observers.forEach((o) => o.disconnect()); }
+    destroy() {
+      this.items?.querySelectorAll('.wg-k-custom .wg-body').forEach(body => window.SaturnCustomWidgets?.dispose(body));
+      this.items?.querySelectorAll('.wg-body').forEach((b) => b.digest?.destroy());
+      clearInterval(this.activityTimer); clearTimeout(this.timer); this.unsubscribe.forEach((u) => u()); this.observers.forEach((o) => o.disconnect());
+    }
   }
 
   window.SaturnPolygon = { Polygon, ICON, Folders };

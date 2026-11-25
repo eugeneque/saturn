@@ -41,6 +41,8 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
     weak var calendars: CalendarCenter?
     var onDateAdd: ((EventDraft) -> Void)?
     var onOpenCalendar: (() -> Void)?
+    var onOpenMail: (() -> Void)?
+    var onPickDigestCity: (() -> Void)?
     /// Комментарий, к которому нужно перейти при открытии страницы (из «Входящих»).
     private static var pendingFocus: (page: String, comment: String)?
     static func focusComment(page: String, comment: String) {
@@ -495,6 +497,16 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
             case "dates": dates(body["texts"] as? [String] ?? [], id: body["requestId"] as? String ?? "")
             case "dateAdd": dateAdd(body)
             case "openCalendar": onOpenCalendar?()
+            case "openMail": onOpenMail?()
+            case "pickDigestCity": onPickDigestCity?()
+            case "digest":
+                let id = body["requestId"] as? String ?? ""
+                let force = body["force"] as? Bool ?? false
+                guard let library else { reply(id, ["error": "Локальные данные ещё не загружены"]); break }
+                Task {
+                    let result = await DigestCenter.shared.cards(library: library, force: force)
+                    reply(id, result)
+                }
             case "discussion": discussion(body)
             case "graph": graph(body["ids"] as? [String] ?? [], id: body["requestId"] as? String ?? "")
             case "jsError": NSLog("Artifact: editor \(text)")
@@ -658,6 +670,7 @@ struct PageView: View {
     @State private var aiError: String?
     @State private var confirmAction: AIAction?
     @State private var eventDraft: EventDraft?
+    @State private var digestCityPicker = false
     @State private var participants: [PagePresence] = []
     @State private var presenceSession = UUID().uuidString
     @State private var history = PageHistory()
@@ -700,6 +713,8 @@ struct PageView: View {
                 editor.calendars = calendars
                 editor.onDateAdd = { eventDraft = $0 }
                 editor.onOpenCalendar = { [workspace] in workspace.open(.calendar) }
+                editor.onOpenMail = { [workspace] in workspace.open(.mail) }
+                editor.onPickDigestCity = { digestCityPicker = true }
                 editor.discussionToken = { [account] in account.syncAuth?.token }
                 editor.author = ["id": account.user?.id ?? "", "name": account.user.map { $0.name.isEmpty ? $0.email : $0.name } ?? ""]
                 editor.open(pageID, library: library, integrations: integrations, accent: Theme.accent(planet))
@@ -779,6 +794,7 @@ struct PageView: View {
                 if r.insertTodos, !r.todos.isEmpty { editor.insertTodos(after: d.blockId, r.todos) }
             }
         }
+        .sheet(isPresented: $digestCityPicker) { CityPicker { digestCityPicker = false } }
         .onChange(of: calendars.events) { editor.refreshDates() }
     }
 
