@@ -72,7 +72,10 @@ html,body{background:transparent!important}
 .page{padding:0!important;margin:0!important;max-width:none!important;width:auto!important}
 .ce-block:not(:has(.wp)){display:none!important}
 .codex-editor__redactor{padding-bottom:0!important;margin:0!important}
-.ce-block__content{max-width:none!important;margin:0!important}`;
+.ce-block__content{max-width:none!important;margin:0!important}
+.wp{margin-top:44px!important}
+.wp:not(.editing) .wp-bar{top:-34px!important;pointer-events:auto!important}
+.wp:not(.editing) .wp-toggle{opacity:1!important;pointer-events:auto!important}`;
 function bareFrame(frame) {
   const doc = frame.contentDocument;
   if (!doc || doc.getElementById('bare-css')) return;
@@ -224,7 +227,7 @@ export function PageView({ id, bare }) {
   // Новая страница — та, что открыли, — пустая: сразу в правке.
   useEffect(() => {
     const info = S.page(id);
-    const fresh = !!info && !info.title && !(info.plain || '').trim();
+    const fresh = !!bare || (!!info && !info.title && !(info.plain || '').trim());
     editingRef.current = fresh; setEditingState(fresh); history.current = ''; seenSave.current = null;
   }, [id]);
 
