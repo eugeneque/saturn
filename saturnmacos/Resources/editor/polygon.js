@@ -565,25 +565,30 @@
     }
 
     async load(force) {
-      if (!window.SaturnNativeDigest) {
-        this.data = ['mail', 'weather'].map(kind => ({ kind, title: kind === 'mail' ? 'Почта сегодня' : 'Погода',
-          summary: 'Саммари формируется локальной моделью и доступно в приложении для macOS.', points: [], status: 'unsupported' }));
-        this.render();
-        return;
-      }
       const serial = ++this.serial;
       if (!this.data) { this.loading = true; this.render(); }
       const r = await Bridge.request({ type: 'digest', force: !!force }, 900000);
       if (serial !== this.serial || !this.body.isConnected) return;
       this.loading = false;
-      this.data = r && !r.error ? [r.mail, r.weather].filter(Boolean) : ['mail', 'weather'].map(kind => ({
-        kind, title: kind === 'mail' ? 'Почта сегодня' : 'Погода', summary: r?.error || 'Не удалось получить дайджест.', points: [], status: 'error',
-      }));
+      this.data = r && !r.error ? r : { mail: { kind: 'mail', status: 'error', summary: r?.error || 'Не удалось получить дайджест.', items: [] } };
+      this.slide = Math.min(this.slide, this.cards().length - 1);
       this.render();
     }
 
+    cards() {
+      const d = this.data || {};
+      return [
+        { kind: 'overview' },
+        ...(d.invitations || []),
+        ...(d.mail ? [d.mail] : []),
+        ...(d.notifications || []),
+        ...(d.weather ? [d.weather] : []),
+      ];
+    }
+
     show(i) {
-      this.slide = (i + 2) % 2;
+      const count = this.cards().length;
+      this.slide = (i + count) % count;
       this.render();
       this.restart();
     }
@@ -593,8 +598,58 @@
       if (!this.hovered) this.slideTimer = setInterval(() => this.show(this.slide + 1), 15000);
     }
 
+    overview() {
+      const h = new Date().getHours();
+      const greeting = h >= 5 && h < 12 ? 'Доброе утро' : h >= 12 && h < 18 ? 'Добрый день' : h >= 18 && h < 23 ? 'Добрый вечер' : 'Доброй ночи';
+      const name = String(window.SaturnDigestUser?.name || '').trim().split(/\s+/)[0];
+      const tasks = Tasks.list.filter(t => !['done', 'failed', 'rejected'].includes(t.status)).length;
+      const mail = this.data?.mail;
+      const unread = mail?.unread ?? 0;
+      return `<div class="dg-overview">
+        <div><span>${esc(greeting)},</span> <span class="dg-emoji" aria-hidden="true">👋🏻</span> <strong>${esc(name ? name + '.' : '')}</strong></div>
+        <div><span>У вас</span> <span class="dg-emoji" aria-hidden="true">✅</span> <strong>${tasks} ${plural(tasks, 'задача', 'задачи', 'задач')}</strong>${mail ? '<span> и</span>' : ''}</div>
+        ${mail ? `<div><span class="dg-emoji" aria-hidden="true">📧</span> <strong>${unread} ${plural(unread, 'новое письмо', 'новых письма', 'новых писем')}</strong> <span>за сегодня.</span></div>` : '<div><span>Собираю почту за сегодня…</span></div>'}
+        <div><span>Хорошего дня!</span></div>
+      </div>`;
+    }
+
+    mail(card) {
+      const items = (card.items || []).slice(0, 3);
+      const unread = card.unread ?? +(card.metric || 0);
+      return `<div class="dg-mail-layout">
+        <div class="dg-mail-preview" aria-hidden="true">
+          <div class="dg-account"><span class="dg-emoji">📮</span><b>${esc(card.meta || 'Почта')}</b>${unread ? `<em>${unread > 99 ? '99+' : unread}</em>` : ''}</div>
+          ${items.map(m => `<div class="dg-letter"><div><b>${esc(m.from || '')}</b><time>${esc(m.time || '')}</time></div><strong>${esc(m.subject || 'Без темы')}</strong><p>${esc(m.snippet || '')}</p></div>`).join('') || '<div class="dg-letter dg-letter-empty">Новых писем пока нет</div>'}
+        </div>
+        <div class="dg-mail-main"><h3><span>У вас ${unread}</span><br><strong>${plural(unread, 'непрочитанное', 'непрочитанных', 'непрочитанных')}</strong> <span class="dg-emoji">📬</span></h3>
+          ${card.summary ? `<p class="dg-summary ${card.status === 'ok' ? '' : 'muted'}">${esc(card.summary)}</p>` : ''}
+          <button type="button" class="dg-primary dg-open-mail">Смотреть</button></div>
+      </div>`;
+    }
+
+    invitation(card) {
+      return `<div class="dg-invitation"><div><span class="dg-avatar dg-emoji" aria-hidden="true">👤</span><strong>${esc(card.actor || 'Участник')}</strong></div>
+        <span>приглашает в ${card.projects?.length ? 'проект' : 'пространство'}</span><h3>«${esc(card.projects?.[0] || card.target || 'Проект')}» <span class="dg-emoji">🪐</span></h3>
+        <button type="button" class="dg-primary dg-accept-invite">Принять</button></div>`;
+    }
+
+    notification(card) {
+      const action = card.kind === 'task.assigned' ? 'назначил(а) вам' : card.kind === 'task.status' ? 'изменил(а) статус' : card.kind === 'reply' ? 'ответил(а) вам в' : 'упомянул(а) вас в';
+      return `<div class="dg-notice"><span class="dg-notice-icon dg-emoji" aria-hidden="true">💬</span><div class="dg-notice-body">
+        <small>Уведомление · ${esc(card.at || '')}</small><h3><strong>${esc(card.actor)}</strong> ${action} <strong>${esc(card.taskKey || card.title || 'обсуждении')}</strong></h3>
+        ${card.preview ? `<p>${esc(card.preview)}</p>` : ''}<button type="button" class="dg-primary dg-open-notice">Перейти</button></div></div>`;
+    }
+
+    weather(card) {
+      return `<div class="dg-weather"><div class="dg-weather-top"><span class="dg-emoji">🌤️</span><strong>${esc(card.metric || '')}</strong><span>${esc(card.meta || 'Сегодня')}</span></div>
+        <h3>Погода на сегодня</h3><p>${esc(card.summary || '')}</p>
+        ${(card.points || []).length ? `<ul>${card.points.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
+        ${window.SaturnNativeDigest ? '<button type="button" class="dg-secondary dg-pick-city">Выбрать город</button>' : ''}</div>`;
+    }
+
     render() {
       if (!this.el) return;
+<<<<<<< HEAD
       const card = this.data?.[this.slide] || { kind: this.slide ? 'weather' : 'mail', title: this.slide ? 'Погода' : 'Почта сегодня',
         summary: this.loading ? 'Формирую саммари локальной моделью…' : 'Загружаю данные…', points: [], status: 'loading' };
       const points = (card.points || []).filter(Boolean);
@@ -609,8 +664,24 @@
             <div class="dg-dots" aria-label="Страницы дайджеста">${[0, 1].map(i => `<button type="button" class="dg-dot ${i === this.slide ? 'on' : ''}" data-page="${i}" aria-label="${i ? 'Погода' : 'Почта'}" aria-pressed="${i === this.slide}"></button>`).join('')}</div>
           </div>
         </section>`;
+=======
+      const cards = this.cards();
+      this.slide = Math.max(0, Math.min(this.slide, cards.length - 1));
+      const card = cards[this.slide];
+      let content;
+      if (card.kind === 'overview') content = this.overview();
+      else if (card.kind === 'mail') content = this.mail(card);
+      else if (card.kind === 'invitation') content = this.invitation(card);
+      else if (card.kind === 'weather') content = this.weather(card);
+      else content = this.notification(card);
+      this.el.innerHTML = `<section class="dg-slide dg-kind-${esc(card.kind)}" aria-live="polite">${this.loading ? '<div class="dg-loading">Собираю дайджест…</div>' : content}
+        <div class="dg-dots" aria-label="Страницы дайджеста">${cards.map((c, i) => `<button type="button" class="dg-dot ${i === this.slide ? 'on' : ''}" data-page="${i}" aria-label="${i + 1} из ${cards.length}" aria-pressed="${i === this.slide}"></button>`).join('')}</div></section>`;
+>>>>>>> origin/main
       this.el.querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => this.show(+b.dataset.page)));
-      this.el.querySelector('.dg-action')?.addEventListener('click', () => Bridge.post({ type: card.kind === 'mail' ? 'openMail' : 'pickDigestCity' }));
+      this.el.querySelector('.dg-open-mail')?.addEventListener('click', () => Bridge.post({ type: 'openMail' }));
+      this.el.querySelector('.dg-pick-city')?.addEventListener('click', () => Bridge.post({ type: 'pickDigestCity' }));
+      this.el.querySelector('.dg-accept-invite')?.addEventListener('click', (e) => { e.currentTarget.disabled = true; Bridge.post({ type: 'digestAction', action: 'acceptInvite', id: card.id }); });
+      this.el.querySelector('.dg-open-notice')?.addEventListener('click', () => Bridge.post({ type: 'digestAction', action: 'openNotification', ...card }));
     }
 
     destroy() {
@@ -626,16 +697,15 @@
   /** w, h — размер по умолчанию в клетках; min — наименьший. render(body, w, ctx) рисует содержимое. */
   const KINDS = {
     digest: {
-      title: 'Дайджест', desc: 'Локальные саммари писем за сегодня и погоды', w: 6, h: 4, min: [4, 3],
+      title: 'Дайджест', desc: 'Ваш день, задачи, почта и уведомления с саммари ИИ', w: 12, h: 5, min: [7, 4],
       render(body, w, ctx) {
         if (!body.digest) body.digest = new DigestView(body, ctx);
         else body.digest.ctx = ctx;
       },
       settings(w, ctx) {
-        if (!window.SaturnNativeDigest) return [];
         return [
-          { label: 'Обновить саммари', onClick: () => ctx.el.querySelector('.wg-body')?.digest?.load(true) },
-          { label: 'Выбрать город', onClick: () => Bridge.post({ type: 'pickDigestCity' }) },
+          { label: 'Обновить дайджест', onClick: () => ctx.el.querySelector('.wg-body')?.digest?.load(true) },
+          ...(window.SaturnNativeDigest ? [{ label: 'Выбрать город', onClick: () => Bridge.post({ type: 'pickDigestCity' }) }] : []),
         ];
       },
     },
@@ -726,6 +796,18 @@
         }).join('') : '<div class="wg-empty">Сроков пока нет</div>'}</div>`;
         body.querySelectorAll('.wg-task').forEach((b) => b.addEventListener('click', () => openTask(b.dataset.key)));
       },
+    },
+    custom: {
+      title: 'Пользовательская схема', desc: 'Свои данные, фильтры и вид — счётчик, таблица, график', w: 6, h: 4, min: [3, 2],
+      render(body, w, ctx) {
+        if (w.config && window.SaturnCustomWidgets) {
+          window.SaturnCustomWidgets.render(body, w);
+        } else {
+          body.innerHTML = `<button type="button" class="wg-pick">${ctx.readOnly ? 'Виджет не настроен' : 'Настроить виджет…'}</button>`;
+          if (!ctx.readOnly) body.querySelector('button').onclick = () => ctx.configure();
+        }
+      },
+      settings: (w, ctx) => [{ label: 'Настроить виджет…', onClick: () => ctx.configure() }],
     },
     metric: {
       title: 'Показатель', desc: 'Крупное число с подписью — бюджет, срок, KPI', w: 3, h: 2, min: [2, 2],
@@ -923,6 +1005,7 @@
       this.layoutGrid();
       this.observers.forEach((o) => o.disconnect());
       this.observers = [];
+      this.items.querySelectorAll('.wg-k-custom .wg-body').forEach(body => window.SaturnCustomWidgets?.dispose(body));
       this.items.querySelectorAll('.wg-body').forEach((b) => b.digest?.destroy());
       this.items.innerHTML = '';
       for (const w of this.widgets) this.items.appendChild(this.widgetEl(w));
@@ -960,6 +1043,13 @@
     ctx(w, node) {
       return {
         readOnly: this.readOnly,
+        configure: () => window.SaturnCustomWidgets?.edit(w, (config) => {
+          if (this.readOnly || !this.el.isConnected || !this.widgets.includes(w)) return;
+          w.config = config;
+          const current = this.items.querySelector(`[data-id="${w.id}"]`);
+          if (current) this.ctx(w, current).rerender();
+          this.changed();
+        }),
         el: node,
         changed: () => this.changed(),
         /** Пересчитать содержимое, когда виджет меняет размер. */
@@ -990,7 +1080,7 @@
       const sub = !(w.kind in PROJECT_KINDS) ? '' : !shown ? (PROJECT_KINDS[w.kind] ? 'Все проекты' : '') : shown !== currentProject() ? projectName(w) : '';
       node.innerHTML = `
         <div class="wg-head">
-          <span class="wg-ic">${ICON[w.kind]}</span><span class="wg-title">${esc(kind.title)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}
+          <span class="wg-ic">${ICON[w.kind] || ICON.metric}</span><span class="wg-title">${esc(kind.title)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}
           ${this.readOnly ? '' : `<button type="button" class="wg-btn wg-more" title="Настройки">${ICON.more}</button>`}
         </div>
         <div class="wg-body"></div>
@@ -1025,12 +1115,17 @@
       return null;
     }
 
-    add(kindName, want) {
+    add(kindName, want, config) {
+      if (kindName === 'custom' && !config) {
+        window.SaturnCustomWidgets?.edit(null, cfg => { if (this.el.isConnected && !this.readOnly) this.add(kindName, want, cfg); });
+        return;
+      }
       const k = KINDS[kindName];
       const s = this.spot(k.w, k.h, want) || this.spot(k.min[0], k.min[1], want);
       if (!s) return;
       const size = this.spot(k.w, k.h, want) ? [k.w, k.h] : k.min;
       const w = { id: uid(), kind: kindName, x: s.x, y: s.y, w: size[0], h: size[1] };
+      if (config) w.config = config;
       this.widgets.push(w);
       this.rows = Math.min(MAX_ROWS, Math.max(this.rows, w.y + w.h));
       this.layout();
@@ -1041,7 +1136,7 @@
     addMenu(anchor, want) {
       // Обычные виджеты, затем отдельные типы (Smart Graph) — каждый своей группой.
       const item = ([name, k]) => ({ label: k.title, icon: ICON[name], hint: `${k.w}×${k.h}`, onClick: () => this.add(name, want) });
-      const kinds = Object.entries(KINDS), groups = [...new Set(kinds.map(([, k]) => k.group).filter(Boolean))];
+      const kinds = Object.entries(KINDS).filter(([name]) => name !== 'custom' || window.SaturnCustomWidgets), groups = [...new Set(kinds.map(([, k]) => k.group).filter(Boolean))];
       menu(anchor, [
         { header: 'Добавить виджет' },
         ...kinds.filter(([, k]) => !k.group).map(item),
@@ -1144,8 +1239,9 @@
     validate() { return true; }
 
     destroy() {
-      clearInterval(this.activityTimer); clearTimeout(this.timer); this.unsubscribe.forEach((u) => u()); this.observers.forEach((o) => o.disconnect());
+      this.items?.querySelectorAll('.wg-k-custom .wg-body').forEach(body => window.SaturnCustomWidgets?.dispose(body));
       this.items?.querySelectorAll('.wg-body').forEach((b) => b.digest?.destroy());
+      clearInterval(this.activityTimer); clearTimeout(this.timer); this.unsubscribe.forEach((u) => u()); this.observers.forEach((o) => o.disconnect());
     }
   }
 

@@ -8,10 +8,12 @@ import { markdown } from './blocks.js';
 import { calendars, useCalendars } from './calendar/center.js';
 import { addEventSheet } from './calendar/sheets.js';
 import { detect, fallbackTitle, label as dateLabel } from './dates.js';
+import { digestData } from './digest.js';
 import { MeetingAskBar, MeetingDatesBar, meetingOf } from './meetings.js';
 import * as S from './store.js';
 import { openTask, taskIndex } from './tasks.js';
 import { accentFor, alertBox, confirmBox, html, Icon, menu, modal, relative, Spinner, toast } from './ui.js';
+import { focusComment, markRead } from './notifications.js';
 import { open, prune } from './workspace.js';
 
 /** Цвета соавторов — те же, что у флажков в редакторе (editor/bridge.js). */
@@ -175,6 +177,30 @@ export function PageView({ id, bare }) {
         case 'openPage': if (S.page(msg.id)) open({ type: 'page', id: msg.id }); break;
         case 'openFolder': if (S.folder(msg.id)) open({ type: 'folder', id: msg.id }); break;
         case 'openCalendar': open({ type: 'calendar' }); break;
+        case 'openMail': open({ type: 'mail' }); break;
+        case 'digest': {
+          try { reply(rid, await digestData(!!msg.force)); }
+          catch (err) { reply(rid, { error: err.message }); }
+          break;
+        }
+        case 'digestAction': {
+          if (msg.action === 'acceptInvite') {
+            try {
+              await api(`/v1/w/invites/${encodeURIComponent(msg.id)}/respond`, { action: 'accept' });
+              await S.reload(); toast('Вы присоединились к пространству');
+            } catch (err) { toast(err.message, true); }
+          } else if (msg.action === 'openNotification') {
+            markRead([msg.id]);
+            if (msg.taskId) {
+              const task = S.taskById(msg.taskId);
+              if (task) openTask(task); else toast('Задача недоступна или удалена', true);
+            } else if (msg.pageId) {
+              focusComment(msg);
+              open({ type: 'page', id: msg.pageId });
+            }
+          }
+          break;
+        }
         case 'jsError': console.warn('Artifact editor:', msg.text); break;
         case 'createPage': {
           const here = S.page(id);

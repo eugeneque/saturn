@@ -259,6 +259,7 @@
     history?.destroy(); await history?.queue; UI.Bridge.history = null;
     try {
     lastDoc = doc;
+    window.SaturnDigestUser = doc.user || null;
     locked = !!doc.readOnly;
     if (doc.editing !== undefined) editing = !!doc.editing && !locked;
     // Только чтение — и закрытая страница, и «запечённая» (не в режиме правки).

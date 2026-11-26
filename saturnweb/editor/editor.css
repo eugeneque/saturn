@@ -1351,8 +1351,10 @@ body.wp-growing, body.wp-growing * { cursor: ns-resize !important; user-select: 
 .wg-folder small { font-size: 11px; color: var(--muted); }
 .wg-more-folders { justify-content: center; border-style: dashed; }
 
-/* Дайджест: две карточки в обычном виджете; смена — как у капсулы «Обзора». */
+/* Дайджест: крупные смысловые слайды, эмодзи в тексте и вертикальный переключатель справа. */
+.wg-k-digest .wg-body { padding: 4px 17px 14px 19px; }
 .dg { flex: 1; min-height: 0; overflow: hidden; }
+<<<<<<< HEAD
 .dg-slide { height: 100%; min-height: 0; display: flex; flex-direction: column; animation: dg-in .5s cubic-bezier(.16,1,.3,1) both; }
 @keyframes dg-in { from { opacity: 0; transform: translateY(60%); filter: blur(3px); } }
 .dg-heading { display: flex; align-items: center; gap: 7px; min-width: 0; margin-bottom: 8px; }
@@ -1378,6 +1380,66 @@ body.wp-growing, body.wp-growing * { cursor: ns-resize !important; user-select: 
 .dg-dot { all: unset; width: 5px; height: 5px; border-radius: 50%; background: var(--line); transition: background .2s, transform .2s; }
 .dg-dot.on { background: var(--wp); transform: scale(1.25); }
 @media (prefers-reduced-motion: reduce) { .dg-slide, .dg-skeleton i { animation: none; } .dg-dot { transition: none; } }
+=======
+.dg-slide { position: relative; height: 100%; min-height: 0; display: flex; flex-direction: column; justify-content: center; padding-right: 15px; animation: dg-in .5s cubic-bezier(.16,1,.3,1) both; }
+@keyframes dg-in { from { opacity: 0; transform: translateY(35%); filter: blur(3px); } }
+.dg-emoji { display: inline-block; font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; font-style: normal; font-weight: 400; line-height: 1; vertical-align: -.08em; }
+.dg-overview { display: flex; flex-direction: column; gap: 5px; font-size: clamp(17px, 2.25vw, 25px); font-weight: 550; line-height: 1.22; letter-spacing: -.025em; }
+.dg-overview > div > span:not(.dg-emoji) { color: var(--muted); }
+.dg-overview strong { font-weight: 650; }
+.dg-overview .dg-emoji { margin: 0 2px; font-size: .94em; }
+.dg-dots { position: absolute; right: 0; top: 50%; display: flex; flex-direction: column; align-items: center; gap: 7px; transform: translateY(-50%); }
+.dg-dot { all: unset; width: 5px; height: 5px; border-radius: 99px; background: var(--line); transition: height .2s, background .2s; cursor: pointer; }
+.dg-dot.on { height: 20px; background: var(--muted); }
+.dg-primary, .dg-secondary { all: unset; display: flex; align-items: center; justify-content: center; min-height: 38px; padding: 0 22px; border-radius: 99px; background: var(--accent); color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; box-shadow: 0 5px 14px color-mix(in srgb, var(--accent) 24%, transparent); transition: transform .15s, filter .15s; }
+.dg-primary:hover, .dg-secondary:hover { filter: brightness(1.08); transform: translateY(-1px); }
+.dg-primary:disabled { opacity: .55; transform: none; }
+.dg-secondary { min-height: 30px; background: var(--hover); color: var(--ink); box-shadow: none; }
+.dg-mail-layout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(155px, 1fr); align-items: center; gap: clamp(16px, 3vw, 34px); height: 100%; min-height: 0; }
+.dg-mail-preview { min-width: 0; overflow: hidden; border-radius: 12px; background: var(--paper); box-shadow: 0 4px 20px rgba(16,18,27,.06); }
+.dg-account { display: flex; align-items: center; gap: 7px; min-height: 32px; padding: 6px 10px; font-size: 10.5px; }
+.dg-account .dg-emoji { font-size: 18px; }
+.dg-account b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.dg-account em { margin-left: auto; padding: 1px 5px; border-radius: 99px; background: #D9453B; color: white; font: normal 600 9px var(--sans); }
+.dg-letter { min-width: 0; padding: 7px 10px; border-top: 1px solid var(--line); background: var(--bg); }
+.dg-letter > div { display: flex; gap: 8px; align-items: center; }
+.dg-letter b, .dg-letter strong, .dg-letter p { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dg-letter b { font-size: 10.5px; font-weight: 650; }
+.dg-letter time { margin-left: auto; color: var(--muted); font-size: 9px; }
+.dg-letter strong { margin-top: 1px; font-size: 10px; font-weight: 550; }
+.dg-letter p { margin: 0; color: var(--muted); font-size: 9.5px; }
+.dg-letter-empty { padding: 24px 10px; color: var(--muted); text-align: center; }
+.dg-mail-main { min-width: 0; }
+.dg-mail-main h3 { margin: 0 0 9px; font-size: clamp(17px, 2.1vw, 24px); line-height: 1.16; letter-spacing: -.025em; }
+.dg-mail-main h3 > span:first-child { color: var(--muted); font-weight: 550; }
+.dg-mail-main h3 strong { font-weight: 650; }
+.dg-summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: 0 0 10px; color: var(--muted); font-size: 10.5px; line-height: 1.35; }
+.dg-mail-main .dg-primary { width: 100%; margin-top: auto; }
+.dg-invitation { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; text-align: center; font-size: clamp(16px, 2vw, 23px); line-height: 1.2; }
+.dg-invitation > div { display: flex; align-items: center; gap: 9px; }
+.dg-invitation > span { color: var(--muted); }
+.dg-invitation h3 { margin: 0 0 12px; font-size: 1.05em; }
+.dg-avatar { display: inline-grid; place-items: center; width: 31px; height: 31px; border-radius: 50%; background: var(--paper); font-size: 20px; }
+.dg-invitation .dg-primary { width: min(260px, 75%); }
+.dg-notice { display: flex; align-items: flex-start; gap: 13px; padding: 15px; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); }
+.dg-notice-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--bg); font-size: 20px; }
+.dg-notice-body { min-width: 0; }
+.dg-notice small { color: var(--muted); font-size: 11px; }
+.dg-notice h3 { margin: 2px 0 4px; font-size: clamp(14px, 1.65vw, 18px); line-height: 1.3; }
+.dg-notice h3 strong { font-weight: 650; }
+.dg-notice p { margin: 0 0 9px; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dg-notice .dg-primary { min-height: 29px; margin: 7px 0 0 auto; padding: 0 15px; font-size: 11px; }
+.dg-weather { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
+.dg-weather-top { display: flex; align-items: center; gap: 9px; color: var(--muted); }
+.dg-weather-top .dg-emoji { font-size: 30px; }
+.dg-weather-top strong { color: var(--ink); font-size: 30px; }
+.dg-weather h3 { margin: 0; font-size: 21px; }
+.dg-weather p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
+.dg-weather ul { margin: 0; padding-left: 17px; color: var(--muted); font-size: 11px; }
+.dg-loading { margin: auto; color: var(--muted); font-size: 12px; }
+@container (max-width: 480px) { .dg-mail-layout { grid-template-columns: 1fr 1fr; gap: 12px; } .dg-mail-preview .dg-letter:nth-child(n+3) { display: none; } }
+@media (prefers-reduced-motion: reduce) { .dg-slide { animation: none; } .dg-dot, .dg-primary, .dg-secondary { transition: none; } }
+>>>>>>> origin/main
 
 /* Smart Graph · Graph View: записи проекта узлами, связи линиями; выбранная запись — в центре. */
 :root { --gv-hot: #2F7BF6; --gv-node: #3F3F46; --gv-edge: #A1A1AA; --gv-ext: #C4C4CC; }

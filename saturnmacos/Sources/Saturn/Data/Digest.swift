@@ -6,6 +6,7 @@ struct DigestMailItem {
     let subject: String
     let body: String
     let date: Date
+    var seen: Bool = false
 }
 
 struct DigestCard {
@@ -16,9 +17,11 @@ struct DigestCard {
     let metric: String
     let summary: String
     let points: [String]
+    var items: [[String: Any]] = []
+    var unread: Int = 0
 
     var json: [String: Any] {
-        ["kind": kind, "status": status, "title": title, "meta": meta, "metric": metric, "summary": summary, "points": points]
+        ["kind": kind, "status": status, "title": title, "meta": meta, "metric": metric, "summary": summary, "points": points, "items": items, "unread": unread]
     }
 
     static func unavailable(_ kind: String, title: String, text: String, status: String = "error", meta: String = "") -> DigestCard {
@@ -43,7 +46,10 @@ final class DigestCenter {
         }
         guard LocalLLM.available else {
             let text = "Загрузите и активируйте локальную модель в Настройках → «Автоматизация и ИИ»."
-            return ["mail": DigestCard.unavailable("mail", title: "Почта сегодня", text: text, status: "model").json,
+            var mail = DigestCard.unavailable("mail", title: "Почта сегодня", text: accounts == 0 ? "Подключите почтовый ящик, и здесь появится краткий обзор писем за день." : text, status: "model", meta: "\(messages.count) " + plural(messages.count, "письмо", "письма", "писем"))
+            mail.unread = messages.filter { !$0.seen }.count
+            mail.items = Self.items(messages)
+            return ["mail": mail.json,
                     "weather": DigestCard.unavailable("weather", title: "Погода", text: text, status: "model").json]
         }
         let mail = await mailCard(messages: messages, accounts: accounts, key: mailKey)
@@ -56,7 +62,10 @@ final class DigestCenter {
             return .unavailable("mail", title: "Почта сегодня", text: "Подключите почтовый ящик, и здесь появится краткий обзор писем за день.", status: "empty")
         }
         if messages.isEmpty {
-            return .unavailable("mail", title: "Почта сегодня", text: "Сегодня писем нет — можно спокойно заняться другими делами.", status: "empty")
+            var card = DigestCard.unavailable("mail", title: "Почта сегодня", text: "Сегодня писем нет — можно спокойно заняться другими делами.", status: "empty")
+            card.items = []
+            card.unread = 0
+            return card
         }
         let meta = "\(messages.count) " + plural(messages.count, "письмо", "письма", "писем")
         do {
@@ -70,13 +79,18 @@ final class DigestCenter {
                     + "Не выдумывай факты, сроки и намерения. Рассылки и уведомления не выдавай за личные просьбы. "
                     + "Без приветствий, обращений по имени, пожеланий, эмодзи и Markdown.",
                 user: Self.mailPrompt(messages), schema: schema, maxTokens: 650)
-            let card = DigestCard(kind: "mail", status: "ok", title: "Почта сегодня", meta: meta, metric: "\(messages.count)",
+            var card = DigestCard(kind: "mail", status: "ok", title: "Почта сегодня", meta: meta, metric: "\(messages.count)",
                                   summary: (r["summary"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
                                   points: Self.points(r["points"]))
+            card.unread = messages.filter { !$0.seen }.count
+            card.items = Self.items(messages)
             cache[key] = card
             return card
         } catch {
-            return .unavailable("mail", title: "Почта сегодня", text: "Не удалось составить саммари: \(error.localizedDescription)", meta: meta)
+            var card = DigestCard.unavailable("mail", title: "Почта сегодня", text: "Не удалось составить саммари: \(error.localizedDescription)", meta: meta)
+            card.unread = messages.filter { !$0.seen }.count
+            card.items = Self.items(messages)
+            return card
         }
     }
 
@@ -113,10 +127,17 @@ final class DigestCenter {
 
     private static func mail(library: Library) -> [DigestMailItem] {
         library.db.query("""
-            SELECT id, COALESCE(NULLIF(from_name, ''), from_addr), subject, CASE WHEN body = '' THEN snippet ELSE body END, date
+            SELECT id, COALESCE(NULLIF(from_name, ''), from_addr), subject, CASE WHEN body = '' THEN snippet ELSE body END, date, seen
             FROM mail_messages ORDER BY date DESC
             """) {
-            DigestMailItem(id: $0.int(0), from: $0.text(1), subject: $0.text(2), body: $0.text(3), date: $0.date(4))
+            DigestMailItem(id: $0.int(0), from: $0.text(1), subject: $0.text(2), body: $0.text(3), date: $0.date(4), seen: $0.int(5) != 0)
+        }
+    }
+
+    private static func items(_ messages: [DigestMailItem]) -> [[String: Any]] {
+        messages.prefix(3).map { m in
+            let snippet = m.body.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).prefix(140)
+            return ["from": m.from, "subject": m.subject, "snippet": String(snippet), "time": m.date.formatted(.dateTime.hour().minute()), "seen": m.seen]
         }
     }
 
