@@ -649,22 +649,6 @@
 
     render() {
       if (!this.el) return;
-<<<<<<< HEAD
-      const card = this.data?.[this.slide] || { kind: this.slide ? 'weather' : 'mail', title: this.slide ? 'Погода' : 'Почта сегодня',
-        summary: this.loading ? 'Формирую саммари локальной моделью…' : 'Загружаю данные…', points: [], status: 'loading' };
-      const points = (card.points || []).filter(Boolean);
-      this.el.innerHTML = `
-        <section class="dg-slide dg-${esc(card.kind || '')}" aria-live="polite">
-          <div class="dg-heading"><i>${ICON[card.kind] || ICON.digest}</i><b>${esc(card.title || '')}</b>
-            ${card.meta ? `<small>${esc(card.meta)}</small>` : ''}${card.metric ? `<strong>${esc(card.metric)}</strong>` : ''}</div>
-          <p class="dg-summary ${card.status === 'ok' ? '' : 'muted'}">${esc(card.summary || '')}</p>
-          ${card.status === 'loading' ? '<div class="dg-skeleton" aria-hidden="true"><i></i><i></i><i></i></div>' : points.length ? `<ul class="dg-points">${points.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
-          <div class="dg-foot">
-            ${window.SaturnNativeDigest ? `<button type="button" class="dg-action">${card.kind === 'mail' ? 'Открыть почту' : 'Выбрать город'}</button>` : '<span></span>'}
-            <div class="dg-dots" aria-label="Страницы дайджеста">${[0, 1].map(i => `<button type="button" class="dg-dot ${i === this.slide ? 'on' : ''}" data-page="${i}" aria-label="${i ? 'Погода' : 'Почта'}" aria-pressed="${i === this.slide}"></button>`).join('')}</div>
-          </div>
-        </section>`;
-=======
       const cards = this.cards();
       this.slide = Math.max(0, Math.min(this.slide, cards.length - 1));
       const card = cards[this.slide];
@@ -676,7 +660,6 @@
       else content = this.notification(card);
       this.el.innerHTML = `<section class="dg-slide dg-kind-${esc(card.kind)}" aria-live="polite">${this.loading ? '<div class="dg-loading">Собираю дайджест…</div>' : content}
         <div class="dg-dots" aria-label="Страницы дайджеста">${cards.map((c, i) => `<button type="button" class="dg-dot ${i === this.slide ? 'on' : ''}" data-page="${i}" aria-label="${i + 1} из ${cards.length}" aria-pressed="${i === this.slide}"></button>`).join('')}</div></section>`;
->>>>>>> origin/main
       this.el.querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => this.show(+b.dataset.page)));
       this.el.querySelector('.dg-open-mail')?.addEventListener('click', () => Bridge.post({ type: 'openMail' }));
       this.el.querySelector('.dg-pick-city')?.addEventListener('click', () => Bridge.post({ type: 'pickDigestCity' }));
@@ -989,11 +972,9 @@
     /** Правка: синяя сетка, перетаскивание, добавление. «Готово» — только тонкая рамка и сами виджеты. */
     setEditing(on) {
       this.editing = !this.readOnly && on;
-      if (this.editing) this.rows = Math.max(MIN_ROWS, ...this.widgets.map((w) => w.y + w.h));
       this.el.classList.toggle('editing', this.editing);
       const t = this.el.querySelector('.wp-toggle');
       if (t) t.innerHTML = this.editing ? `${ICON.check}Готово` : `${ICON.edit}Изменить`;
-      this.items.querySelectorAll('.wg-body').forEach((body) => { body.inert = this.editing; });
       this.layoutGrid();
     }
 
@@ -1086,7 +1067,6 @@
         <div class="wg-body"></div>
         ${this.readOnly ? '' : '<div class="wg-resize" title="Потяните, чтобы изменить размер"></div>'}`;
       kind.render(node.querySelector('.wg-body'), w, this.ctx(w, node));
-      node.querySelector('.wg-body').inert = this.editing;
       if (!this.readOnly) {
         node.querySelector('.wg-head').addEventListener('mousedown', (e) => { if (!e.target.closest('button')) this.drag(e, w, node, 'move'); });
         node.querySelector('.wg-resize').addEventListener('mousedown', (e) => this.drag(e, w, node, 'resize'));
