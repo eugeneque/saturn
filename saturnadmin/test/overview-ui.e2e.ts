@@ -40,26 +40,47 @@ test('обзор: настройка сетки, ротация капсулы �
     await page.goto(origin + '/app/#/dashboard');
 
     await expect(page.locator('.cap-text')).toContainText('Artifact, который подстраивается под вас');
-    await expect(page.locator('.ov-widgets-hint')).toHaveCSS('color', 'rgba(255, 255, 255, 0.92)');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).zoom), '1');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()), '#5B5BD6');
+    await expect(page.locator('.ov-widgets-hint')).toHaveCount(0);
     const editor = page.frameLocator('.page-bare iframe');
     await expect(editor.locator('.wp-toggle')).toHaveText('Изменить');
+    await expect(editor.locator('.wp-toggle')).toHaveCSS('opacity', '0');
+    await expect(editor.locator('.wp-toggle')).toHaveCSS('pointer-events', 'none');
+    await editor.locator('.wp').hover();
     await expect(editor.locator('.wp-toggle')).toHaveCSS('opacity', '1');
     await expect(editor.locator('.wp-toggle')).toHaveCSS('pointer-events', 'auto');
 
-    await editor.locator('.wp-toggle').evaluate((el: HTMLButtonElement) => el.click());
+    const beforeEdit = await editor.locator('.wp').boundingBox();
+    await editor.locator('.wp-toggle').click();
     await expect(editor.locator('.wp')).toHaveClass(/editing/);
+    const afterEdit = await editor.locator('.wp').boundingBox();
+    assert.ok(beforeEdit && afterEdit);
+    assert.ok(Math.abs(beforeEdit.height - afterEdit.height) < 3, `Высота Polygon прыгает: ${beforeEdit.height} → ${afterEdit.height}`);
+    const grow = await editor.locator('.wp-grow').boundingBox();
+    assert.ok(grow);
+    await page.mouse.move(grow.x + grow.width / 2, grow.y + 5);
+    await page.mouse.down();
+    await page.mouse.move(grow.x + grow.width / 2, grow.y + 80, { steps: 3 });
+    await page.mouse.up();
     await editor.locator('.wp-cell[data-x="0"][data-y="2"]').evaluate((el: HTMLElement) => el.click());
+    await expect.poll(() => page.evaluate(() => {
+      const frame = document.querySelector('.page-bare iframe') as HTMLIFrameElement;
+      const pop = frame.contentDocument?.querySelector('.sp-pop');
+      return !!pop && pop.getBoundingClientRect().bottom <= (frame.contentWindow?.innerHeight || 0) + 1;
+    })).toBe(true);
     await editor.locator('.sp-menu .sp-item', { hasText: 'Заметка' }).evaluate((el: HTMLButtonElement) => el.click());
     await expect(editor.locator('.wg-k-note')).toHaveCount(2);
+    await expect(editor.locator('.wg-k-note .wg-body').last()).toHaveAttribute('inert', '');
     const text = 'Виджет из проверки обзора';
-    await editor.locator('.wg-k-note textarea').last().fill(text);
     await editor.locator('.wp-toggle').evaluate((el: HTMLButtonElement) => el.click());
     await expect(editor.locator('.wp-toggle')).toHaveText('Изменить');
+    await editor.locator('.wg-k-note textarea').last().fill(text);
     await expect.poll(async () => (await api('/v1/w/pages/home-s1')).content).toContain(text);
 
     await page.reload();
     await expect(page.frameLocator('.page-bare iframe').locator('.wg-k-note textarea').last()).toHaveValue(text);
-    await expect(page.frameLocator('.page-bare iframe').locator('.wp-toggle')).toHaveCSS('opacity', '1');
+    await expect(page.frameLocator('.page-bare iframe').locator('.wp-toggle')).toHaveCSS('opacity', '0');
 
     await page.locator('.side-user').click();
     const items = page.locator('.um-item');

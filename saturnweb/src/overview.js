@@ -74,7 +74,6 @@ export function OverviewView({ sp }) {
       <h1 class="ov-title">${greeting()}${first ? ', ' + first : ''}</h1>
       <div class="ov-widgets">
         <${PageView} key=${pageId} id=${pageId} bare />
-        <p class="ov-widgets-hint">«Изменить» на сетке — добавить или передвинуть виджеты, в ⋯ виджета — выбрать проект из любого пространства.</p>
       </div>
     </section>
     <section class="ov-panel"><${RecentPanel} sp=${sp} /></section>

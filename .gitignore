@@ -12,6 +12,9 @@ saturnadmin/data*/
 !/saturnmacos/Resources/editor/vendor/
 !/saturnweb/editor/vendor/
 
+# Локальный Motion для веба без CDN и сборки.
+!/saturnweb/vendor/
+
 # Python release validation
 __pycache__/
 

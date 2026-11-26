@@ -67,7 +67,8 @@ final class DigestCenter {
             let r = try await LocalLLM.shared.json(
                 system: "Ты составляешь короткий дайджест почты на русском. summary — один связный абзац до 45 слов о главном за день. "
                     + "points — 2–4 самых важных конкретных пункта: что требует внимания, решения или ответа; сохраняй имена, темы, даты и цифры. "
-                    + "Не выдумывай факты, сроки и намерения. Рассылки и уведомления не выдавай за личные просьбы.",
+                    + "Не выдумывай факты, сроки и намерения. Рассылки и уведомления не выдавай за личные просьбы. "
+                    + "Без приветствий, обращений по имени, пожеланий, эмодзи и Markdown.",
                 user: Self.mailPrompt(messages), schema: schema, maxTokens: 650)
             let card = DigestCard(kind: "mail", status: "ok", title: "Почта сегодня", meta: meta, metric: "\(messages.count)",
                                   summary: (r["summary"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
@@ -97,7 +98,7 @@ final class DigestCenter {
                 system: "Ты составляешь короткий погодный дайджест на русском строго по переданным данным. "
                     + "summary — до 35 слов: какой будет погода сегодня и что важно учесть. "
                     + "points — 2–3 коротких пункта: осадки и время, ветер или ощущаемая температура; последний пункт — практичная рекомендация по одежде. "
-                    + "Не называй показатели, которых нет во входных данных.",
+                    + "Не называй показатели, которых нет во входных данных. Без приветствий, обращений по имени, эмодзи и Markdown.",
                 user: Self.weatherPrompt(place: store.place, forecast: f), schema: schema, maxTokens: 500)
             let card = DigestCard(kind: "weather", status: "ok", title: "Погода", meta: store.place.name,
                                   metric: WeatherCode.temp(f.temp),
@@ -130,12 +131,19 @@ final class DigestCenter {
     static func mailPrompt(_ messages: [DigestMailItem], limit: Int = 24_000) -> String {
         var out = "Письма за сегодня, сначала новые:\n"
         for m in messages {
-            let body = m.body.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).prefix(2400)
+            let body = clean(m.body).prefix(2400)
             let item = "\nОт: \(m.from)\nТема: \(m.subject)\nВремя: \(m.date.formatted(.dateTime.hour().minute()))\nТекст: \(body)\n"
             if out.count + item.count > limit { break }
             out += item
         }
         return out
+    }
+
+    static func clean(_ text: String) -> String {
+        text.replacingOccurrences(of: "&(?:zwnj|zwj|nbsp|shy);", with: " ", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: "[\\u200B\\u200C\\u200D\\uFEFF]", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func weatherPrompt(place: WeatherStore.Place, forecast f: WeatherStore.Forecast) -> String {

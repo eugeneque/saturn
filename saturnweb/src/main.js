@@ -7,20 +7,22 @@ import { Onboarding } from './onboarding.js';
 import { Shell } from './shell.js';
 import { db, flushPages, pullChanges, reload, remotePage, requestReload, seed, setting } from './store.js';
 import { connectLive } from './live.js';
-import { accentFor, html, Moment, render, SaturnMascot, toast } from './ui.js';
+import { html, Moment, render, SaturnMascot, toast } from './ui.js';
 import { loadTabs } from './workspace.js';
+import { installTactileMotion } from './motion.js';
 import { applyJoined, JoinPage, joinToken } from './invite.js';
 
 // Редактор во фрейме грузит файлы через приложение — у него тот же токен.
 window.saturnApp = { upload, token: () => token.get() };
 
 onUnauthorized(() => { signOut(); });
+installTactileMotion();
 
 function applyTheme() {
   const t = db.settings['appearance.theme'];
   if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
   else delete document.documentElement.dataset.theme;
-  document.documentElement.style.setProperty('--accent', accentFor(db.settings['saturn.planet'] || 'sky'));
+  document.documentElement.style.removeProperty('--accent');
 }
 
 function App() {

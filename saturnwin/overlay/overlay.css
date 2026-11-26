@@ -45,3 +45,19 @@ button.ghost { background: transparent; color: var(--muted); }
 @keyframes eq { 0%,100% { height: 3px; } 50% { height: 12px; } }
 .rec { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ff453a; animation: blink 1.2s infinite; margin-right: 6px; }
 @keyframes blink { 50% { opacity: .25; } }
+
+
+:root { --ink: #FAFAFA; --muted: #A1A1AA; --card: rgba(255,255,255,.075); --accent: #8B8BF0; --line: rgba(255,255,255,.1); --ease: cubic-bezier(.22,1,.36,1); }
+#shell { box-shadow: 0 0 0 1px var(--line) inset, 0 16px 44px rgba(0,0,0,.34); transition: border-radius .2s var(--ease); }
+#body { animation: overlay-enter .22s var(--ease); }
+@keyframes overlay-enter { from { opacity: 0; transform: translateY(-6px); } }
+.card { border: 1px solid var(--line); border-radius: 12px; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+button { border: 1px solid transparent; border-radius: 8px; transition: background-color .12s, border-color .12s, color .12s, transform .12s var(--ease); }
+button:hover { border-color: var(--line); }
+button:active { transform: scale(.96); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cover { border-radius: 8px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+  #body { animation: none; }
+}

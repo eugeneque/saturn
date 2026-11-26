@@ -33,6 +33,10 @@ final class DigestTests: XCTestCase {
         XCTAssertNotEqual(DigestCenter.mailKey(first), DigestCenter.mailKey(first + [message(30, now)]))
     }
 
+    func testPromptRemovesInvisibleMarkupNoise() {
+        XCTAssertEqual(DigestCenter.clean("Доступ&nbsp;активирован&zwnj;\u{200B}  сейчас"), "Доступ активирован сейчас")
+    }
+
     func testPromptKeepsHeadersAndStaysWithinLimit() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let items = (0..<20).map { message(Int64($0), now, body: String(repeating: "слово ", count: 1000)) }

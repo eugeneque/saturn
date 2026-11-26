@@ -4,7 +4,8 @@
 сервера (`https://139-100-236-186.sslip.io/app/`). Вход — та же закрытая бета и тот же аккаунт.
 
 Без сборки: ES-модули, [Preact + htm](https://github.com/developit/htm) одним файлом в `vendor/`, значки Lucide
-(`src/icons.js`). Данные живут на сервере `saturnadmin` (`/v1/w/*`), а не в браузере — поэтому одна база видна
+(`src/icons.js`). Дизайн-система повторяет семантику shadcn/ui в `app.css` и `src/ui.js`; движение — локальный Motion 14.14.0
+(`src/motion.js`, `vendor/motion.global.js`), с отключением при `prefers-reduced-motion`. Данные живут на сервере `saturnadmin` (`/v1/w/*`), а не в браузере — поэтому одна база видна
 с любого компьютера.
 
 ## Запуск локально

@@ -73,16 +73,25 @@ html,body{background:transparent!important}
 .ce-block:not(:has(.wp)){display:none!important}
 .codex-editor__redactor{padding-bottom:0!important;margin:0!important}
 .ce-block__content{max-width:none!important;margin:0!important}
-.wp{margin-top:44px!important}
-.wp:not(.editing) .wp-bar{top:-34px!important;pointer-events:auto!important}
-.wp:not(.editing) .wp-toggle{opacity:1!important;pointer-events:auto!important}`;
+.wp{margin-top:30px!important}
+.wp:not(.editing) .wp-bar{top:6px!important;right:6px!important;pointer-events:none!important}
+.wp:not(.editing) .wp-toggle{opacity:0!important;pointer-events:none!important}
+.wp:not(.editing):hover .wp-bar{pointer-events:auto!important}
+.wp:not(.editing):hover .wp-toggle{opacity:1!important;pointer-events:auto!important}`;
 function bareFrame(frame) {
   const doc = frame.contentDocument;
   if (!doc || doc.getElementById('bare-css')) return;
   const st = doc.createElement('style'); st.id = 'bare-css'; st.textContent = BARE_CSS; doc.head.appendChild(st);
   // Высота — до низа сетки: остальные блоки спрятаны, а у редактора снизу свой запас под курсор.
-  const fit = () => { const wp = doc.querySelector('.wp'); if (wp) frame.style.height = Math.max(120, Math.ceil(wp.getBoundingClientRect().bottom + 12)) + 'px'; };
+  const fit = () => {
+    const wp = doc.querySelector('.wp');
+    if (!wp) return;
+    let bottom = wp.getBoundingClientRect().bottom;
+    for (const pop of doc.querySelectorAll('.sp-pop')) bottom = Math.max(bottom, pop.getBoundingClientRect().bottom);
+    frame.style.height = Math.max(120, Math.ceil(bottom + 12)) + 'px';
+  };
   new ResizeObserver(fit).observe(doc.body);
+  new MutationObserver(fit).observe(doc.body, { childList: true, subtree: true });
   setTimeout(fit, 80);
 }
 

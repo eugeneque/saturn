@@ -7,6 +7,7 @@ struct AppShell: View {
     @EnvironmentObject var profiles: ProfileStore
     @EnvironmentObject var workspace: Workspace
     @EnvironmentObject var account: AccountCenter
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(Paint.planetKey) private var planet = Paint.sky
     @AppStorage(sidebarHiddenKey, store: AppPaths.defaults) private var sidebarHidden = false
     @AppStorage(Sidebar.activeSpaceKey, store: AppPaths.defaults) private var activeSpaceID = ""
@@ -15,9 +16,9 @@ struct AppShell: View {
         HStack(spacing: 0) {
             if !sidebarHidden {
                 Sidebar()
-                    .frame(width: 272)
+                    .frame(width: 264)
                     .background(Theme.sidebar)
-                    .transition(.move(edge: .leading).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .move(edge: .leading).combined(with: .opacity))
                 Rectangle().fill(Theme.line).frame(width: 1)
                     .transition(.opacity)
             }
@@ -42,7 +43,7 @@ struct AppShell: View {
         .ignoresSafeArea()
         .frame(minWidth: 1040, minHeight: 640)
         .background {
-            Button("") { withAnimation(.spring(response: 0.38, dampingFraction: 0.88)) { sidebarHidden.toggle() } }
+            Button("") { withAnimation(reduceMotion ? nil : Theme.standardMotion) { sidebarHidden.toggle() } }
                 .keyboardShortcut("\\", modifiers: .command).opacity(0).allowsHitTesting(false)
         }
         .onAppear { workspace.load(profile: profiles.current.id) }
@@ -139,6 +140,7 @@ struct RouteLabel {
 }
 
 struct TabBar: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject var workspace: Workspace
     @EnvironmentObject var library: Library
     @AppStorage(AppShell.sidebarHiddenKey, store: AppPaths.defaults) private var sidebarHidden = false
@@ -147,7 +149,7 @@ struct TabBar: View {
         HStack(spacing: 0) {
             if sidebarHidden {
                 // Сайдбар спрятан — светофор окна над вкладками, кнопка вернуть сайдбар рядом с ним.
-                Button { withAnimation(.spring(response: 0.38, dampingFraction: 0.88)) { sidebarHidden = false } } label: {
+                Button { withAnimation(reduceMotion ? nil : Theme.standardMotion) { sidebarHidden = false } } label: {
                     Image(systemName: "sidebar.left")
                 }
                 .buttonStyle(IconButtonStyle())
@@ -182,11 +184,12 @@ struct TabBar: View {
 
 /// Над доской задач — только полоса для перетаскивания окна, кнопка вернуть сайдбар и горячие клавиши вкладок.
 private struct TasksChrome: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(AppShell.sidebarHiddenKey, store: AppPaths.defaults) private var sidebarHidden = false
     var body: some View {
         HStack {
             if sidebarHidden {
-                Button { withAnimation(.spring(response: 0.38, dampingFraction: 0.88)) { sidebarHidden = false } } label: { Image(systemName: "sidebar.left") }
+                Button { withAnimation(reduceMotion ? nil : Theme.standardMotion) { sidebarHidden = false } } label: { Image(systemName: "sidebar.left") }
                     .buttonStyle(IconButtonStyle()).help("Показать сайдбар (⌘\\)").padding(.leading, 78)
             }
             Spacer()

@@ -1,28 +1,31 @@
 /* Те же токены, что в UI/Theme.swift. */
 :root {
-  --bg: #FFFFFF;
-  --paper: #F7F6F3;
-  --ink: #191919;
-  --muted: #73726E;
-  --faint: #A5A39E;
-  --line: #E7E5E0;
-  --hover: #EAE8E3;
-  --selected: #E4E2DC;
-  --accent: #1F8A8A;
+  --bg: #F5F5F7;
+  --widget: #FFFFFF;
+  --paper: #F5F5F7;
+  --ink: #1D1D1F;
+  --muted: #6E6E73;
+  --faint: #98989F;
+  --line: #E3E3E6;
+  --hover: #EDEDF0;
+  --selected: #E4E4E8;
+  --accent: #2F7BF6;
   --serif: ui-serif, "New York", Georgia, serif;
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #222222;
-    --paper: #181818;
-    --ink: #ECEAE4;
-    --muted: #8B8A86;
-    --faint: #5C5B58;
-    --line: #2C2C2C;
-    --hover: #262626;
-    --selected: #2F2F2F;
+    --bg: #171719;
+    --widget: #202022;
+    --paper: #1A1A1C;
+    --ink: #F5F5F7;
+    --muted: #A1A1AA;
+    --faint: #71717A;
+    --line: #323236;
+    --hover: #2A2A2E;
+    --selected: #343438;
+    --accent: #64A3FF;
   }
 }
 
@@ -242,7 +245,7 @@ mark[class^="sc-bg-"] { color: inherit; border-radius: 4px; padding: 0 3px; marg
 @keyframes fbar-in { from { opacity: 0; transform: translateY(4px); } }
 .fbar-pop-title { font: 500 10.5px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: 8px 8px 6px; }
 .fbar-pop .fbar-item { display: flex; justify-content: flex-start; width: 100%; box-sizing: border-box; height: 32px; border-radius: 8px; color: var(--ink); padding: 0 10px; gap: 9px; }
-.fbar-pop .fbar-item svg { width: 15px; height: 15px; color: #E45FB0; }
+.fbar-pop .fbar-item svg { width: 15px; height: 15px; color: var(--muted); }
 .fbar-swatches { display: grid; grid-template-columns: repeat(5, 30px); gap: 5px; padding: 2px 6px 8px; }
 .fbar-pop .sw {
   min-width: 0; width: 30px; height: 30px; padding: 0; border-radius: 8px; font: 600 14px var(--serif);
@@ -1194,15 +1197,15 @@ ins.saturn-comment { text-decoration: none; border-bottom: 2px solid transparent
 .sp-task-done { background: color-mix(in srgb, #30B158 18%, transparent); }
 
 /* ───────── Widget Polygon: сетка для виджетов посреди текста ───────── */
-:root { --wp: #2F7BF6; --wp-soft: color-mix(in srgb, var(--wp) 7%, transparent); }
-@media (prefers-color-scheme: dark) { :root { --wp: #4C8DFF; } }
-/* Готовый полигон: только тонкая скруглённая рамка вокруг виджетов. */
-#editor .wp { position: relative; margin: 14px 0; padding: 10px; border-radius: 20px; border: 1px solid var(--line);
+:root { --wp: var(--accent); --wp-soft: color-mix(in srgb, var(--wp) 7%, transparent); }
+/* В обычном режиме внешней рамки нет; она появляется только при наведении. */
+#editor .wp { position: relative; margin: 14px 0; padding: 0; border-radius: 20px; border: 1px solid transparent;
   user-select: none; -webkit-user-select: none; isolation: isolate;
-  transition: padding .35s cubic-bezier(.2,.8,.2,1), background .35s, border-color .35s; }
-#editor .wp.ro { border-color: var(--line); }
+  transition: padding .35s cubic-bezier(.2,.8,.2,1), background .35s, border-color .2s; }
+#editor .wp.ro { border-color: transparent; }
+#editor .wp:not(.editing):hover { border-color: color-mix(in srgb, var(--ink) 10%, transparent); }
 /* Правка: синяя сетка, медленный блик и подписи. */
-#editor .wp.editing { padding: 44px 12px 16px; overflow: hidden; background: var(--wp-soft); border: 1.5px solid color-mix(in srgb, var(--wp) 32%, transparent);
+#editor .wp.editing { padding: 0; background: var(--wp-soft); border: 1.5px solid color-mix(in srgb, var(--wp) 32%, transparent);
   animation: wp-in .45s cubic-bezier(.2,.8,.2,1) both; }
 #editor .wp.editing::after { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 0; border-radius: inherit;
   background: linear-gradient(110deg, transparent 30%, color-mix(in srgb, var(--wp) 10%, transparent) 50%, transparent 70%) 0 0 / 250% 100%;
@@ -1223,7 +1226,8 @@ ins.saturn-comment { text-decoration: none; border-bottom: 2px solid transparent
 #editor .wp.fresh .wp-cell { animation: wp-cell-in .5s cubic-bezier(.2,.8,.2,1) both, wp-cell 3.2s ease-in-out infinite; animation-delay: var(--d), calc(var(--d) + .5s); }
 @keyframes wp-cell-in { from { opacity: 0; transform: scale(.6); } }
 #editor .wp.active .wp-cell { border-color: color-mix(in srgb, var(--wp) 55%, transparent); animation: none; }
-.wp-bar { position: absolute; top: 10px; left: 14px; right: 10px; z-index: 2; display: flex; align-items: center; gap: 8px; }
+.wp-bar { position: absolute; top: 10px; left: 14px; right: 10px; z-index: 4; display: flex; align-items: center; gap: 8px; }
+.wp.editing .wp-bar { top: -34px; }
 .wp-label { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font: 600 11px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--wp); white-space: nowrap; }
 .wp-label svg { width: 14px; height: 14px; flex: none; }
 .wp-label em { font: normal 400 12px var(--sans); letter-spacing: 0; text-transform: none; color: var(--muted); margin-left: 6px; overflow: hidden; text-overflow: ellipsis; }
@@ -1233,12 +1237,12 @@ ins.saturn-comment { text-decoration: none; border-bottom: 2px solid transparent
 .wp-toggle:active { transform: scale(.97); }
 .wp-toggle svg { width: 14px; height: 14px; }
 /* Вне правки — только кнопка «Изменить» в углу при наведении. */
-.wp:not(.editing) .wp-bar { top: -13px; left: auto; right: 14px; pointer-events: none; }
+.wp:not(.editing) .wp-bar { top: 6px; left: auto; right: 6px; pointer-events: none; }
 .wp:not(.editing) .wp-label { display: none; }
 .wp:not(.editing) .wp-toggle { opacity: 0; color: var(--ink); background: var(--bg); border: 1px solid var(--line); box-shadow: var(--pill-shadow); height: 24px; }
 .wp:not(.editing):hover .wp-toggle { opacity: 1; pointer-events: auto; }
 .wp:not(.editing) .wp-grow { display: none; }
-.wp-grow { position: absolute; left: 0; right: 0; bottom: 0; height: 12px; cursor: ns-resize; z-index: 3; display: flex; justify-content: center; align-items: center; }
+.wp-grow { position: absolute; left: 0; right: 0; bottom: -12px; height: 12px; cursor: ns-resize; z-index: 3; display: flex; justify-content: center; align-items: center; }
 .wp-grow i { width: 44px; height: 4px; border-radius: 4px; background: color-mix(in srgb, var(--wp) 45%, transparent); transition: width .2s, background .2s; }
 .wp-grow:hover i, .wp.active .wp-grow i { width: 70px; background: var(--wp); }
 .wp-ghost { display: none; border-radius: 14px; border: 2px solid var(--wp); background: color-mix(in srgb, var(--wp) 16%, transparent); transition: grid-column .08s, grid-row .08s; }
@@ -1250,37 +1254,38 @@ body.wp-growing, body.wp-growing * { cursor: ns-resize !important; user-select: 
 
 /* Виджеты */
 .wg { pointer-events: auto; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
-  border-radius: 14px; background: var(--bg); border: 1px solid var(--line);
-  box-shadow: 0 1px 2px rgba(16,18,27,.05), 0 4px 14px rgba(16,18,27,.05); transition: box-shadow .2s, transform .2s, opacity .18s; }
-.wg:hover { box-shadow: 0 1px 2px rgba(16,18,27,.06), 0 8px 24px rgba(16,18,27,.09); }
+  border-radius: 16px; background: var(--widget); border: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+  box-shadow: 0 1px 2px rgba(16,18,27,.04), 0 10px 28px rgba(16,18,27,.05); transition: box-shadow .2s, transform .2s, opacity .18s; }
+.wg:hover { box-shadow: 0 2px 4px rgba(16,18,27,.05), 0 14px 32px rgba(16,18,27,.08); }
 .wg.born { animation: wg-born .45s cubic-bezier(.2,.8,.2,1) both; }
 .wg.dying { opacity: 0; transform: scale(.94); }
 .wg.dragging { z-index: 5; opacity: .92; box-shadow: 0 18px 40px rgba(16,18,27,.22); transition: none; }
 @keyframes wg-born { from { opacity: 0; transform: scale(.9); } }
-.wg-head { flex: none; display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 6px 0 12px; font: 600 12.5px var(--sans); color: var(--ink); }
+.wg-head { flex: none; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px 0 14px; font: 600 12.5px var(--sans); color: var(--ink); }
 .wp.editing .wg-head { cursor: grab; }
+.wp.editing .wg-body { pointer-events: none; }
 .wp:not(.editing) .wg-more, .wp:not(.editing) .wg-resize { display: none; }
 .wg-head small { font: 500 11px var(--sans); color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wg-title { white-space: nowrap; }
-.wg-ic { display: inline-flex; color: var(--wp); }
+.wg-ic { display: inline-flex; color: var(--muted); }
 .wg-ic svg { width: 14px; height: 14px; }
 .wg-btn { all: unset; margin-left: auto; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 7px; color: var(--muted); opacity: 0; transition: opacity .15s, background .15s; }
 .wg:hover .wg-btn { opacity: 1; }
 .wg-btn:hover { background: var(--hover); color: var(--ink); }
 .wg-btn svg { width: 15px; height: 15px; }
-.wg-body { flex: 1; min-height: 0; padding: 0 12px 12px; display: flex; flex-direction: column; font: 13px/1.4 var(--sans); }
+.wg-body { flex: 1; min-height: 0; padding: 0 14px 14px; display: flex; flex-direction: column; font: 13px/1.45 var(--sans); }
 .wg-resize { position: absolute; right: 2px; bottom: 2px; width: 16px; height: 16px; cursor: nwse-resize; opacity: 0; transition: opacity .15s;
   background: linear-gradient(135deg, transparent 50%, color-mix(in srgb, var(--wp) 70%, transparent) 50%, color-mix(in srgb, var(--wp) 70%, transparent) 58%, transparent 58%, transparent 70%, color-mix(in srgb, var(--wp) 70%, transparent) 70%, color-mix(in srgb, var(--wp) 70%, transparent) 78%, transparent 78%); border-radius: 0 0 12px 0; }
 .wg:hover .wg-resize { opacity: 1; }
 .wg-empty { margin: auto; color: var(--faint); font-size: 12.5px; }
 .wg-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
-.wg-stat { min-width: 0; padding: 7px 9px; border-radius: 10px; background: var(--paper); }
-.wg-stat b { display: block; font: 600 20px/1.1 var(--sans); font-variant-numeric: tabular-nums; }
+.wg-stat { min-width: 0; padding: 10px 11px; border-radius: 11px; background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.wg-stat b { display: block; font: 600 22px/1.1 var(--sans); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .wg-stat span { display: block; font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wg-stat.progress b { color: #E0A21B; }
 .wg-stat.done b { color: #30A14E; }
 .wg-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 1px; margin: 0 -6px; }
-.wg-task { all: unset; display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 8px; font-size: 12.5px; min-width: 0; cursor: default; }
+.wg-task { all: unset; display: flex; align-items: center; gap: 9px; padding: 7px 8px; border-radius: 9px; font-size: 12.5px; min-width: 0; cursor: default; transition: background .15s; }
 .wg-task:hover { background: var(--hover); }
 .wg-task code { font: 500 10.5px var(--mono); color: var(--muted); flex: none; }
 .wg-task span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1336,7 +1341,7 @@ body.wp-growing, body.wp-growing * { cursor: ns-resize !important; user-select: 
 
 /* Папки проекта */
 .wg-folder-grid { flex: 1; min-height: 0; display: grid; grid-auto-rows: 54px; gap: 8px; overflow: hidden; align-content: start; }
-.wg-folder { all: unset; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 0 10px; border-radius: 11px; background: var(--paper); border: 1px solid var(--line); cursor: default; transition: background .15s, transform .15s; }
+.wg-folder { all: unset; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 0 11px; border-radius: 11px; background: color-mix(in srgb, var(--ink) 4%, transparent); border: 1px solid transparent; cursor: default; transition: background .15s, transform .15s; }
 .wg-folder:hover { background: var(--hover); }
 .wg-folder:active { transform: scale(.98); }
 .wg-folder i { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; color: var(--wp); background: color-mix(in srgb, var(--wp) 12%, transparent); }
@@ -1361,19 +1366,24 @@ body.wp-growing, body.wp-growing * { cursor: ns-resize !important; user-select: 
 .dg-points { min-height: 0; margin: 9px 0 0; padding: 0; list-style: none; overflow: hidden; }
 .dg-points li { position: relative; padding: 3px 0 3px 13px; color: var(--muted); font-size: 12px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dg-points li::before { content: ''; position: absolute; left: 1px; top: 10px; width: 4px; height: 4px; border-radius: 50%; background: var(--wp); }
+.dg-skeleton { display: flex; flex-direction: column; gap: 9px; margin-top: 14px; }
+.dg-skeleton i { display: block; height: 10px; border-radius: 6px; background: color-mix(in srgb, var(--ink) 7%, transparent); animation: dg-pulse 1.4s ease-in-out infinite alternate; }
+.dg-skeleton i:nth-child(2) { width: 82%; animation-delay: .2s; }
+.dg-skeleton i:nth-child(3) { width: 58%; animation-delay: .4s; }
+@keyframes dg-pulse { to { opacity: .45; } }
 .dg-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 8px; }
 .dg-action { all: unset; padding: 3px 0; color: var(--wp); font-size: 11.5px; font-weight: 550; }
 .dg-action:hover { text-decoration: underline; text-underline-offset: 3px; }
 .dg-dots { display: flex; gap: 5px; padding: 5px; }
 .dg-dot { all: unset; width: 5px; height: 5px; border-radius: 50%; background: var(--line); transition: background .2s, transform .2s; }
 .dg-dot.on { background: var(--wp); transform: scale(1.25); }
-@media (prefers-reduced-motion: reduce) { .dg-slide { animation: none; } .dg-dot { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .dg-slide, .dg-skeleton i { animation: none; } .dg-dot { transition: none; } }
 
 /* Smart Graph · Graph View: записи проекта узлами, связи линиями; выбранная запись — в центре. */
-:root { --gv-hot: #E4572E; --gv-node: #3B3A37; --gv-edge: #8E8C86; --gv-ext: #B5B3AD; }
-@media (prefers-color-scheme: dark) { :root { --gv-hot: #FF6A3D; --gv-node: #D9D8D4; --gv-edge: #77767F; --gv-ext: #5D5C63; } }
+:root { --gv-hot: #2F7BF6; --gv-node: #3F3F46; --gv-edge: #A1A1AA; --gv-ext: #C4C4CC; }
+@media (prefers-color-scheme: dark) { :root { --gv-hot: #64A3FF; --gv-node: #E4E4E7; --gv-edge: #71717A; --gv-ext: #52525B; } }
 .wg-k-graph .wg-body { padding: 0; }
-.gv { position: relative; flex: 1; min-height: 0; overflow: hidden; border-radius: 0 0 14px 14px; container-type: inline-size; }
+.gv { position: relative; flex: 1; min-height: 0; overflow: hidden; border-radius: 0 0 16px 16px; container-type: inline-size; }
 .gv-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 .gv.grabbing .gv-svg { cursor: grabbing; }
 .gv-edge { stroke: var(--gv-edge); stroke-width: 1; opacity: .5; transition: opacity .3s; }
@@ -1382,15 +1392,15 @@ body.wp-growing, body.wp-growing * { cursor: ns-resize !important; user-select: 
 .gv-edge.far { opacity: .16; }
 .gv-node { cursor: pointer; transition: opacity .3s; }
 .gv-hit { fill: transparent; }
-.gv-shape { fill: var(--bg); stroke: var(--gv-node); stroke-width: 1.3; transition: stroke .2s, fill .2s; }
-.gv-node.k-folder .gv-shape { fill: var(--bg); }
+.gv-shape { fill: var(--widget); stroke: var(--gv-node); stroke-width: 1.3; transition: stroke .2s, fill .2s; }
+.gv-node.k-folder .gv-shape { fill: var(--widget); }
 .gv-node.k-task .gv-shape { stroke-linejoin: round; }
 .gv-node.k-task.done .gv-shape { fill: var(--gv-edge); stroke: var(--gv-edge); }
 .gv-node.k-external .gv-shape { stroke: var(--gv-ext); stroke-dasharray: 2 2; }
 .gv-node.k-project .gv-shape { fill: var(--gv-hot); stroke: none; }
 .gv-halo { fill: none; stroke: var(--gv-hot); stroke-width: 1; stroke-dasharray: 2 2.4; opacity: .7; }
-.gv-label { font: 500 10.5px var(--sans); fill: var(--ink); text-anchor: middle; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
-.gv-sub { font: 500 7.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; fill: var(--muted); text-anchor: middle; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; pointer-events: none; opacity: 0; transition: opacity .2s; }
+.gv-label { font: 500 10.5px var(--sans); fill: var(--ink); text-anchor: middle; paint-order: stroke; stroke: var(--widget); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+.gv-sub { font: 500 7.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; fill: var(--muted); text-anchor: middle; paint-order: stroke; stroke: var(--widget); stroke-width: 3px; pointer-events: none; opacity: 0; transition: opacity .2s; }
 .gv-node.k-external .gv-label { fill: var(--muted); }
 .gv-node.mid { opacity: .62; }
 .gv-node.far { opacity: .28; }
@@ -1408,9 +1418,9 @@ body.wp-growing, body.wp-growing * { cursor: ns-resize !important; user-select: 
 .gv-node.focus .gv-sub, .gv-node.hover .gv-sub { opacity: 1; }
 .gv-node.hover { opacity: 1; }
 .gv-node.hover .gv-shape { stroke: var(--gv-hot); }
-.gv-card { position: absolute; top: 10px; right: 10px; width: 236px; max-height: calc(100% - 20px); overflow: auto; padding: 4px 12px 6px; border-radius: 10px;
-  background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-  box-shadow: 0 0 0 1px var(--line), 0 10px 28px rgba(16,18,27,.08); font: 12px/1.4 var(--sans); }
+.gv-card { position: absolute; top: 12px; right: 12px; width: 236px; max-height: calc(100% - 24px); overflow: auto; padding: 4px 12px 6px; border-radius: 12px;
+  background: color-mix(in srgb, var(--widget) 97%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent), 0 10px 28px rgba(16,18,27,.08); font: 12px/1.4 var(--sans); }
 .gv-card:empty { display: none; }
 .gv-card header { display: flex; align-items: center; gap: 8px; height: 30px; font: 500 9.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink); }
 :where(.gv-card button) { all: unset; cursor: pointer; }
@@ -1476,7 +1486,7 @@ body.wp-growing, body.wp-growing * { cursor: ns-resize !important; user-select: 
 .fbar.docked .tb-hl svg { width: 17px; height: 17px; margin-top: -2px; }
 .fbar.docked .tb-hl-bar { width: 17px; height: 3px; border-radius: 2px; background: transparent; box-shadow: inset 0 0 0 1px var(--line); margin-top: -1px; }
 .fbar.docked .tb-text { gap: 6px; padding: 0 9px 0 7px; font: 500 13px var(--sans); }
-.fbar.docked .tb-ai { color: #E45FB0; }
+.fbar.docked .tb-ai { color: var(--accent); }
 .fbar.docked .fbar-comment svg { width: 18px; height: 18px; }
 /* Курсор не в тексте — форматирование приглушено; отмена, повтор, печать, масштаб и макет работают всегда. */
 .fbar.docked.idle .tb-main > button:not([data-act="undo"]):not([data-act="redo"]):not([data-act="print"]):not([data-act="layout"]):not(.tb-zoom),
@@ -1582,3 +1592,53 @@ body.read-only #editor .cols { outline-color: transparent; }
 /* Hide native scrollbars without disabling wheel, touch or keyboard scrolling. */
 * { scrollbar-width: none; }
 *::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
+
+/* Artifact UI 2026: тот же shadcn-контракт, что и у веб-оболочки. */
+:root {
+  --bg: #F7F7F8; --widget: #FFFFFF; --paper: #F7F7F8; --ink: #18181B;
+  --muted: #71717A; --faint: #A1A1AA; --line: #E4E4E7; --hover: #F4F4F5; --selected: #E9E9ED; --accent: #5B5BD6;
+  --pill: #FFFFFF; --pill-line: #E4E4E7; --pill-shadow: 0 1px 2px rgba(9,9,11,.05), 0 8px 22px rgba(9,9,11,.08);
+  --menu-shadow: 0 4px 12px rgba(9,9,11,.06), 0 20px 48px rgba(9,9,11,.14); --btn-on: #F4F4F5;
+  --editor-ease: cubic-bezier(.22,1,.36,1);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101012; --widget: #18181B; --paper: #101012; --ink: #FAFAFA; --muted: #A1A1AA; --faint: #71717A;
+    --line: #2D2D32; --hover: #27272A; --selected: #303036; --accent: #8B8BF0;
+    --pill: #18181B; --pill-line: #2D2D32; --pill-shadow: 0 4px 14px rgba(0,0,0,.22), 0 18px 42px rgba(0,0,0,.38);
+    --menu-shadow: 0 4px 14px rgba(0,0,0,.22), 0 24px 56px rgba(0,0,0,.46); --btn-on: #27272A;
+  }
+}
+button, [role="button"] { touch-action: manipulation; }
+button:focus-visible, [role="button"]:focus-visible, input:focus-visible, textarea:focus-visible, [contenteditable]:focus-visible {
+  outline-color: var(--accent); outline-offset: 2px;
+}
+.page { max-width: 760px; }
+.fbar, .fbar-pop, .cols-bar, .scm-selection { border-color: var(--line); border-radius: 12px; box-shadow: var(--menu-shadow); }
+.fbar { transition: opacity .2s var(--editor-ease), transform .2s var(--editor-ease), filter .2s var(--editor-ease); }
+.fbar button, .cols-bar button, .fbar-pop button { transition: background-color .12s, color .12s, transform .12s var(--editor-ease); }
+.fbar button:active:not(:disabled), .cols-bar button:active { transform: scale(.94); }
+.fbar-pop, .menu, .slash-menu, .icon-menu, .db-menu { background: var(--widget); border-color: var(--line); box-shadow: var(--menu-shadow); }
+.fbar-item, .sl, .menu-item { border-radius: 8px; transition: background-color .12s, color .12s; }
+.fbar-item:hover, .fbar-item:focus-visible, .sl:hover, .menu-item:hover { background: var(--hover); }
+.tb-save, .fbar.docked .tb-save { border-radius: 8px; }
+.sat-toast { border-radius: 12px; box-shadow: var(--menu-shadow); }
+.scm-selection { background: var(--widget); transition: background-color .12s, transform .12s var(--editor-ease); }
+.scm-selection:active { transform: scale(.98); }
+
+#editor .ce-block__content, #editor .ce-toolbar__content { max-width: calc(100% - 76px); }
+#editor table, #editor .tc-table, #editor .db-table { border-color: var(--line); }
+#editor th, #editor .db-th { background: color-mix(in srgb, var(--hover) 70%, var(--widget)); color: var(--muted); }
+#editor td, #editor .db-cell { border-color: var(--line); }
+#editor input, #editor textarea, #editor select { border-color: var(--line); border-radius: 8px; }
+#editor input:focus, #editor textarea:focus, #editor select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent); }
+#editor .wg, #editor .widget, #editor .db-view { border-color: var(--line); border-radius: 12px; box-shadow: 0 1px 2px rgba(9,9,11,.04); }
+#editor .wg-event blockquote { border-radius: 8px; background: var(--widget); }
+#editor a { text-underline-offset: 3px; }
+#editor ::selection { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
+  #editor .cdx-block, #editor .ce-block { animation: none; }
+}

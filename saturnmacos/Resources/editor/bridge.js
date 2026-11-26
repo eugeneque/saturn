@@ -269,7 +269,7 @@
     $('meta').textContent = doc.meta || '';
     $('title').textContent = doc.title || '';
     $('icon').textContent = doc.icon || '';
-    if (doc.accent) document.documentElement.style.setProperty('--accent', doc.accent);
+    document.documentElement.style.removeProperty('--accent');
     UI.Pages.set(doc.pages || [], doc.id || '');
     UI.Tasks.set(doc.tasks || []);
     window.SaturnPolygon.Folders.set(doc.folders || []);
@@ -440,7 +440,7 @@
   function refreshChrome(doc) {
     if (doc.crumbs !== undefined) $('crumbs').textContent = doc.crumbs || '';
     if (doc.meta !== undefined) $('meta').textContent = doc.meta || '';
-    if (doc.accent) document.documentElement.style.setProperty('--accent', doc.accent);
+    document.documentElement.style.removeProperty('--accent');
     if (doc.pages) UI.Pages.set(doc.pages, doc.id || '');
     if (doc.tasks) UI.Tasks.set(doc.tasks);
     if (doc.folders) window.SaturnPolygon.Folders.set(doc.folders);

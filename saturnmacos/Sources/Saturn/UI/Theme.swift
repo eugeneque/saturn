@@ -1,31 +1,31 @@
 import AppKit
 import SwiftUI
 
-/// Дизайн-система главного окна: «скелет Notion, душа Perplexity».
-/// Рабочие поверхности — тёплая бумага и тонкие линии, «моменты» — serif с курсивом на фоне космоса (см. docs/CONCEPT.md).
+/// Дизайн-система главного окна: нейтральные поверхности, один синий акцент и системная типографика.
+/// «Моменты» — serif с курсивом на фоне космоса (см. docs/CONCEPT.md).
 enum Theme {
     // MARK: Цвет
 
-    static let bg = Color.dynamic(light: 0xF7F6F3, dark: 0x0D0E12)
-    static let surface = Color.dynamic(light: 0xFFFFFF, dark: 0x16171C)
-    static let sidebar = Color.dynamic(light: 0xF1F0EC, dark: 0x111216)
-    static let ink = Color.dynamic(light: 0x191919, dark: 0xECEAE4)
-    static let muted = Color.dynamic(light: 0x73726E, dark: 0x8B8A86)
-    static let faint = Color.dynamic(light: 0xA5A39E, dark: 0x5C5B58)
-    static let line = Color.dynamic(light: 0xE7E5E0, dark: 0x24252B)
-    static let hover = Color.dynamic(light: 0xEAE8E3, dark: 0x1B1C22)
-    static let selected = Color.dynamic(light: 0xE4E2DC, dark: 0x22232A)
+    static let bg = Color.dynamic(light: 0xF7F7F8, dark: 0x101012)
+    static let surface = Color.dynamic(light: 0xFFFFFF, dark: 0x18181B)
+    static let sidebar = Color.dynamic(light: 0xFAFAFA, dark: 0x101012)
+    static let ink = Color.dynamic(light: 0x18181B, dark: 0xFAFAFA)
+    static let muted = Color.dynamic(light: 0x71717A, dark: 0xA1A1AA)
+    static let faint = Color.dynamic(light: 0xA1A1AA, dark: 0x71717A)
+    static let line = Color.dynamic(light: 0xE4E4E7, dark: 0x2D2D32)
+    static let hover = Color.dynamic(light: 0xF4F4F5, dark: 0x27272A)
+    static let selected = Color.dynamic(light: 0xE9E9ED, dark: 0x303036)
     /// Фон «моментов» — глубокий космос в обеих темах.
     static let space = Color(hex: 0x0B0C10)
     /// Запись, удаление, непрочитанное.
     static let danger = Color(hex: 0xD9453B)
 
-    /// Акцент приложения — основной цвет Artifact; «по агенту» — фирменная бирюза.
+    /// Основной акцент Artifact; выбранный цвет планеты остаётся декоративной настройкой.
     static func accent(_ paint: Paint) -> Color {
         switch paint {
-        case .agent: return Color(hex: 0x1F8A8A)
+        case .agent: return Color(hex: 0x5B5BD6)
         case .white: return ink
-        default: return paint.rgb?.color ?? Color(hex: 0x1F8A8A)
+        default: return paint.rgb?.color ?? Color(hex: 0x2F7BF6)
         }
     }
 
@@ -47,9 +47,12 @@ enum Theme {
 
     // MARK: Формы
 
-    static let cardRadius: CGFloat = 14
-    static let controlRadius: CGFloat = 10
+    static let cardRadius: CGFloat = 12
+    static let controlRadius: CGFloat = 8
     static let chipRadius: CGFloat = 6
+
+    static let standardMotion = Animation.timingCurve(0.22, 1, 0.36, 1, duration: 0.2)
+    static let tactileMotion = Animation.spring(response: 0.2, dampingFraction: 0.72)
 }
 
 extension Color {
@@ -173,8 +176,8 @@ struct PrimaryButtonStyle: ButtonStyle {
             .font(Theme.text(12.5, weight: .medium))
             .foregroundStyle(Theme.bg)
             .padding(.horizontal, 12)
-            .frame(height: 30)
-            .background(RoundedRectangle(cornerRadius: Theme.controlRadius - 2, style: .continuous).fill(Theme.ink))
+            .frame(height: 32)
+            .background(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).fill(Theme.ink))
             .opacity(configuration.isPressed ? 0.75 : 1)
     }
 }
@@ -186,22 +189,23 @@ struct QuietButtonStyle: ButtonStyle {
             .font(Theme.text(12.5, weight: .medium))
             .foregroundStyle(Theme.ink)
             .padding(.horizontal, 11)
-            .frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: Theme.controlRadius - 2, style: .continuous)
+            .frame(height: 30)
+            .background(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous)
                 .fill(configuration.isPressed ? Theme.hover : Theme.surface))
-            .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius - 2, style: .continuous).strokeBorder(Theme.line))
+            .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).strokeBorder(Theme.line))
     }
 }
 
 /// Кнопка-иконка без рамки.
 /// Кнопка, которая чуть проседает при нажатии, — для строк сайдбара, панели разделов и меню.
 struct PressableStyle: ButtonStyle {
-    var scale: CGFloat = 0.97
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var scale: CGFloat = 0.975
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? scale : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+            .scaleEffect(!reduceMotion && configuration.isPressed ? scale : 1)
+            .animation(reduceMotion ? nil : Theme.tactileMotion, value: configuration.isPressed)
     }
 }
 
@@ -235,7 +239,7 @@ struct SearchField: View {
             }
         }
         .padding(.horizontal, 10)
-        .frame(height: 32)
+        .frame(height: 34)
         .background(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).fill(Theme.surface))
         .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).strokeBorder(Theme.line))
     }
@@ -297,8 +301,8 @@ struct SidebarRow: View {
                 }
             }
             .padding(.horizontal, 9)
-            .frame(height: 30)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .frame(height: 32)
+            .background(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous)
                 .fill(selected ? Theme.selected : hovering ? Theme.hover : .clear))
             .contentShape(Rectangle())
         }

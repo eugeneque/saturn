@@ -8,3 +8,49 @@
 - Сохранять существующие пользовательские изменения; не откатывать чужую работу.
 - Выполнять задачи максимально быстро: не повторять исследования и проверки без необходимости, сразу выбирать кратчайший путь к проверяемому результату и не растягивать работу лишними шагами.
 - При длительных сборках и публикациях сразу сообщать промежуточный результат и текущий этап: например, отдельно «код уже в main», «идёт сборка» и «опубликовано». Не создавать впечатление, что быстрая операция всё ещё выполняется.
+
+# Устройство репозитория
+
+Монорепозиторий Artifact. Импортов между папками нет: общее между платформами — только API `saturnadmin`; если что-то нужно двум платформам, это либо API на сервере, либо осознанный дубль.
+
+| Папка | Что внутри |
+|---|---|
+| `saturnmacos` | Нативное macOS-приложение (SwiftUI + AppKit), основная разработка |
+| `saturnios`, `saturnandroid` | Пока только README-заглушки |
+| `saturnwin` | Windows-приложение на Electron: окно — веб-версия с сервера, плюс нативная часть (трей, панель, медиа) |
+| `saturnweb` | Веб-версия (`/app/`): ES-модули без сборки, Preact + htm из `vendor/` |
+| `saturnsite` | Статичный публичный сайт: лендинг, запись на тест, скачивание |
+| `saturnadmin` | Сервер аккаунтов и админ-панель: Node 24, TypeScript запускается напрямую без сборки, база — встроенный SQLite |
+| `docs` | Документация, в т.ч. `saturn-openapi.json` — спецификация API |
+
+# Сборка и проверки
+
+- `saturnadmin`: `npm run check` (tsc --noEmit), `npm test` (`node --test test/*.test.ts`); точечные наборы — `npm run test:metrics`, `npm run test:collaboration`; регрессии редактора — `node --test test/table.e2e.ts test/table-safety.e2e.ts test/table-layout.e2e.ts` (с `TEST_BROWSER=webkit` — в WebKit).
+- `saturnmacos`: `./scripts/build-app.sh` (из папки `saturnmacos`), установщик — `./scripts/build-dmg.sh`, выпуск — `VERSION=x.y.z NOTES="…" ./scripts/release.sh`. Для отладки рендера: `swift build && .build/debug/Saturn --snapshot /tmp/snap`.
+- `saturnwin`: `npm test`, смоук — `node scripts/smoke.js`, установщик — `npm run dist` (собирается и на macOS).
+- `saturnweb` и `saturnsite`: сборки нет; веб локально поднимается вместе с сервером: `cd saturnadmin && WEB_DIR=../saturnweb ADMIN_EMAILS=dev@saturn.test DATA_DIR=data-dev npm run dev` → http://localhost:8787/app/.
+
+# Связанные копии кода
+
+Редактор страниц живёт в двух копиях: `saturnmacos/Resources/editor` (WKWebView) и `saturnweb/editor` (браузер). Правки блоков, таблиц, slash-меню и т.п. нужно осознанно вносить в обе копии и проверять e2e-тестами из `saturnadmin`.
+
+# CI/CD
+
+Push в `main` запускает workflow по изменённым папкам (`.github/workflows/`):
+
+- `saturnadmin.yml` — `npm run check` + `npm test`, затем rsync на VPS и `docker compose up -d --build`; job красный, если `/healthz` не ответил.
+- `saturnmacos.yml` — тесты, сборка и подпись DMG, публикация архива и ленты обновлений `appcast.xml`.
+- `saturnwin.yml` — тесты, установщик, выкладка `latest.yml` и `Saturn-Setup.exe` на сервер.
+
+Push сам по себе не доставка: изменения доедут после зелёного workflow. Боевой сервер — `https://139-100-236-186.sslip.io` (админка `/admin`, веб `/app/`).
+
+# Соглашения
+
+- Документация и сообщения в репозитории — на русском.
+- Время в API — миллисекунды Unix. Ответы API — JSON; ошибки — `{ "error": "текст для пользователя" }` с кодом 4xx, может быть машинный `code`.
+- Данные сервера — в `DATA_DIR`: `saturn.sqlite`, `license-ed25519.pem` (потеря = приложения перестанут принимать токены), `vault-key`, `secret` — всё это бэкапить, в репозиторий не коммитить.
+- Ключ подписи токенов Ed25519 вшит в приложения; серверный адрес и ключ для релиза macOS передаются через `SATURN_SERVER` и `SATURN_LICENSE_KEY`.
+
+# Подробности
+
+По каждой папке есть свой README с полным описанием: [saturnadmin](saturnadmin/README.md) (API, развёртывание), [saturnmacos](saturnmacos/README.md), [saturnwin](saturnwin/README.md), [saturnweb](saturnweb/README.md), [saturnsite](saturnsite/README.md), [saturnios](saturnios/README.md), [saturnandroid](saturnandroid/README.md). Обзор репозитория — [README.md](README.md), спецификация API — `docs/saturn-openapi.json`.

@@ -29,11 +29,17 @@ for (const platform of ['saturnweb/editor', 'saturnmacos/Resources/editor']) {
             }), 0);
           }
         } } } };
-        await (window as any).saturn.load({ id: 'test', title: 'Тест', editing: true, data: JSON.stringify(data) });
+        await (window as any).saturn.load({ id: 'test', title: 'Тест', editing: true, accent: '#6B8E23', data: JSON.stringify(data) });
       }, initial);
       await page.clock.install();
 
       await page.locator('.wp-toggle').evaluate((el: HTMLElement) => el.click());
+      const grow = await page.locator('.wp-grow').boundingBox();
+      assert.ok(grow);
+      await page.mouse.move(grow.x + grow.width / 2, grow.y + 5);
+      await page.mouse.down();
+      await page.mouse.move(grow.x + grow.width / 2, grow.y + 80, { steps: 3 });
+      await page.mouse.up();
       await page.locator('.wp-cell[data-x="0"][data-y="2"]').evaluate((el: HTMLElement) => el.click());
       await page.locator('.sp-menu .sp-item', { hasText: 'Дайджест' }).evaluate((el: HTMLElement) => el.click());
       const widget = page.locator('.wg-k-digest');
@@ -41,6 +47,8 @@ for (const platform of ['saturnweb/editor', 'saturnmacos/Resources/editor']) {
       await expect(widget).toHaveCSS('grid-column', '1 / span 6');
       await expect(widget).toHaveCSS('grid-row', '3 / span 4');
       await expect(page.locator('.dg-summary')).toHaveText('Главное за день');
+      assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()), '#5B5BD6');
+      await expect(widget.locator('.wg-body')).toHaveAttribute('inert', '');
 
       await widget.hover();
       const resize = await page.locator('.wg-k-digest .wg-resize').boundingBox();

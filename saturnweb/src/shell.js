@@ -21,6 +21,7 @@ import { WhatsNewView } from './whatsnew.js';
 import * as S from './store.js';
 import { html, Icon, menu } from './ui.js';
 import * as W from './workspace.js';
+import { enter } from './motion.js';
 
 /** Где мы сейчас: цепочка «пространство → проект → раздел → папки → страница», звенья со ссылками. */
 function crumbs(r) {
@@ -181,6 +182,11 @@ export function Shell({ onTheme }) {
   }, []);
 
   useEffect(() => { addEventListener('saturn:theme', onTheme); return () => removeEventListener('saturn:theme', onTheme); }, [onTheme]);
+  const active = W.activeRoute();
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => enter(document.querySelector('.content > *'), 'fade'));
+    return () => cancelAnimationFrame(frame);
+  }, [active.type, active.id]);
 
   const focusSearch = () => { setSide(true); hide(false); setTimeout(() => document.querySelector('.sidebar .field input')?.focus(), 50); };
   // Горячие клавиши: ⌘K — поиск, ⌘\ — показать или скрыть сайдбар.

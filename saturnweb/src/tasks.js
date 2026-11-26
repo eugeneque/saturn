@@ -350,14 +350,17 @@ function TaskTitleInput({ inputRef, ...props }) {
   const ref = inputRef || ownRef;
   useEffect(() => {
     const el = ref.current;
-    let width;
+    let width, frame = 0;
     const observer = new ResizeObserver(() => {
-      if (el.clientWidth !== width) { width = el.clientWidth; fitTitle(el); }
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => fitTitle(el));
     });
     observer.observe(el);
     let active = true;
     document.fonts.ready.then(() => { if (active) fitTitle(el); });
-    return () => { active = false; observer.disconnect(); };
+    return () => { active = false; cancelAnimationFrame(frame); observer.disconnect(); };
   }, []);
   useEffect(() => fitTitle(ref.current), [props.value, props.defaultValue]);
   return html`<textarea ...${props} ref=${ref} rows="1" onInput=${(e) => { fitTitle(e.currentTarget); props.onInput?.(e); }} />`;

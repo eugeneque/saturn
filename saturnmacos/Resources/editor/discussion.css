@@ -158,3 +158,14 @@
   .dsc-reply::before, .dsc-reply:not(:last-child)::after, .dsc-thread.open > .dsc-row > .dsc-col::after { display: none; }
   .dsc-hint { display: none; }
 }
+
+
+.dsc-box { border-radius: 12px; background: var(--widget); box-shadow: 0 1px 2px rgba(9,9,11,.04); }
+.dsc-post, .dsc-cancel, .dsc-sort, .dsc-tool, .dsc-chip { transition: transform .12s cubic-bezier(.22,1,.36,1), background-color .12s, border-color .12s, color .12s, box-shadow .12s; }
+.dsc-post { border-radius: 8px; }
+.dsc-sort { border-radius: 8px; background: var(--widget); }
+.dsc-chip { background: var(--widget); }
+.dsc-row { animation: dsc-enter .22s cubic-bezier(.22,1,.36,1); }
+@keyframes dsc-enter { from { opacity: 0; transform: translateY(6px); } }
+.dsc button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .dsc-row { animation: none; } }

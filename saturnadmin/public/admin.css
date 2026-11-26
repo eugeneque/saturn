@@ -164,3 +164,42 @@ table.db th a.sorted { color: var(--accent); }
 .db-delete { margin-top: 16px; }
 .pager { justify-content: center; margin-top: 16px; gap: 16px; }
 h1 code { font-size: 22px; }
+
+
+/* Artifact UI 2026: общий с приложением shadcn-контракт. */
+:root {
+    --bg: #F7F7F8; --card: #FFFFFF; --text: #18181B; --muted: #71717A; --line: #E4E4E7;
+    --accent: #5B5BD6; --accent-soft: #EEEEFF; --radius: 12px; --ease: cubic-bezier(.22,1,.36,1);
+}
+@media (prefers-color-scheme: dark) {
+    :root { --bg: #101012; --card: #18181B; --text: #FAFAFA; --muted: #A1A1AA; --line: #2D2D32; --accent: #8B8BF0; --accent-soft: #292842; }
+}
+body { letter-spacing: -.006em; }
+.top { height: 58px; border-color: var(--line); }
+.top nav a, .tabs a { transition: background-color .12s, color .12s; }
+.card, .table-wrap, .empty { box-shadow: 0 1px 2px rgba(9,9,11,.04); }
+input, select, textarea, button, a.button { border-radius: 8px; transition: background-color .12s, border-color .12s, color .12s, box-shadow .12s, transform .12s var(--ease); }
+button, a.button { box-shadow: 0 1px 2px rgba(9,9,11,.04); }
+button:active, a.button:active { transform: scale(.975); }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input:focus, select:focus, textarea:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent); }
+.chip { border-radius: 999px; }
+th { background: color-mix(in srgb, var(--bg) 65%, var(--card)); }
+tbody tr { transition: background-color .12s; }
+tbody tr:hover { background: color-mix(in srgb, var(--bg) 60%, var(--card)); }
+.flash { animation: admin-enter .2s var(--ease); }
+.card { animation: admin-enter .24s var(--ease); }
+@keyframes admin-enter { from { opacity: 0; transform: translateY(5px); } }
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+    .card, .flash { animation: none; }
+}
+
+.confirm-dialog { width: min(420px, calc(100% - 32px)); padding: 22px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); color: var(--text); box-shadow: 0 24px 64px rgba(9,9,11,.28); animation: admin-dialog .2s var(--ease); }
+.confirm-dialog::backdrop { background: rgba(9,9,11,.42); backdrop-filter: blur(3px); }
+.confirm-dialog h2 { margin: 0 0 8px; font-size: 17px; }
+.confirm-dialog p { margin: 0; color: var(--muted); white-space: pre-wrap; }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+button.danger-solid { background: var(--bad); border-color: var(--bad); color: #fff; }
+@keyframes admin-dialog { from { opacity: 0; transform: translateY(6px) scale(.98); } }
+@media (prefers-reduced-motion: reduce) { .confirm-dialog { animation: none; } }

@@ -2,6 +2,7 @@
 // Аналог UI/Theme.swift.
 import { h, html, render, useEffect, useRef, useState } from '../vendor/preact-htm.js';
 import { ICONS } from './icons.js';
+import { enter, exit } from './motion.js';
 
 export { html, h, render };
 
@@ -20,9 +21,9 @@ export const PAINTS = {
 };
 export const paintHex = (p) => (PAINTS[p] || PAINTS.sky).hex;
 
-/** Акцент приложения — основной цвет Artifact; «по агенту» — фирменная бирюза, белый — цвет текста. */
+/** Цвет декоративной планеты; основной интерфейс использует системный --accent. */
 export function accentFor(p) {
-  if (p === 'agent' || !p) return '#1F8A8A';
+  if (p === 'agent' || !p) return '#2F7BF6';
   if (p === 'white') return 'var(--ink)';
   return { graphite: '#6B6E85', violet: '#8F80FF', coral: '#FF6B5C', mint: '#2FB877', amber: '#E0A21B', sky: '#3D8EF0', rose: '#F0559F' }[p] || '#1F8A8A';
 }
@@ -61,7 +62,13 @@ export function toast(text, error = false) {
   el.textContent = text;
   toastRoot.appendChild(el);
   toasts.push(el);
-  setTimeout(() => { el.style.transition = 'opacity .3s'; el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, error ? 5000 : 2600);
+  enter(el, 'rise');
+  setTimeout(async () => {
+    await exit(el, 'fade');
+    el.remove();
+    const index = toasts.indexOf(el);
+    if (index >= 0) toasts.splice(index, 1);
+  }, error ? 5000 : 2600);
 }
 
 // MARK: - Меню
@@ -92,8 +99,17 @@ export function viewScale() {
  * Контекстное меню у точки или элемента. items: [{label, icon, action, danger, key} | '-' | {header} | {label, items}].
  */
 export function menu(anchor, items, opts = {}) {
-  const root = host();
-  const close = () => { render(null, root); document.removeEventListener('mousedown', outside, true); document.removeEventListener('keydown', esc, true); opts.onClose?.(); };
+  const root = document.createElement('div');
+  host().appendChild(root);
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    document.removeEventListener('mousedown', outside, true);
+    document.removeEventListener('keydown', esc, true);
+    opts.onClose?.();
+    exit(root.firstElementChild).then(() => { render(null, root); root.remove(); });
+  };
   const outside = (e) => { if (!root.contains(e.target)) close(); };
   const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
   let x, y;
@@ -111,6 +127,7 @@ export function menu(anchor, items, opts = {}) {
       left = Math.max(8, Math.min(left, innerWidth - r.width - 8));
       const top = y + r.height > innerHeight - 8 ? Math.max(8, y - r.height - (anchor?.clientX != null ? 0 : 36)) : y;
       el.style.left = left / viewScale() + 'px'; el.style.top = top / viewScale() + 'px'; el.style.visibility = 'visible';
+      if (!el.dataset.shown) { el.dataset.shown = '1'; enter(el); }
     }, [sub, query]);
     const list = sub ? [{ label: '← Назад', action: () => setSub(null), keep: true }, '-', ...sub] : items;
     const filtered = list.filter(Boolean).filter(it => !query || (it.label || '').toLocaleLowerCase().includes(query.toLocaleLowerCase()));
@@ -122,11 +139,11 @@ export function menu(anchor, items, opts = {}) {
       e.preventDefault();
       buttons[(index + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus();
     };
-    return html`<div class="pop" ref=${ref} onKeyDown=${navigate} style=${{ visibility: 'hidden', minWidth: (opts.width || 200) + 'px' }}>
+    return html`<div class="pop" role="menu" ref=${ref} onKeyDown=${navigate} style=${{ visibility: 'hidden', minWidth: (opts.width || 200) + 'px' }}>
       ${opts.search ? html`<input class="menu-search winput" autoFocus placeholder="Поиск действий…" aria-label="Поиск действий" value=${query} onInput=${e => setQuery(e.target.value)} />` : null}
       ${filtered.map((it) => it === '-' ? html`<div class="sep"></div>`
         : it.header ? html`<div class="mh">${it.header}</div>`
-        : html`<button class=${'mi' + (it.danger ? ' danger' : '')} disabled=${it.disabled} title=${it.title} style=${it.disabled ? { opacity: .45 } : null}
+        : html`<button role="menuitem" class=${'mi' + (it.danger ? ' danger' : '')} disabled=${it.disabled} title=${it.title} style=${it.disabled ? { opacity: .45 } : null}
             onClick=${() => { if (it.items) { setQuery(''); return setSub(it.items); } if (!it.keep) close(); Promise.resolve().then(() => it.action?.()).catch(e => toast(e.message, true)); }}>
             ${it.icon != null ? html`<span class="ico">${typeof it.icon === 'string' && ICONS[it.icon] ? html`<${Icon} name=${it.icon} />` : it.icon}</span>` : null}
             <span class="ellipsis">${it.label}</span>
@@ -144,8 +161,17 @@ export function menu(anchor, items, opts = {}) {
 
 /** Произвольное содержимое во всплывающем окне у элемента. render(close) → html. */
 export function popover(anchor, content, opts = {}) {
-  const root = host();
-  const close = () => { render(null, root); document.removeEventListener('mousedown', outside, true); document.removeEventListener('keydown', esc, true); opts.onClose?.(); };
+  const root = document.createElement('div');
+  host().appendChild(root);
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    document.removeEventListener('mousedown', outside, true);
+    document.removeEventListener('keydown', esc, true);
+    opts.onClose?.();
+    exit(root.firstElementChild).then(() => { render(null, root); root.remove(); });
+  };
   const outside = (e) => { if (!root.contains(e.target)) close(); };
   const esc = (e) => { if (e.key === 'Escape') close(); };
   const r = anchor.getBoundingClientRect();
@@ -157,6 +183,7 @@ export function popover(anchor, content, opts = {}) {
       left = Math.max(8, Math.min(left, innerWidth - b.width - 8));
       const top = r.bottom + 6 + b.height > innerHeight - 8 ? Math.max(8, r.top - b.height - 6) : r.bottom + 6;
       el.style.left = left / viewScale() + 'px'; el.style.top = top / viewScale() + 'px'; el.style.visibility = 'visible';
+      if (!el.dataset.shown) { el.dataset.shown = '1'; enter(el); }
     });
     return html`<div class="pop" ref=${ref} style=${{ visibility: 'hidden', padding: opts.padding ?? 12, width: opts.width ? opts.width + 'px' : undefined }}>${content(close)}</div>`;
   };
@@ -173,14 +200,36 @@ export function modal(content, opts = {}) {
   if (!modalHost) { modalHost = document.createElement('div'); document.body.appendChild(modalHost); }
   const el = document.createElement('div');
   modalHost.appendChild(el);
-  const close = () => { render(null, el); el.remove(); document.removeEventListener('keydown', esc); opts.onClose?.(); };
-  const esc = (e) => { if (e.key === 'Escape' && el === modalHost.lastChild) close(); };
-  document.addEventListener('keydown', esc);
+  const previousFocus = document.activeElement;
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    document.removeEventListener('keydown', keydown);
+    opts.onClose?.();
+    Promise.all([exit(el.querySelector('.modal-back'), 'fade'), exit(el.querySelector('.modal'))]).then(() => {
+      render(null, el);
+      el.remove();
+      if (previousFocus?.isConnected) previousFocus.focus?.();
+    });
+  };
+  const keydown = (e) => {
+    if (el !== modalHost.lastChild) return;
+    if (e.key === 'Escape') { e.preventDefault(); close(); return; }
+    if (e.key !== 'Tab') return;
+    const focusable = [...el.querySelectorAll('button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])')].filter((node) => !node.hidden && node.getClientRects().length);
+    if (!focusable.length) { e.preventDefault(); el.querySelector('.modal')?.focus(); return; }
+    const first = focusable[0], last = focusable[focusable.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  };
+  document.addEventListener('keydown', keydown);
   const Wrapper = () => html`<div class="modal-back" onMouseDown=${(e) => { if (e.target === e.currentTarget && !opts.sticky) close(); }}>
-    <div class=${'modal ' + (opts.size || '')}>${content(close)}</div></div>`;
+    <div class=${'modal ' + (opts.size || '')} role="dialog" aria-modal="true" aria-label=${opts.label || 'Диалог'} tabindex="-1">${content(close)}</div></div>`;
   render(html`<${Wrapper} />`, el);
-  // autofocus срабатывает только при загрузке страницы — в окнах фокус ставим сами.
-  requestAnimationFrame(() => el.querySelector('[autofocus]')?.focus());
+  enter(el.querySelector('.modal-back'), 'fade');
+  enter(el.querySelector('.modal'), 'scale');
+  requestAnimationFrame(() => { if (!closed) (el.querySelector('[autofocus]') || el.querySelector('.modal'))?.focus(); });
   return close;
 }
 
@@ -293,6 +342,23 @@ export const Toggle = ({ on, onChange, disabled, label, title }) =>
   html`<button type="button" class=${'toggle' + (on ? ' on' : '')} disabled=${disabled} onClick=${() => onChange(!on)} aria-pressed=${on} aria-label=${label} title=${title}></button>`;
 
 export const Spinner = ({ style }) => html`<span class="spinner" style=${style}></span>`;
+
+export function Button({ variant = 'secondary', size = 'default', class: cls = '', children, ...props }) {
+  return html`<button class=${`btn ${variant} ${size === 'small' ? 'small' : ''} ${cls}`} ...${props}>${children}</button>`;
+}
+
+export function IconButton({ name, label, class: cls = '', ...props }) {
+  return html`<button class=${`icon-btn ${cls}`} aria-label=${label} title=${props.title || label} ...${props}><${Icon} name=${name} /></button>`;
+}
+
+export const Card = ({ class: cls = '', children, ...props }) => html`<div class=${`card ${cls}`} ...${props}>${children}</div>`;
+export const Badge = ({ class: cls = '', children, ...props }) => html`<span class=${`badge ${cls}`} ...${props}>${children}</span>`;
+export const Skeleton = ({ width = '100%', height = 12, radius = 6, style, ...props }) => html`<span class="skeleton" aria-hidden="true" style=${{ width, height, borderRadius: radius, ...style }} ...${props}></span>`;
+export const EmptyState = ({ icon = 'inbox', title, children, action }) => html`<div class="empty-state">
+  ${icon ? html`<div class="empty-state-icon"><${Icon} name=${icon} size=${22} /></div>` : null}
+  ${title ? html`<div class="serif">${title}</div>` : null}
+  ${children ? html`<div class="empty-state-copy">${children}</div>` : null}${action}
+</div>`;
 
 export function SearchField({ value, onInput, placeholder = 'Поиск', autofocus, onKeyDown }) {
   return html`<label class="field"><${Icon} name="search" style=${{ color: 'var(--muted)', fontSize: '13px' }} />
