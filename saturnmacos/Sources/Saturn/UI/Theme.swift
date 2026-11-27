@@ -23,7 +23,7 @@ enum Theme {
     /// Основной акцент Artifact; выбранный цвет планеты остаётся декоративной настройкой.
     static func accent(_ paint: Paint) -> Color {
         switch paint {
-        case .agent: return Color(hex: 0x5B5BD6)
+        case .agent: return Color(hex: 0x2F7BF6)
         case .white: return ink
         default: return paint.rgb?.color ?? Color(hex: 0x2F7BF6)
         }

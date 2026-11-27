@@ -1259,6 +1259,7 @@ body.wp-growing, body.wp-growing * { cursor: ns-resize !important; user-select: 
 @keyframes wg-born { from { opacity: 0; transform: scale(.9); } }
 .wg-head { flex: none; display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 6px 0 12px; font: 600 12.5px var(--sans); color: var(--ink); }
 .wp.editing .wg-head { cursor: grab; }
+.wp.editing .wg-body { pointer-events: none; }
 .wp:not(.editing) .wg-more, .wp:not(.editing) .wg-resize { display: none; }
 .wg-head small { font: 500 11px var(--sans); color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wg-title { white-space: nowrap; }
@@ -1356,15 +1357,21 @@ body.wp-growing, body.wp-growing * { cursor: ns-resize !important; user-select: 
 .dg-overview > div > span:not(.dg-emoji) { color: var(--muted); }
 .dg-overview strong { font-weight: 650; }
 .dg-overview .dg-emoji { margin: 0 2px; font-size: .94em; }
-.dg-dots { position: absolute; right: 0; top: 50%; display: flex; flex-direction: column; align-items: center; gap: 7px; transform: translateY(-50%); }
+.dg-dots { position: absolute; right: 7px; top: 50%; display: flex; flex-direction: column; align-items: center; gap: 7px; transform: translateY(-50%); }
 .dg-dot { all: unset; width: 5px; height: 5px; border-radius: 99px; background: var(--line); transition: height .2s, background .2s; cursor: pointer; }
 .dg-dot.on { height: 20px; background: var(--muted); }
+.dg-progress { position: absolute; right: 0; top: 12px; bottom: 12px; width: 3px; overflow: hidden; border-radius: 99px; background: var(--line); }
+.dg-progress i { display: block; width: 100%; height: 100%; border-radius: inherit; background: var(--accent); transform-origin: top; animation: dg-progress 5s linear infinite; }
+.dg:hover .dg-progress i { animation-play-state: paused; }
+@keyframes dg-progress { from { transform: scaleY(0); } to { transform: scaleY(1); } }
 .dg-primary, .dg-secondary { all: unset; display: flex; align-items: center; justify-content: center; min-height: 38px; padding: 0 22px; border-radius: 99px; background: var(--accent); color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; box-shadow: 0 5px 14px color-mix(in srgb, var(--accent) 24%, transparent); transition: transform .15s, filter .15s; }
 .dg-primary:hover, .dg-secondary:hover { filter: brightness(1.08); transform: translateY(-1px); }
 .dg-primary:disabled { opacity: .55; transform: none; }
 .dg-secondary { min-height: 30px; background: var(--hover); color: var(--ink); box-shadow: none; }
 .dg-mail-layout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(155px, 1fr); align-items: center; gap: clamp(16px, 3vw, 34px); height: 100%; min-height: 0; }
-.dg-mail-preview { min-width: 0; overflow: hidden; border-radius: 12px; background: var(--paper); box-shadow: 0 4px 20px rgba(16,18,27,.06); }
+.dg-mail-preview { position: relative; min-width: 0; overflow: hidden; border-radius: 12px; background: var(--paper); box-shadow: 0 4px 20px rgba(16,18,27,.06); }
+.dg-mail-preview::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 58px; pointer-events: none;
+  background: linear-gradient(transparent, var(--paper) 88%); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
 .dg-account { display: flex; align-items: center; gap: 7px; min-height: 32px; padding: 6px 10px; font-size: 10.5px; }
 .dg-account .dg-emoji { font-size: 18px; }
 .dg-account b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
@@ -1381,7 +1388,7 @@ body.wp-growing, body.wp-growing * { cursor: ns-resize !important; user-select: 
 .dg-mail-main h3 { margin: 0 0 9px; font-size: clamp(17px, 2.1vw, 24px); line-height: 1.16; letter-spacing: -.025em; }
 .dg-mail-main h3 > span:first-child { color: var(--muted); font-weight: 550; }
 .dg-mail-main h3 strong { font-weight: 650; }
-.dg-summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: 0 0 10px; color: var(--muted); font-size: 10.5px; line-height: 1.35; }
+.dg-summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: 0 0 12px; color: var(--muted); font-size: 15px; line-height: 1.45; }
 .dg-mail-main .dg-primary { width: 100%; margin-top: auto; }
 .dg-invitation { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; text-align: center; font-size: clamp(16px, 2vw, 23px); line-height: 1.2; }
 .dg-invitation > div { display: flex; align-items: center; gap: 9px; }
@@ -1406,7 +1413,7 @@ body.wp-growing, body.wp-growing * { cursor: ns-resize !important; user-select: 
 .dg-weather ul { margin: 0; padding-left: 17px; color: var(--muted); font-size: 11px; }
 .dg-loading { margin: auto; color: var(--muted); font-size: 12px; }
 @container (max-width: 480px) { .dg-mail-layout { grid-template-columns: 1fr 1fr; gap: 12px; } .dg-mail-preview .dg-letter:nth-child(n+3) { display: none; } }
-@media (prefers-reduced-motion: reduce) { .dg-slide { animation: none; } .dg-dot, .dg-primary, .dg-secondary { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .dg-slide, .dg-progress i { animation: none; } .dg-progress i { transform: scaleY(1); } .dg-dot, .dg-primary, .dg-secondary { transition: none; } }
 
 /* Smart Graph · Graph View: записи проекта узлами, связи линиями; выбранная запись — в центре. */
 :root { --gv-hot: #E4572E; --gv-node: #3B3A37; --gv-edge: #8E8C86; --gv-ext: #B5B3AD; }
@@ -1626,7 +1633,7 @@ body.read-only #editor .cols { outline-color: transparent; }
 /* Artifact UI 2026: тот же shadcn-контракт, что и у веб-оболочки. */
 :root {
   --bg: #F7F7F8; --widget: #FFFFFF; --paper: #F7F7F8; --ink: #18181B;
-  --muted: #71717A; --faint: #A1A1AA; --line: #E4E4E7; --hover: #F4F4F5; --selected: #E9E9ED; --accent: #5B5BD6;
+  --muted: #71717A; --faint: #A1A1AA; --line: #E4E4E7; --hover: #F4F4F5; --selected: #E9E9ED; --accent: #2F7BF6;
   --pill: #FFFFFF; --pill-line: #E4E4E7; --pill-shadow: 0 1px 2px rgba(9,9,11,.05), 0 8px 22px rgba(9,9,11,.08);
   --menu-shadow: 0 4px 12px rgba(9,9,11,.06), 0 20px 48px rgba(9,9,11,.14); --btn-on: #F4F4F5;
   --editor-ease: cubic-bezier(.22,1,.36,1);
@@ -1634,7 +1641,7 @@ body.read-only #editor .cols { outline-color: transparent; }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #101012; --widget: #18181B; --paper: #101012; --ink: #FAFAFA; --muted: #A1A1AA; --faint: #71717A;
-    --line: #2D2D32; --hover: #27272A; --selected: #303036; --accent: #8B8BF0;
+    --line: #2D2D32; --hover: #27272A; --selected: #303036; --accent: #64A3FF;
     --pill: #18181B; --pill-line: #2D2D32; --pill-shadow: 0 4px 14px rgba(0,0,0,.22), 0 18px 42px rgba(0,0,0,.38);
     --menu-shadow: 0 4px 14px rgba(0,0,0,.22), 0 24px 56px rgba(0,0,0,.46); --btn-on: #27272A;
   }

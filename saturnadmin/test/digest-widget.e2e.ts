@@ -34,6 +34,12 @@ for (const platform of ['saturnweb/editor', 'saturnmacos/Resources/editor']) {
       await page.clock.install();
 
       await page.locator('.wp-toggle').evaluate((el: HTMLElement) => el.click());
+      const grow = await page.locator('.wp-grow').boundingBox();
+      assert.ok(grow);
+      await page.mouse.move(grow.x + grow.width / 2, grow.y + 5);
+      await page.mouse.down();
+      await page.mouse.move(grow.x + grow.width / 2, grow.y + 80, { steps: 3 });
+      await page.mouse.up();
       await page.locator('.wp-cell[data-x="0"][data-y="2"]').evaluate((el: HTMLElement) => el.click());
       await page.locator('.sp-menu .sp-item', { hasText: 'Дайджест' }).evaluate((el: HTMLElement) => el.click());
       const widget = page.locator('.wg-k-digest');
@@ -65,7 +71,7 @@ for (const platform of ['saturnweb/editor', 'saturnmacos/Resources/editor']) {
       await page.clock.runFor(16000);
       await expect(page.locator('.dg-overview')).toHaveCount(1);
       await page.locator('.wg-title').first().hover();
-      await page.clock.runFor(15100);
+      await page.clock.runFor(5100);
       await expect(page.locator('.dg-mail-layout')).toHaveCount(1);
       await expect(page.locator('.dg-slide')).toHaveCSS('animation-name', 'none');
 
@@ -86,6 +92,44 @@ for (const platform of ['saturnweb/editor', 'saturnmacos/Resources/editor']) {
       await page.locator('.dg-dot[data-page="1"]').click();
       await expect(page.locator('.dg-summary')).toHaveText('Главное за день');
       assert.deepEqual(errors, []);
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
+for (const platform of ['saturnweb/editor', 'saturnmacos/Resources/editor']) {
+  test(`редактирование блокирует клики через Shadow DOM: ${platform}`, { timeout: 30_000 }, async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage();
+      await page.goto('file://' + resolve('..', platform, 'index.html'));
+      await page.evaluate(async () => {
+        (window as any).openedTask = false;
+        (window as any).SaturnCustomWidgets = {
+          render(body: HTMLElement) {
+            const host = document.createElement('div');
+            const shadow = host.attachShadow({ mode: 'open' });
+            const button = document.createElement('button');
+            button.textContent = 'Открыть задачу';
+            button.addEventListener('click', () => { (window as any).openedTask = true; });
+            shadow.append(button);
+            body.replaceChildren(host);
+          },
+          dispose() {}, edit() {},
+        };
+        (window as any).webkit = { messageHandlers: { saturn: { postMessage: (msg: any) => { if (msg.editSeq) (window as any).saturn.ackLocal(msg.editSeq); } } } };
+        await (window as any).saturn.load({ id: 'custom', title: 'Тест', editing: true, data: JSON.stringify({ blocks: [
+          { id: 'grid', type: 'polygon', data: { rows: 3, widgets: [{ id: 'c', kind: 'custom', x: 0, y: 0, w: 6, h: 3, config: { mode: 'builder' } }] } },
+        ] }) });
+      });
+      await page.locator('.wp-toggle').evaluate((el: HTMLElement) => el.click());
+      await expect(page.locator('.wp')).toHaveClass(/editing/);
+      await page.getByRole('button', { name: 'Открыть задачу' }).click({ force: true });
+      assert.equal(await page.evaluate(() => (window as any).openedTask), false);
+      await page.locator('.wp-toggle').evaluate((el: HTMLElement) => el.click());
+      await page.getByRole('button', { name: 'Открыть задачу' }).click();
+      assert.equal(await page.evaluate(() => (window as any).openedTask), true);
     } finally {
       await browser.close();
     }

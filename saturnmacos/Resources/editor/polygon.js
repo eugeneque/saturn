@@ -595,7 +595,7 @@
 
     restart() {
       clearInterval(this.slideTimer);
-      if (!this.hovered) this.slideTimer = setInterval(() => this.show(this.slide + 1), 15000);
+      if (!this.hovered) this.slideTimer = setInterval(() => this.show(this.slide + 1), 5000);
     }
 
     overview() {
@@ -659,6 +659,7 @@
       else if (card.kind === 'weather') content = this.weather(card);
       else content = this.notification(card);
       this.el.innerHTML = `<section class="dg-slide dg-kind-${esc(card.kind)}" aria-live="polite">${this.loading ? '<div class="dg-loading">Собираю дайджест…</div>' : content}
+        <span class="dg-progress" aria-hidden="true"><i></i></span>
         <div class="dg-dots" aria-label="Страницы дайджеста">${cards.map((c, i) => `<button type="button" class="dg-dot ${i === this.slide ? 'on' : ''}" data-page="${i}" aria-label="${i + 1} из ${cards.length}" aria-pressed="${i === this.slide}"></button>`).join('')}</div></section>`;
       this.el.querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => this.show(+b.dataset.page)));
       this.el.querySelector('.dg-open-mail')?.addEventListener('click', () => Bridge.post({ type: 'openMail' }));
@@ -937,6 +938,14 @@
       const el = this.el = document.createElement('div');
       el.className = 'wp' + (this.readOnly ? ' ro' : '') + (this.fresh ? ' fresh' : '') + (this.editing ? ' editing' : '');
       el.contentEditable = 'false';
+      // В режиме раскладки клики по содержимому не проходят, в том числе через Shadow DOM кастомных виджетов.
+      for (const t of ['click', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'keydown', 'input', 'change']) {
+        el.addEventListener(t, (e) => {
+          if (!this.editing) return;
+          const inside = e.composedPath().some((node) => node instanceof Element && node.classList.contains('wg-body'));
+          if (inside) { e.preventDefault(); e.stopImmediatePropagation(); }
+        }, true);
+      }
       // Текст на сетку не попадает: клавиши и вставка внутри — только для полей самих виджетов.
       for (const t of ['keydown', 'keyup', 'paste', 'drop', 'dragover', 'input', 'beforeinput', 'cut', 'copy']) {
         el.addEventListener(t, (e) => e.stopPropagation());
@@ -972,9 +981,11 @@
     /** Правка: синяя сетка, перетаскивание, добавление. «Готово» — только тонкая рамка и сами виджеты. */
     setEditing(on) {
       this.editing = !this.readOnly && on;
+      if (this.editing) this.rows = Math.max(MIN_ROWS, ...this.widgets.map((w) => w.y + w.h));
       this.el.classList.toggle('editing', this.editing);
       const t = this.el.querySelector('.wp-toggle');
       if (t) t.innerHTML = this.editing ? `${ICON.check}Готово` : `${ICON.edit}Изменить`;
+      this.items.querySelectorAll('.wg-body').forEach((body) => { body.inert = this.editing; });
       this.layoutGrid();
     }
 
@@ -1067,6 +1078,7 @@
         <div class="wg-body"></div>
         ${this.readOnly ? '' : '<div class="wg-resize" title="Потяните, чтобы изменить размер"></div>'}`;
       kind.render(node.querySelector('.wg-body'), w, this.ctx(w, node));
+      node.querySelector('.wg-body').inert = this.editing;
       if (!this.readOnly) {
         node.querySelector('.wg-head').addEventListener('mousedown', (e) => { if (!e.target.closest('button')) this.drag(e, w, node, 'move'); });
         node.querySelector('.wg-resize').addEventListener('mousedown', (e) => this.drag(e, w, node, 'resize'));

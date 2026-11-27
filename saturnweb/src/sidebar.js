@@ -446,13 +446,16 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
     });
   };
 
-  const general = () => html`<${GroupHead} group="general" ids=${[]} >
+  const general = () => {
+    if (actTeam) return null;
+    return html`<${GroupHead} group="general" ids=${[]} >
       <button class="icon-btn" style="width:22px;height:20px" title="Ещё: встречи, приложения, Artifact MCP" onClick=${more}><${Icon} name="ellipsis" />${S.setting(SEEN_KEY) !== latest.version ? html`<span class="more-dot"></span>` : null}</button><//>
     <${Fold} open=${!folded().has('general')}>
       ${navRow('dashboard', 'layout-grid', 'Обзор')}
       ${shows('mail') ? navRow('mail', 'mail', 'Почта', mail.unread()) : null}
       ${shows('calendar') ? navRow('calendar', 'calendar', 'Календарь') : null}
     <//>`;
+  };
 
   /** Разделы выбранного проекта или пространства — плоско, без отдельных экранов сайдбара. */
   const contextGroup = () => {

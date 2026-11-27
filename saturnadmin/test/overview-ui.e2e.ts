@@ -41,7 +41,7 @@ test('обзор: настройка сетки, ротация капсулы �
 
     await expect(page.locator('.cap-text')).toContainText('Artifact, который подстраивается под вас');
     assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).zoom), '1');
-    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()), '#5B5BD6');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()), '#2F7BF6');
     await expect(page.locator('.ov-widgets-hint')).toHaveCount(0);
     const editor = page.frameLocator('.page-bare iframe');
     await expect(editor.locator('.wp-toggle')).toHaveText('Изменить');
