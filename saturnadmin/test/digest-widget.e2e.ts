@@ -29,7 +29,9 @@ for (const platform of ['saturnweb/editor', 'saturnmacos/Resources/editor']) {
             }), 0);
           }
         } } } };
-        await (window as any).saturn.load({ id: 'test', title: 'Тест', editing: true, user: { name: 'Евгений' }, data: JSON.stringify(data) });
+        await (window as any).saturn.load({ id: 'test', title: 'Тест', editing: true, user: { id: 'me', name: 'Евгений' }, data: JSON.stringify(data),
+          tasks: [{ key: 'T-1', title: 'Моя', status: 'todo', assigneeId: 'me', open: true }, { key: 'T-2', title: 'Чужая', status: 'todo', assigneeId: 'other', open: true },
+            { key: 'T-3', title: 'Закрытая', status: 'done', assigneeId: 'me', open: false }] });
       }, initial);
       await page.clock.install();
 
@@ -47,6 +49,8 @@ for (const platform of ['saturnweb/editor', 'saturnmacos/Resources/editor']) {
       await expect(widget).toHaveCSS('grid-column', '1 / span 12');
       await expect(widget).toHaveCSS('grid-row', '3 / span 5');
       await expect(page.locator('.dg-overview')).toContainText('Евгений.');
+      // «У вас N задач» — только открытые задачи, назначенные на текущего пользователя.
+      await expect(page.locator('.dg-overview')).toContainText('1 задача');
       await expect(page.locator('.dg-overview')).toContainText('2 новых письма');
 
       await widget.hover();
@@ -63,15 +67,20 @@ for (const platform of ['saturnweb/editor', 'saturnmacos/Resources/editor']) {
       await page.locator('.dg-dot[data-page="1"]').click();
       await expect(page.locator('.dg-summary')).toHaveText('Главное за день');
       await expect(page.locator('.dg-letter')).toContainText('Договор');
+      await expect(page.locator('.dg-mail-main h3')).toContainText('У вас 2');
+      await expect(page.locator('.dg-open-mail')).toHaveText('Смотреть');
       await page.locator('.dg-dot[data-page="2"]').click();
-      await expect(page.locator('.dg-weather p')).toHaveText('Облачно и без осадков');
+      await expect(page.locator('.dg-weather .dg-summary')).toHaveText('Облачно и без осадков');
       await page.locator('.dg-dot[data-page="0"]').click();
-      await expect(page.locator('.dg-overview')).toContainText('Евгений.');
+      await expect(page.locator('.dg-overview')).toContainText('Евгений');
       await page.locator('.dg').hover();
       await page.clock.runFor(16000);
       await expect(page.locator('.dg-overview')).toHaveCount(1);
-      await page.locator('.wg-title').first().hover();
-      await page.clock.runFor(5100);
+      // Готовая сетка: без названий видов и без обводки у виджетов.
+      await expect(page.locator('.wg-k-digest .wg-head')).toBeHidden();
+      await expect(widget).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+      await page.locator('#title').hover();
+      await page.clock.runFor(8100);
       await expect(page.locator('.dg-mail-layout')).toHaveCount(1);
       await expect(page.locator('.dg-slide')).toHaveCSS('animation-name', 'none');
 

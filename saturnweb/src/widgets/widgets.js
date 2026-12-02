@@ -469,7 +469,7 @@ function MetricBody({ cfg, metric, size, sql }) {
     const pct = target > 0 ? Math.max(0, Math.min(1, value / target)) : 0;
     return html`<div class="w-body col" style="justify-content:center;gap:10px">
       <div class="row" style="align-items:baseline;gap:8px"><span class="metric-num" style="font-size:40px">${value.toLocaleString('ru')}</span><span class="dim">/ ${target.toLocaleString('ru')}</span></div>
-      <div style="height:8px;border-radius:4px;background:rgba(255,255,255,.08);overflow:hidden"><div class="barx-fill" style=${{ width: pct * 100 + '%', height: '100%', borderRadius: '4px', background: 'var(--a)' }}></div></div></div>`;
+      <div class="w-track" style="height:8px;border-radius:4px;overflow:hidden"><div class="barx-fill" style=${{ width: pct * 100 + '%', height: '100%', borderRadius: '4px', background: 'var(--a)' }}></div></div></div>`;
   }
   if (display === 'bars') {
     const cols = res.columns;

@@ -76,7 +76,7 @@ const openTaskAnywhere = (t) => openTask(t);
 export const taskIndex = () => S.db.tasks.filter((t) => S.taskKey(t)).map((t) => {
   const who = t.assignee && Object.values(S.db.members).flat().find((m) => m.id === t.assignee);
   return { key: S.taskKey(t), title: t.title, status: statusOf(t), project: S.folder(t.projectId)?.name || '', assignee: who ? who.name || who.email : '',
-    projectId: t.projectId || '', due: t.due ? String(t.due) : '' };
+    projectId: t.projectId || '', due: t.due ? String(t.due) : '', assigneeId: t.assignee || '', open: W.isOpen(t) };
 });
 
 const byDue = (a, b) => (a.due ?? Infinity) - (b.due ?? Infinity) || (a.created ?? 0) - (b.created ?? 0);

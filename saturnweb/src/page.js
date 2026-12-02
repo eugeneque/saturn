@@ -146,7 +146,7 @@ export function PageView({ id, bare }) {
       accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || accentFor(S.setting('saturn.planet')),
       readOnly: pref('locked') || !!info.readOnly, wide: pref('wide'), smallText: pref('smallText'),
       pages: index, tasks: taskIndex(), folders: folderIndex(), cover: coverObject(doc.cover), dates: S.setting('ai.dates') !== '0',
-      user: { id: account.me?.user?.id || '', name: account.me?.user?.name || account.me?.user?.email || '' },
+      user: { id: account.me?.user?.id || '', name: account.me?.user?.name || account.me?.user?.email || '', photo: S.setting('profile.avatar') || '' },
     });
   }
 
@@ -189,6 +189,8 @@ export function PageView({ id, bare }) {
               await api(`/v1/w/invites/${encodeURIComponent(msg.id)}/respond`, { action: 'accept' });
               await S.reload(); toast('Вы присоединились к пространству');
             } catch (err) { toast(err.message, true); }
+          } else if (msg.action === 'markRead') {
+            markRead([msg.id]);
           } else if (msg.action === 'openNotification') {
             markRead([msg.id]);
             if (msg.taskId) {

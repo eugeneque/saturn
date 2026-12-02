@@ -19,9 +19,11 @@ struct DigestCard {
     let points: [String]
     var items: [[String: Any]] = []
     var unread: Int = 0
+    /// Подключён ли хотя бы один почтовый ящик — иначе виджет предлагает подключить почту.
+    var connected: Bool = true
 
     var json: [String: Any] {
-        ["kind": kind, "status": status, "title": title, "meta": meta, "metric": metric, "summary": summary, "points": points, "items": items, "unread": unread]
+        ["kind": kind, "status": status, "title": title, "meta": meta, "metric": metric, "summary": summary, "points": points, "items": items, "unread": unread, "connected": connected]
     }
 
     static func unavailable(_ kind: String, title: String, text: String, status: String = "error", meta: String = "") -> DigestCard {
@@ -41,7 +43,10 @@ final class DigestCenter {
         let messages = Self.today(Self.mail(library: library), now: Date())
         let accounts = library.db.scalar("SELECT COUNT(*) FROM mail_accounts")
         let mailKey = profile + "|mail|" + Self.mailKey(messages)
-        if let card = cache[mailKey] {
+        if var card = cache[mailKey] {
+            // Саммари кэшируется по набору писем, а прочитанность меняется — её берём свежей.
+            card.unread = messages.filter { !$0.seen }.count
+            card.items = Self.items(messages)
             return ["mail": card.json, "weather": await weather(profile: profile).json]
         }
         guard LocalLLM.available else {
@@ -49,6 +54,7 @@ final class DigestCenter {
             var mail = DigestCard.unavailable("mail", title: "Почта сегодня", text: accounts == 0 ? "Подключите почтовый ящик, и здесь появится краткий обзор писем за день." : text, status: "model", meta: "\(messages.count) " + plural(messages.count, "письмо", "письма", "писем"))
             mail.unread = messages.filter { !$0.seen }.count
             mail.items = Self.items(messages)
+            mail.connected = accounts > 0
             return ["mail": mail.json,
                     "weather": DigestCard.unavailable("weather", title: "Погода", text: text, status: "model").json]
         }
@@ -59,7 +65,9 @@ final class DigestCenter {
 
     private func mailCard(messages: [DigestMailItem], accounts: Int64, key: String) async -> DigestCard {
         if accounts == 0 {
-            return .unavailable("mail", title: "Почта сегодня", text: "Подключите почтовый ящик, и здесь появится краткий обзор писем за день.", status: "empty")
+            var card = DigestCard.unavailable("mail", title: "Почта сегодня", text: "Подключите почтовый ящик, и здесь появится краткий обзор писем за день.", status: "empty")
+            card.connected = false
+            return card
         }
         if messages.isEmpty {
             var card = DigestCard.unavailable("mail", title: "Почта сегодня", text: "Сегодня писем нет — можно спокойно заняться другими делами.", status: "empty")

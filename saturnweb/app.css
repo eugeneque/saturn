@@ -374,6 +374,7 @@ a { color: var(--accent); }
 .widget .w-bars { display: flex; flex-direction: column; gap: 7px; justify-content: center; flex: 1; min-height: 0; }
 .widget .w-bar-row { display: grid; grid-template-columns: minmax(64px, auto) 1fr auto; gap: 8px; align-items: center; font-size: 11.5px; }
 .widget .w-bar-track { height: 6px; border-radius: 3px; background: rgba(255,255,255,.08); overflow: hidden; }
+.widget .w-track { background: rgba(255,255,255,.08); }
 .widget .w-bar-fill { height: 100%; border-radius: 3px; background: var(--a); animation: growx .8s cubic-bezier(.2,.8,.2,1) both; transform-origin: left; }
 .sql-error { color: #FF453A; }
 

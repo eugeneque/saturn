@@ -1269,7 +1269,7 @@ body.wp-growing, body.wp-growing * { cursor: ns-resize !important; user-select: 
 .wg:hover .wg-btn { opacity: 1; }
 .wg-btn:hover { background: var(--hover); color: var(--ink); }
 .wg-btn svg { width: 15px; height: 15px; }
-.wg-body { flex: 1; min-height: 0; padding: 0 12px 12px; display: flex; flex-direction: column; font: 13px/1.4 var(--sans); }
+.wg-body { flex: 1; min-height: 0; padding: 0 16px 16px; display: flex; flex-direction: column; font: 13px/1.4 var(--sans); }
 .wg-resize { position: absolute; right: 2px; bottom: 2px; width: 16px; height: 16px; cursor: nwse-resize; opacity: 0; transition: opacity .15s;
   background: linear-gradient(135deg, transparent 50%, color-mix(in srgb, var(--wp) 70%, transparent) 50%, color-mix(in srgb, var(--wp) 70%, transparent) 58%, transparent 58%, transparent 70%, color-mix(in srgb, var(--wp) 70%, transparent) 70%, color-mix(in srgb, var(--wp) 70%, transparent) 78%, transparent 78%); border-radius: 0 0 12px 0; }
 .wg:hover .wg-resize { opacity: 1; }
@@ -1347,79 +1347,119 @@ body.wp-growing, body.wp-growing * { cursor: ns-resize !important; user-select: 
 .wg-folder small { font-size: 11px; color: var(--muted); }
 .wg-more-folders { justify-content: center; border-style: dashed; }
 
-/* Дайджест: крупные смысловые слайды, эмодзи в тексте и вертикальный переключатель справа. */
-.wg-k-digest .wg-body { padding: 4px 17px 14px 19px; }
-.dg { flex: 1; min-height: 0; overflow: hidden; }
-.dg-slide { position: relative; height: 100%; min-height: 0; display: flex; flex-direction: column; justify-content: center; padding-right: 15px; animation: dg-in .5s cubic-bezier(.16,1,.3,1) both; }
-@keyframes dg-in { from { opacity: 0; transform: translateY(35%); filter: blur(3px); } }
-.dg-emoji { display: inline-block; font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; font-style: normal; font-weight: 400; line-height: 1; vertical-align: -.08em; }
-.dg-overview { display: flex; flex-direction: column; gap: 5px; font-size: clamp(17px, 2.25vw, 25px); font-weight: 550; line-height: 1.22; letter-spacing: -.025em; }
-.dg-overview > div > span:not(.dg-emoji) { color: var(--muted); }
-.dg-overview strong { font-weight: 650; }
-.dg-overview .dg-emoji { margin: 0 2px; font-size: .94em; }
-.dg-dots { position: absolute; right: 7px; top: 50%; display: flex; flex-direction: column; align-items: center; gap: 7px; transform: translateY(-50%); }
-.dg-dot { all: unset; width: 5px; height: 5px; border-radius: 99px; background: var(--line); transition: height .2s, background .2s; cursor: pointer; }
-.dg-dot.on { height: 20px; background: var(--muted); }
-.dg-progress { position: absolute; right: 0; top: 12px; bottom: 12px; width: 3px; overflow: hidden; border-radius: 99px; background: var(--line); }
-.dg-progress i { display: block; width: 100%; height: 100%; border-radius: inherit; background: var(--accent); transform-origin: top; animation: dg-progress 5s linear infinite; }
-.dg:hover .dg-progress i { animation-play-state: paused; }
-@keyframes dg-progress { from { transform: scaleY(0); } to { transform: scaleY(1); } }
-.dg-primary, .dg-secondary { all: unset; display: flex; align-items: center; justify-content: center; min-height: 38px; padding: 0 22px; border-radius: 99px; background: var(--accent); color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; box-shadow: 0 5px 14px color-mix(in srgb, var(--accent) 24%, transparent); transition: transform .15s, filter .15s; }
-.dg-primary:hover, .dg-secondary:hover { filter: brightness(1.08); transform: translateY(-1px); }
-.dg-primary:disabled { opacity: .55; transform: none; }
-.dg-secondary { min-height: 30px; background: var(--hover); color: var(--ink); box-shadow: none; }
-.dg-mail-layout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(155px, 1fr); align-items: center; gap: clamp(16px, 3vw, 34px); height: 100%; min-height: 0; }
-.dg-mail-preview { position: relative; min-width: 0; overflow: hidden; border-radius: 12px; background: var(--paper); box-shadow: 0 4px 20px rgba(16,18,27,.06); }
-.dg-mail-preview::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 58px; pointer-events: none;
-  background: linear-gradient(transparent, var(--paper) 88%); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
-.dg-account { display: flex; align-items: center; gap: 7px; min-height: 32px; padding: 6px 10px; font-size: 10.5px; }
-.dg-account .dg-emoji { font-size: 18px; }
-.dg-account b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
-.dg-account em { margin-left: auto; padding: 1px 5px; border-radius: 99px; background: #D9453B; color: white; font: normal 600 9px var(--sans); }
-.dg-letter { min-width: 0; padding: 7px 10px; border-top: 1px solid var(--line); background: var(--bg); }
-.dg-letter > div { display: flex; gap: 8px; align-items: center; }
+/* Дайджест — по макетам Figma: крупный текст, где главное набрано плотным цветом, а связки приглушены;
+   эмодзи прямо в тексте, одна синяя кнопка-капсула и вертикальные точки страниц справа. */
+#editor .wp { --dg-dim: #7A7A7E; --dg-dot: #D9D9DC; --dg-dot-on: #6F6F73; --dg-inbox: #F3F4F9; --dg-letter: #FFFFFF; --dg-card: #F2F2F4; --dg-blue: #0A7CFF; }
+@media (prefers-color-scheme: dark) { #editor .wp { --dg-dim: #626266; --dg-dot: #E9E9EB; --dg-dot-on: #6F6F73; --dg-inbox: #202023; --dg-letter: #2C2C30; --dg-card: #202023; --dg-blue: #0A84FF; } }
+.wg-k-digest .wg-body { padding: var(--wg-pad) 44px var(--wg-pad) var(--wg-pad); }
+.dg { position: relative; flex: 1; min-height: 0; container-type: size; }
+.dg-slide { position: relative; height: 100%; min-height: 0; display: flex; flex-direction: column; justify-content: center; overflow: hidden; }
+.dg-slide.dg-enter { animation: dg-in .5s cubic-bezier(.32,.72,0,1) both; }
+.dg-slide.dg-enter-up { animation: dg-in-up .5s cubic-bezier(.32,.72,0,1) both; }
+@keyframes dg-in { from { opacity: 0; transform: translateY(24px); filter: blur(4px); } }
+@keyframes dg-in-up { from { opacity: 0; transform: translateY(-24px); filter: blur(4px); } }
+.dg-text { margin: 0; padding: 0 14px; font: 600 clamp(18px, min(4.4cqw, 9.5cqh), 34px)/1.34 var(--sans); letter-spacing: -.012em; color: var(--ink); }
+.dg-text p { margin: 0; }
+.dg-text b { font-weight: 650; }
+.dg-dim { color: var(--dg-dim); }
+.dg-emoji { display: inline-block; font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; font-weight: 400; font-size: .95em; line-height: 1; vertical-align: -.06em; }
+.dg-avatar { flex: none; display: inline-grid; place-items: center; overflow: hidden; vertical-align: middle; border-radius: 50%; color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--widget)); }
+.dg-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.dg-avatar i { font: normal 650 .42em/1 var(--sans); letter-spacing: .02em; }
+/* В строке текста аватар и значок — inline-block с overflow: их базовая линия — нижний край, поэтому
+   положение задаётся явно и не зависит от инициалов или эмодзи внутри: центр совпадает с серединой строчных. */
+.dg-avatar.inline { display: inline-block; width: 1.15em; height: 1.15em; vertical-align: -.2em; margin: 0 .04em; }
+.dg-avatar.inline i, .dg-avatar.inline img { display: grid; place-items: center; width: 100%; height: 100%; }
+.dg-avatar.inline i { font-size: .42em; }
+.dg-avatar.lg { width: 52px; height: 52px; font-size: 40px; box-shadow: 0 0 0 2px var(--widget), 0 0 0 3px color-mix(in srgb, var(--ink) 8%, transparent); }
+/* Главная кнопка — синяя капсула на всю колонку. */
+.dg-cta { all: unset; box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: min(100%, 380px); height: clamp(40px, 13cqh, 50px); padding: 0 22px; border-radius: 999px;
+  background: var(--dg-blue); color: #fff; font: 600 clamp(15px, 2cqw, 18px)/1 var(--sans); cursor: pointer; white-space: nowrap;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--dg-blue) 30%, transparent); transition: filter .15s, transform .15s, opacity .15s; }
+.dg-cta:hover { filter: brightness(1.07); }
+.dg-cta:active { transform: scale(.97); }
+.dg-cta:focus-visible { outline: 2px solid var(--dg-blue); outline-offset: 3px; }
+.dg-cta:disabled { opacity: .6; cursor: default; transform: none; }
+.dg-cta.secondary { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); box-shadow: none; }
+/* Приглашение: всё по центру, значок пространства — «иконка приложения» с наклоном. */
+.dg-invitation { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.dg-space-icon { display: inline-block; overflow: hidden; width: 1.1em; height: 1.1em; margin-left: .14em; border-radius: .28em; vertical-align: -.15em;
+  background: var(--widget); box-shadow: 0 0 0 .1em var(--widget), 0 0 0 calc(.1em + 1px) color-mix(in srgb, var(--ink) 10%, transparent), 0 .2em .5em rgba(0,0,0,.16); transform: rotate(6deg); }
+.dg-space-icon i { display: grid; place-items: center; width: 100%; height: 100%; font: normal 400 .62em/1 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
+.dg-invitation .dg-cta { margin-top: clamp(12px, 6cqh, 26px); }
+/* Почта: превью ящика слева касается полей виджета, поэтому его скругление — внутреннее. */
+.dg-mail-layout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: clamp(16px, 3cqw, 30px); height: 100%; min-height: 0; }
+.dg-inbox { position: relative; min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 3px; border-radius: var(--wg-r-in); background: var(--dg-inbox); }
+.dg-inbox-head { flex: none; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; }
+.dg-inbox-icon { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; color: #fff; background: linear-gradient(180deg, #4DA0FF, #0A7CFF); }
+.dg-inbox-icon svg { width: 18px; height: 18px; }
+.dg-chip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 11px; border-radius: 999px; background: #C9DBFF; color: #17181C; font: 500 13px/1.2 var(--sans); }
+.dg-badge { flex: none; margin-left: auto; padding: 3px 7px; border-radius: 999px; background: #D92D20; color: #fff; font: normal 600 12px/1.1 var(--sans); font-variant-numeric: tabular-nums; }
+.dg-letter { flex: none; min-width: 0; padding: 9px 12px; background: var(--dg-letter); }
+.dg-letter-top { display: flex; align-items: baseline; gap: 10px; }
 .dg-letter b, .dg-letter strong, .dg-letter p { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dg-letter b { font-size: 10.5px; font-weight: 650; }
-.dg-letter time { margin-left: auto; color: var(--muted); font-size: 9px; }
-.dg-letter strong { margin-top: 1px; font-size: 10px; font-weight: 550; }
-.dg-letter p { margin: 0; color: var(--muted); font-size: 9.5px; }
-.dg-letter-empty { padding: 24px 10px; color: var(--muted); text-align: center; }
-.dg-mail-main { min-width: 0; }
-.dg-mail-main h3 { margin: 0 0 9px; font-size: clamp(17px, 2.1vw, 24px); line-height: 1.16; letter-spacing: -.025em; }
-.dg-mail-main h3 > span:first-child { color: var(--muted); font-weight: 550; }
-.dg-mail-main h3 strong { font-weight: 650; }
-.dg-summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: 0 0 12px; color: var(--muted); font-size: 15px; line-height: 1.45; }
-.dg-mail-main .dg-primary { width: 100%; margin-top: auto; }
-.dg-invitation { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; text-align: center; font-size: clamp(16px, 2vw, 23px); line-height: 1.2; }
-.dg-invitation > div { display: flex; align-items: center; gap: 9px; }
-.dg-invitation > span { color: var(--muted); }
-.dg-invitation h3 { margin: 0 0 12px; font-size: 1.05em; }
-.dg-avatar { display: inline-grid; place-items: center; width: 31px; height: 31px; border-radius: 50%; background: var(--paper); font-size: 20px; }
-.dg-invitation .dg-primary { width: min(260px, 75%); }
-.dg-notice { display: flex; align-items: flex-start; gap: 13px; padding: 15px; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); }
-.dg-notice-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--bg); font-size: 20px; }
-.dg-notice-body { min-width: 0; }
-.dg-notice small { color: var(--muted); font-size: 11px; }
-.dg-notice h3 { margin: 2px 0 4px; font-size: clamp(14px, 1.65vw, 18px); line-height: 1.3; }
-.dg-notice h3 strong { font-weight: 650; }
-.dg-notice p { margin: 0 0 9px; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dg-notice .dg-primary { min-height: 29px; margin: 7px 0 0 auto; padding: 0 15px; font-size: 11px; }
-.dg-weather { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
-.dg-weather-top { display: flex; align-items: center; gap: 9px; color: var(--muted); }
-.dg-weather-top .dg-emoji { font-size: 30px; }
-.dg-weather-top strong { color: var(--ink); font-size: 30px; }
-.dg-weather h3 { margin: 0; font-size: 21px; }
-.dg-weather p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
-.dg-weather ul { margin: 0; padding-left: 17px; color: var(--muted); font-size: 11px; }
-.dg-loading { margin: auto; color: var(--muted); font-size: 12px; }
-@container (max-width: 480px) { .dg-mail-layout { grid-template-columns: 1fr 1fr; gap: 12px; } .dg-mail-preview .dg-letter:nth-child(n+3) { display: none; } }
-@media (prefers-reduced-motion: reduce) { .dg-slide, .dg-progress i { animation: none; } .dg-progress i { transform: scaleY(1); } .dg-dot, .dg-primary, .dg-secondary { transition: none; } }
+.dg-letter b { flex: 1; min-width: 0; font: 600 14px/1.3 var(--sans); color: var(--ink); }
+.dg-letter time { flex: none; font: 500 13px var(--sans); color: var(--dg-dim); font-variant-numeric: tabular-nums; }
+.dg-letter strong { font: 600 13.5px/1.3 var(--sans); color: var(--ink); }
+.dg-letter p { margin: 0; font: 500 13px/1.35 var(--sans); color: var(--dg-dim); }
+.dg-letter.unread b::after { content: ''; display: inline-block; width: 7px; height: 7px; margin: 0 0 2px 7px; border-radius: 50%; background: var(--dg-blue); }
+/* Писем больше, чем помещается: последнее уходит в размытие. */
+.dg-inbox.more::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 46%; pointer-events: none;
+  background: linear-gradient(transparent, var(--dg-inbox) 92%); backdrop-filter: blur(2.5px); -webkit-backdrop-filter: blur(2.5px);
+  -webkit-mask-image: linear-gradient(transparent, #000 60%); mask-image: linear-gradient(transparent, #000 60%); }
+.dg-letter-empty { margin: auto; padding: 18px; color: var(--dg-dim); font: 500 14px var(--sans); text-align: center; }
+.dg-mail-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding-top: 6px; }
+.dg-mail-main .dg-text { padding: 0; font-size: clamp(18px, min(4cqw, 9.5cqh), 32px); line-height: 1.2; }
+.dg-summary { margin: 10px 0 0; font: 500 14px/1.45 var(--sans); color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.dg-summary.muted { color: var(--dg-dim); -webkit-line-clamp: 2; }
+.dg-mail-main .dg-cta { width: 100%; margin-top: auto; }
+.dg-text .dg-summary { padding: 0; }
+/* Уведомления: карточка в белой рамке, соседние выглядывают размытыми сверху и снизу. */
+.dg-notices { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 26px 0; }
+.dg-notice-stack { position: relative; width: min(100%, 640px); }
+.dg-notice { box-sizing: border-box; width: 100%; padding: 16px 18px 14px; border-radius: 30px; background: var(--dg-card);
+  box-shadow: 0 0 0 5px var(--widget), 0 0 0 6px color-mix(in srgb, var(--ink) 7%, transparent), 0 14px 30px rgba(0,0,0,.07); }
+.dg-notice.peek { position: absolute; left: 50%; width: 88%; filter: blur(3px); opacity: .6; pointer-events: none; }
+.dg-notice.peek.top { bottom: calc(100% + 16px); transform: translateX(-50%) scale(.94); }
+.dg-notice.peek.bottom { top: calc(100% + 16px); transform: translateX(-50%) scale(.94); }
+.dg-notice-main { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.dg-notice-text { min-width: 0; }
+.dg-notice small { display: block; font: 600 14px/1.3 var(--sans); color: var(--dg-dim); }
+.dg-notice h3 { margin: 2px 0 0; font: 600 clamp(15px, 2.4cqw, 20px)/1.25 var(--sans); color: var(--ink); }
+.dg-notice h3 b { font-weight: 650; }
+.dg-notice p { margin: 4px 0 0; font: 500 13.5px/1.35 var(--sans); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dg-notice-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
+.dg-link { all: unset; cursor: pointer; font: 500 14px var(--sans); color: var(--dg-dim); transition: color .15s; }
+.dg-link:hover { color: var(--ink); }
+.dg-link:focus-visible, .dg-go:focus-visible { outline: 2px solid var(--dg-blue); outline-offset: 3px; border-radius: 999px; }
+.dg-go { all: unset; flex: none; display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 16px 0 12px; border-radius: 999px; cursor: pointer;
+  background: linear-gradient(180deg, #4CD964, #2DB24B); color: #fff; font: 600 14px var(--sans); box-shadow: 0 6px 14px rgba(52,199,89,.32); transition: filter .15s, transform .15s; }
+.dg-go:hover { filter: brightness(1.05); }
+.dg-go:active { transform: scale(.97); }
+.dg-go svg { width: 18px; height: 18px; }
+/* Точки страниц: серые кружки, текущая — вытянутая капсула. */
+.dg-dots { position: absolute; right: -30px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.dg-dot { all: unset; box-sizing: content-box; width: 7px; height: 7px; padding: 3px; border-radius: 99px; background: var(--dg-dot); background-clip: content-box; cursor: pointer; transition: height .25s cubic-bezier(.32,.72,0,1), background-color .2s; }
+/* Текущая точка вытягивается в линию и заполняется за время показа карточки; при наведении замирает. */
+.dg-dot { position: relative; }
+.dg-dot.on { height: 22px; }
+.dg-dot.on::after { content: ''; position: absolute; top: 3px; left: 3px; right: 3px; height: 7px; border-radius: inherit; background: var(--dg-dot-on); }
+.dg-dot.on.run::after { animation: dg-fill var(--dg-slide, 8s) linear var(--dg-elapsed, 0ms) both; }
+.dg-dot.on.paused::after { animation-play-state: paused; }
+@keyframes dg-fill { from { height: 7px; } to { height: calc(100% - 6px); } }
+.dg-dot:focus-visible { outline: 2px solid var(--dg-blue); }
+.dg-loading { display: flex; flex-direction: column; gap: 12px; }
+.dg-loading i { display: block; height: .8em; width: 62%; border-radius: 99px; background: color-mix(in srgb, var(--ink) 7%, transparent); animation: dg-pulse 1.2s ease-in-out infinite alternate; }
+.dg-loading i:nth-child(2) { width: 48%; animation-delay: .15s; } .dg-loading i:nth-child(3) { width: 30%; animation-delay: .3s; }
+@keyframes dg-pulse { to { opacity: .45; } }
+@container (max-width: 520px) { .dg-mail-layout { grid-template-columns: minmax(0, 1fr); } .dg-inbox { display: none; } .dg-notice-foot .dg-link { display: none; } .dg-notice-foot { justify-content: flex-end; } }
+@media (prefers-reduced-motion: reduce) { .dg-slide, .dg-slide.dg-enter, .dg-slide.dg-enter-up, .dg-loading i, .dg-dot.on.run::after { animation: none; } .dg-dot.on::after { height: calc(100% - 6px); } .dg-dot, .dg-cta, .dg-go { transition: none; } }
 
 /* Smart Graph · Graph View: записи проекта узлами, связи линиями; выбранная запись — в центре. */
 :root { --gv-hot: #E4572E; --gv-node: #3B3A37; --gv-edge: #8E8C86; --gv-ext: #B5B3AD; }
 @media (prefers-color-scheme: dark) { :root { --gv-hot: #FF6A3D; --gv-node: #D9D8D4; --gv-edge: #77767F; --gv-ext: #5D5C63; } }
 .wg-k-graph .wg-body { padding: 0; }
-.gv { position: relative; flex: 1; min-height: 0; overflow: hidden; border-radius: 0 0 14px 14px; container-type: inline-size; }
+.gv { position: relative; flex: 1; min-height: 0; overflow: hidden; border-radius: 0 0 21px 21px; container-type: inline-size; }
 .gv-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 .gv.grabbing .gv-svg { cursor: grabbing; }
 .gv-edge { stroke: var(--gv-edge); stroke-width: 1; opacity: .5; transition: opacity .3s; }
@@ -1668,10 +1708,44 @@ button:focus-visible, [role="button"]:focus-visible, input:focus-visible, textar
 #editor td, #editor .db-cell { border-color: var(--line); }
 #editor input, #editor textarea, #editor select { border-color: var(--line); border-radius: 8px; }
 #editor input:focus, #editor textarea:focus, #editor select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent); }
-#editor .wg, #editor .widget, #editor .db-view { border-color: var(--line); border-radius: 12px; box-shadow: 0 1px 2px rgba(9,9,11,.04); }
+#editor .widget, #editor .db-view { border-color: var(--line); border-radius: 12px; box-shadow: 0 1px 2px rgba(9,9,11,.04); }
 #editor .wg-event blockquote { border-radius: 8px; background: var(--widget); }
 #editor a { text-underline-offset: 3px; }
 #editor ::selection { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
 }
+
+/* Виджеты Polygon — единый вид в духе виджетов iOS. Один шрифт (Onest, как в веб-оболочке) для всех видов,
+   одно скругление карточки и согласованное внутреннее: вложенная поверхность, касающаяся полей, скруглена
+   на радиус карточки минус поле. Готовая сетка показывает только содержимое — без обводки и названий видов. */
+@font-face { font-family: Onest; src: url("fonts/Onest.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+#editor .wp { --wg-r: 26px; --wg-pad: 14px; --wg-r-in: calc(var(--wg-r) - var(--wg-pad));
+  --sans: Onest, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; --mono: var(--sans); font-family: var(--sans); }
+#editor .wg { border-radius: var(--wg-r); background: var(--widget); border: 1px solid transparent;
+  box-shadow: 0 1px 2px rgba(9,9,11,.03), 0 8px 26px rgba(9,9,11,.05); }
+#editor .wp.editing .wg { border-color: color-mix(in srgb, var(--wp) 28%, transparent); }
+#editor .wg.dragging { box-shadow: 0 22px 48px rgba(9,9,11,.2); }
+@media (prefers-color-scheme: dark) { #editor .wg { box-shadow: inset 0 1px 0 rgba(255,255,255,.035); } }
+/* Шапка с названием вида нужна только для раскладки: за неё таскают виджет и открывают настройки. */
+#editor .wp:not(.editing) .wg-head { display: none; }
+#editor .wp:not(.editing) .wg-body { padding-top: var(--wg-pad); }
+#editor .wg-head { height: 40px; gap: 8px; padding: 0 8px 0 var(--wg-pad); font: 600 13px/1 var(--sans); }
+#editor .wg-ic { color: var(--wp); }
+#editor .wg-title { overflow: hidden; text-overflow: ellipsis; }
+#editor .wg-head small::before { content: '· '; }
+#editor .wg-body { padding: 0 var(--wg-pad) var(--wg-pad); font-family: var(--sans); }
+#editor .wg-k-graph .wg-body, #editor .wp:not(.editing) .wg-k-graph .wg-body { padding: 0; }
+#editor .wg-k-digest .wg-body, #editor .wp:not(.editing) .wg-k-digest .wg-body { padding: var(--wg-pad) 44px var(--wg-pad) var(--wg-pad); }
+#editor .gv { border-radius: 0 0 var(--wg-r) var(--wg-r); }
+#editor .wp:not(.editing) .gv { border-radius: var(--wg-r); }
+/* Ручка ресайза — внутри скругления: угол за дугой обрезается overflow и не ловит мышь. */
+#editor .wg-resize { right: 7px; bottom: 7px; width: 18px; height: 18px; border-radius: 0 0 calc(var(--wg-r) - 7px) 0; z-index: 3; }
+#editor .wp-ghost { border-radius: var(--wg-r); }
+/* Внутренние поверхности — один радиус. */
+#editor .wg-stat, #editor .wg-folder, #editor .wg-pick, #editor .wg-pagecard, #editor .gv-card, #editor .wg-event blockquote { border-radius: var(--wg-r-in); }
+#editor .wg-task { border-radius: calc(var(--wg-r-in) - 2px); }
+#editor .wg-stat { background: color-mix(in srgb, var(--ink) 4.5%, transparent); }
+#editor .wg-task code, #editor .wg-due { font-variant-numeric: tabular-nums; }
+/* Готовая сетка без рамки: виджеты лежат прямо на странице; «Изменить» появляется при наведении. */
+#editor .wp:not(.editing) { padding: 0; border-color: transparent; }

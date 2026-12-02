@@ -89,7 +89,7 @@ export const SCHEMAS: Record<string, Schema> = {
         createdAt: { type: ['integer', 'null'], description: 'Только в ответе: создан, мс' }, updatedAt: { type: 'integer', description: 'Только в ответе: изменён, мс' },
         commentsCount: { type: 'integer', description: 'Только в ответе' }, files: arr(obj({ id: str(), name: str(), mime: str(), size: int(), url: str('Ссылка /v1/f/{id}'), at: int('мс') }), 'Только в ответе: вложения'),
     }, ['title'], 'Рабочий элемент проекта. Хранится как запись kind = task. Переходы статуса проверяются по таскфлоу и ролям'),
-    Invitation: obj({ id: str(), spaceId: str(), spaceName: str(), senderName: str(), senderEmail: str(), created: int('мс') }),
+    Invitation: obj({ id: str(), spaceId: str(), spaceName: str(), spaceIcon: str('Значок пространства (эмодзи)'), senderName: str(), senderEmail: str(), created: int('мс') }),
     Member: obj({ id: str(), name: str(), email: str(), role: { enum: ['architect', 'moderator', 'member'] }, permission: { enum: ['none', 'read', 'write'] } }),
 };
 

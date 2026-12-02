@@ -832,7 +832,7 @@ function pendingInvites(email: string) {
         FROM w_space_email_invites i JOIN users u ON u.id=i.sender_id
         JOIN w_records r ON r.user_id=i.owner_id AND r.kind='space' AND r.id=i.space_id
         WHERE i.email=? AND i.status='pending' ORDER BY i.created_at DESC`, email.toLowerCase())
-        .map(i => ({ id: i.id, spaceId: i.space_id, spaceName: JSON.parse(i.data).name || 'Пространство', senderName: i.sender_name, senderEmail: i.sender_email, created: i.created_at }));
+        .map(i => ({ id: i.id, spaceId: i.space_id, spaceName: JSON.parse(i.data).name || 'Пространство', spaceIcon: String(JSON.parse(i.data).icon || '').slice(0, 16), senderName: i.sender_name, senderEmail: i.sender_email, created: i.created_at }));
 }
 ws.on('GET', '/v1/w/invites', c => json(c.res, 200, { invitations: pendingInvites(member(c).email) }));
 ws.on('POST', '/v1/w/invites', c => {

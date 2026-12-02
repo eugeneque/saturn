@@ -12259,6 +12259,10 @@
           "spaceName": {
             "type": "string"
           },
+          "spaceIcon": {
+            "type": "string",
+            "description": "Значок пространства (эмодзи)"
+          },
           "senderName": {
             "type": "string"
           },

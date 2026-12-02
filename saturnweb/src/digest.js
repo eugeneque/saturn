@@ -52,7 +52,7 @@ async function mailCard(messages, force) {
   const accounts = S.db.mailAccounts.length;
   const unread = messages.filter(m => !m.seen).length;
   const base = {
-    kind: 'mail', status: 'empty', title: 'Почта сегодня', metric: String(messages.length), unread,
+    kind: 'mail', status: 'empty', title: 'Почта сегодня', metric: String(messages.length), unread, connected: accounts > 0, account: S.db.mailAccounts[0]?.email || '',
     meta: `${messages.length} ${plural(messages.length, 'письмо', 'письма', 'писем')}`,
     summary: accounts ? 'Сегодня писем нет — можно спокойно заняться другими делами.' : 'Подключите почтовый ящик, и здесь появится краткий обзор писем за день.',
     points: [], items: messages.slice(0, 3).map(m => ({ from: m.fromName || m.fromAddr, subject: m.subject, snippet: m.snippet, time: time(m.date), seen: !!m.seen })),
@@ -81,11 +81,11 @@ export async function digestData(force = false) {
   return {
     mail: await mailCard(messages, force),
     invitations: S.db.invitations.slice(0, 3).map(i => ({
-      id: i.id, kind: 'invitation', actor: i.senderName || i.senderEmail, target: i.spaceName,
+      id: i.id, kind: 'invitation', actor: i.senderName || i.senderEmail, target: i.spaceName, icon: i.spaceIcon || '',
       projects: (i.projects || []).map(id => S.folder(id)?.name).filter(Boolean), created: i.created,
     })),
     notifications: notifications.filter(n => !n.read).slice(0, 3).map(n => ({
-      id: n.id, kind: n.kind || 'reply', actor: n.actor?.name || 'Участник', at: relativeDay(n.created),
+      id: n.id, kind: n.kind || 'reply', actor: n.actor?.name || 'Участник', photo: n.actor?.photo || '', at: relativeDay(n.created),
       taskId: n.taskId || '', taskKey: n.taskKey || '', taskTitle: n.taskTitle || '', pageId: n.pageId || '', commentId: n.commentId || '',
       title: n.pageTitle || n.taskTitle || '', preview: clip(n.preview, 160),
     })),

@@ -248,7 +248,7 @@ final class EditorController: NSObject, ObservableObject, WKScriptMessageHandler
             guard !key.isEmpty else { return nil }
             let who = t.spaceId.flatMap { s in library.members(of: s).first { $0.id == t.assignee } }
             return ["key": key, "title": t.title, "status": t.status, "project": t.projectId.flatMap { library.folder($0)?.name } ?? "", "assignee": who?.title ?? "",
-                    "projectId": t.projectId ?? "", "due": t.due.map { String(Int($0.timeIntervalSince1970 * 1000)) } ?? ""]
+                    "assigneeId": t.assignee ?? "", "projectId": t.projectId ?? "", "due": t.due.map { String(Int($0.timeIntervalSince1970 * 1000)) } ?? ""]
         }
     }
 

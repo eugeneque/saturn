@@ -546,19 +546,53 @@
 
   // MARK: - Дайджест
 
+  // Карточки по макетам Figma: обзор дня крупным текстом с эмодзи, приглашение по центру с кнопкой,
+  // почта — превью ящика и счётчик, уведомление — стопка карточек. Справа — вертикальные точки страниц.
+  const DG_ICON = {
+    go: ti('<path d="M9 9l5 12 1.8-5.2L21 14z"/><path d="M7.2 2.2 8 5.1M5.1 8 2.2 7.2M14 4.1 12 6.1M6.1 12l-2 2"/>'),
+    mail: ti('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7.5 8 5.5 8-5.5"/>'),
+  };
+  const NOTICE = {
+    mention: ['Упоминание', 'упомянул(а) вас в'],
+    reply: ['Ответ', 'ответил(а) вам в'],
+    'task.assigned': ['Назначение', 'назначил(а) вам'],
+    'task.status': ['Статус задачи', 'изменил(а) статус'],
+  };
+  const initials = (name) => String(name || '?').trim().split(/\s+/).slice(0, 2).map((x) => x[0] || '').join('').toUpperCase() || '?';
+  const safePhoto = (url) => (/^(https:\/\/|data:image\/|\/v1\/f\/)/.test(String(url || '')) ? String(url) : '');
+  const avatar = (name, photo, cls = '') => {
+    const src = safePhoto(photo);
+    return `<span class="dg-avatar ${cls}" data-initials="${esc(initials(name))}" aria-hidden="true">${src ? `<img src="${esc(src)}" alt="">` : `<i>${esc(initials(name))}</i>`}</span>`;
+  };
+  const DG_SLIDE_MS = 8000;
+  const emoji = (e) => `<span class="dg-emoji" aria-hidden="true">${e}</span>`;
+
   class DigestView {
     constructor(body, ctx) {
       this.body = body;
       this.ctx = ctx;
-      this.slide = 0;
+      this.key = 'overview';
       this.data = null;
       this.serial = 0;
       this.hovered = false;
-      body.innerHTML = '<div class="dg" role="group" aria-label="Дайджест"></div>';
+      body.innerHTML = '<div class="dg" role="group" aria-roledescription="карусель" aria-label="Дайджест"></div>';
       this.el = body.firstElementChild;
-      this.el.addEventListener('mouseenter', () => { this.hovered = true; clearInterval(this.slideTimer); });
-      this.el.addEventListener('mouseleave', () => { this.hovered = false; this.restart(); });
-      this.render();
+      this.el.addEventListener('mouseenter', () => { this.hovered = true; this.pause(); });
+      this.el.addEventListener('mouseleave', () => { this.hovered = false; this.resume(); });
+      this.el.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { e.preventDefault(); this.show(this.index() + 1); }
+        if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); this.show(this.index() - 1); }
+      });
+      this.el.addEventListener('wheel', (e) => {
+        // Как в стопке виджетов iOS: прокрутка листает карточки, но не чаще раза в 450 мс.
+        if (Math.abs(e.deltaY) < 12 || this.cards().length < 2) return;
+        e.preventDefault();
+        if (Date.now() - (this.wheelAt || 0) < 450) return;
+        this.wheelAt = Date.now();
+        this.show(this.index() + (e.deltaY > 0 ? 1 : -1));
+      }, { passive: false });
+      this.loading = true;
+      this.render(true);
       this.load(false);
       this.restart();
       this.refreshTimer = setInterval(() => this.load(false), 60000);
@@ -566,112 +600,238 @@
 
     async load(force) {
       const serial = ++this.serial;
-      if (!this.data) { this.loading = true; this.render(); }
       const r = await Bridge.request({ type: 'digest', force: !!force }, 900000);
-      if (serial !== this.serial || !this.body.isConnected) return;
+      if (serial !== this.serial || !this.el || !this.body.isConnected) return;
       this.loading = false;
       this.data = r && !r.error ? r : { mail: { kind: 'mail', status: 'error', summary: r?.error || 'Не удалось получить дайджест.', items: [] } };
-      this.slide = Math.min(this.slide, this.cards().length - 1);
-      this.render();
+      this.render(false);
     }
 
+    /** Карточка определяется ключом, а не номером: после принятия приглашения стопка не «перескакивает». */
     cards() {
       const d = this.data || {};
       return [
-        { kind: 'overview' },
-        ...(d.invitations || []),
-        ...(d.mail ? [d.mail] : []),
-        ...(d.notifications || []),
-        ...(d.weather ? [d.weather] : []),
+        { kind: 'overview', key: 'overview' },
+        ...(d.invitations || []).map((c) => ({ ...c, key: 'invitation:' + c.id })),
+        ...(d.mail ? [{ ...d.mail, key: 'mail' }] : []),
+        ...(d.notifications || []).map((c) => ({ ...c, key: 'notice:' + c.id })),
+        ...(d.weather ? [{ ...d.weather, key: 'weather' }] : []),
       ];
     }
 
+    index() { return Math.max(0, this.cards().findIndex((c) => c.key === this.key)); }
+
     show(i) {
-      const count = this.cards().length;
-      this.slide = (i + count) % count;
-      this.render();
+      const cards = this.cards();
+      const next = cards[(i + cards.length) % cards.length];
+      if (next.key === this.key) return;
+      this.dir = i < this.index() ? -1 : 1;
+      this.key = next.key;
+      this.render(true);
       this.restart();
     }
 
+    /** Новый отсчёт показа карточки: таймер и заполнение активной точки идут вместе. */
     restart() {
-      clearInterval(this.slideTimer);
-      if (!this.hovered) this.slideTimer = setInterval(() => this.show(this.slide + 1), 5000);
+      this.left = DG_SLIDE_MS;
+      this.syncDot();
+      this.resume();
+    }
+
+    /** Наведение останавливает отсчёт — и точка замирает на том же месте. */
+    pause() {
+      clearTimeout(this.slideTimer);
+      if (this.startedAt) this.left = Math.max(0, this.left - (Date.now() - this.startedAt));
+      this.startedAt = 0;
+      this.syncDot();
+    }
+
+    resume() {
+      clearTimeout(this.slideTimer);
+      this.startedAt = 0;
+      if (this.hovered || !this.el) { this.syncDot(); return; }
+      this.startedAt = Date.now();
+      this.syncDot();
+      this.slideTimer = setTimeout(() => {
+        if (!this.el) return;
+        // Во фоне или пока внутри фокус карточка не меняется — отсчёт начинается заново.
+        if (document.hidden || this.el.contains(document.activeElement) || this.cards().length < 2) this.restart();
+        else this.show(this.index() + 1);
+      }, this.left);
+    }
+
+    /** Заполнение активной точки: сколько уже прошло (отрицательная задержка) и идёт ли отсчёт. */
+    syncDot() {
+      const dot = this.el?.querySelector('.dg-dot.on');
+      if (!dot) return;
+      const elapsed = DG_SLIDE_MS - (this.left ?? DG_SLIDE_MS) + (this.startedAt ? Date.now() - this.startedAt : 0);
+      dot.style.setProperty('--dg-elapsed', `-${Math.min(elapsed, DG_SLIDE_MS)}ms`);
+      dot.style.setProperty('--dg-slide', `${DG_SLIDE_MS}ms`);
+      dot.classList.toggle('paused', !this.startedAt);
+      // Перезапуск анимации с нужного места.
+      dot.classList.remove('run');
+      void dot.offsetWidth;
+      dot.classList.add('run');
+    }
+
+    /** Открытые задачи, назначенные на текущего пользователя, — а не все задачи пространства. */
+    myTasks() {
+      const me = window.SaturnDigestUser || {};
+      const open = (t) => (typeof t.open === 'boolean' ? t.open : !['done', 'failed', 'rejected'].includes(t.status));
+      const mine = (t) => (me.id && t.assigneeId ? t.assigneeId === me.id : !!me.name && t.assignee === me.name);
+      return Tasks.list.filter((t) => open(t) && mine(t));
     }
 
     overview() {
       const h = new Date().getHours();
       const greeting = h >= 5 && h < 12 ? 'Доброе утро' : h >= 12 && h < 18 ? 'Добрый день' : h >= 18 && h < 23 ? 'Добрый вечер' : 'Доброй ночи';
-      const name = String(window.SaturnDigestUser?.name || '').trim().split(/\s+/)[0];
-      const tasks = Tasks.list.filter(t => !['done', 'failed', 'rejected'].includes(t.status)).length;
+      const me = window.SaturnDigestUser || {};
+      const name = String(me.name || '').trim().split(/\s+/)[0];
+      const tasks = this.myTasks().length;
       const mail = this.data?.mail;
-      const unread = mail?.unread ?? 0;
-      return `<div class="dg-overview">
-        <div><span>${esc(greeting)},</span> <span class="dg-emoji" aria-hidden="true">👋🏻</span> <strong>${esc(name ? name + '.' : '')}</strong></div>
-        <div><span>У вас</span> <span class="dg-emoji" aria-hidden="true">✅</span> <strong>${tasks} ${plural(tasks, 'задача', 'задачи', 'задач')}</strong>${mail ? '<span> и</span>' : ''}</div>
-        ${mail ? `<div><span class="dg-emoji" aria-hidden="true">📧</span> <strong>${unread} ${plural(unread, 'новое письмо', 'новых письма', 'новых писем')}</strong> <span>за сегодня.</span></div>` : '<div><span>Собираю почту за сегодня…</span></div>'}
-        <div><span>Хорошего дня!</span></div>
+      const unread = mail ? (mail.unread ?? +(mail.metric || 0)) : 0;
+      const hasMail = !!mail && mail.connected !== false;
+      return `<div class="dg-text dg-overview">
+        <p><span class="dg-dim">${esc(greeting)}${name ? ',' : '!'}</span>${name ? ` ${avatar(name, me.photo, 'inline')} <b>${esc(name)}.</b>` : ''}</p>
+        <p><span class="dg-dim">У вас</span> ${emoji('✅')} <b>${tasks} ${plural(tasks, 'задача', 'задачи', 'задач')}</b>${hasMail ? ' <span class="dg-dim">и</span>' : '<span class="dg-dim">.</span>'}</p>
+        ${hasMail ? `<p>${emoji('📧')} <b>${unread} ${plural(unread, 'новое письмо', 'новых письма', 'новых писем')}</b> <span class="dg-dim">за</span> <b>сегодня.</b></p>` : ''}
+        <p class="dg-dim">Хорошего дня!</p>
       </div>`;
     }
 
     mail(card) {
       const items = (card.items || []).slice(0, 3);
       const unread = card.unread ?? +(card.metric || 0);
+      const connected = card.connected !== false;
+      const badge = unread > 99 ? '99+' : String(unread);
+      const ok = card.status === 'ok' || card.status === 'empty';
       return `<div class="dg-mail-layout">
-        <div class="dg-mail-preview" aria-hidden="true">
-          <div class="dg-account"><span class="dg-emoji">📮</span><b>${esc(card.meta || 'Почта')}</b>${unread ? `<em>${unread > 99 ? '99+' : unread}</em>` : ''}</div>
-          ${items.map(m => `<div class="dg-letter"><div><b>${esc(m.from || '')}</b><time>${esc(m.time || '')}</time></div><strong>${esc(m.subject || 'Без темы')}</strong><p>${esc(m.snippet || '')}</p></div>`).join('') || '<div class="dg-letter dg-letter-empty">Новых писем пока нет</div>'}
+        <div class="dg-inbox ${items.length >= 3 ? 'more' : ''}">
+          <div class="dg-inbox-head"><span class="dg-inbox-icon" aria-hidden="true">${DG_ICON.mail}</span>
+            ${card.account ? `<span class="dg-chip">${esc(card.account)}</span>` : `<span class="dg-chip">${connected ? 'Входящие' : 'Почта'}</span>`}
+            ${unread ? `<em class="dg-badge" aria-label="${unread} непрочитанных">${badge}</em>` : ''}</div>
+          ${items.map((m) => `<div class="dg-letter ${m.seen ? '' : 'unread'}"><div class="dg-letter-top"><b>${esc(m.from || 'Без отправителя')}</b><time>${esc(m.time || '')}</time></div>
+            <strong>${esc(m.subject || 'Без темы')}</strong>${m.snippet ? `<p>${esc(m.snippet)}</p>` : ''}</div>`).join('')
+            || `<div class="dg-letter-empty">${connected ? 'Сегодня писем нет' : 'Ящик не подключён'}</div>`}
         </div>
-        <div class="dg-mail-main"><h3><span>У вас ${unread}</span><br><strong>${plural(unread, 'непрочитанное', 'непрочитанных', 'непрочитанных')}</strong> <span class="dg-emoji">📬</span></h3>
-          ${card.summary ? `<p class="dg-summary ${card.status === 'ok' ? '' : 'muted'}">${esc(card.summary)}</p>` : ''}
-          <button type="button" class="dg-primary dg-open-mail">Смотреть</button></div>
+        <div class="dg-mail-main">
+          ${connected
+            ? `<h3 class="dg-text"><span class="dg-dim">У вас</span> <b>${unread}</b><br><b>${plural(unread, 'непрочитанное', 'непрочитанных', 'непрочитанных')}</b> ${emoji(unread ? '📬' : '📪')}</h3>`
+            : `<h3 class="dg-text"><span class="dg-dim">Почта</span><br><b>не подключена</b> ${emoji('📭')}</h3>`}
+          ${card.summary && (card.status === 'ok' || !ok) ? `<p class="dg-summary ${card.status === 'ok' ? '' : 'muted'}">${esc(card.summary)}</p>` : ''}
+          <button type="button" class="dg-cta dg-open-mail">${connected ? 'Смотреть' : 'Подключить'}</button>
+        </div>
       </div>`;
     }
 
     invitation(card) {
-      return `<div class="dg-invitation"><div><span class="dg-avatar dg-emoji" aria-hidden="true">👤</span><strong>${esc(card.actor || 'Участник')}</strong></div>
-        <span>приглашает в ${card.projects?.length ? 'проект' : 'пространство'}</span><h3>«${esc(card.projects?.[0] || card.target || 'Проект')}» <span class="dg-emoji">🪐</span></h3>
-        <button type="button" class="dg-primary dg-accept-invite">Принять</button></div>`;
+      const target = card.projects?.[0] || card.target || 'Пространство';
+      return `<div class="dg-text dg-invitation">
+        <p>${avatar(card.actor, '', 'inline')} <b>${esc(card.actor || 'Участник')}</b></p>
+        <p class="dg-dim">приглашает в ${card.projects?.length ? 'проект' : 'пространство'}</p>
+        <p><b>“${esc(target)}”</b>${card.icon ? `<span class="dg-space-icon" aria-hidden="true"><i>${esc(card.icon)}</i></span>` : ''}</p>
+        <button type="button" class="dg-cta dg-accept-invite">Принять</button>
+      </div>`;
+    }
+
+    noticeCard(card, cls = '') {
+      const [label, action] = NOTICE[card.kind] || NOTICE.mention;
+      return `<article class="dg-notice ${cls}" ${cls ? 'aria-hidden="true"' : ''}>
+        <div class="dg-notice-main">${avatar(card.actor, card.photo, 'lg')}
+          <div class="dg-notice-text"><small>${esc(label)}${card.at ? ` · ${esc(card.at)}` : ''}</small>
+            <h3><b>${esc(card.actor || 'Участник')}</b> <span class="dg-dim">${action}</span> <b>${esc(card.taskKey || card.title || 'обсуждении')}</b></h3>
+            ${card.preview && !cls ? `<p>${esc(card.preview)}</p>` : ''}</div></div>
+        ${cls ? '' : `<div class="dg-notice-foot"><button type="button" class="dg-link dg-mark-read">Отметить как прочитанное</button>
+          <button type="button" class="dg-go dg-open-notice">${DG_ICON.go}Перейти</button></div>`}
+      </article>`;
     }
 
     notification(card) {
-      const action = card.kind === 'task.assigned' ? 'назначил(а) вам' : card.kind === 'task.status' ? 'изменил(а) статус' : card.kind === 'reply' ? 'ответил(а) вам в' : 'упомянул(а) вас в';
-      return `<div class="dg-notice"><span class="dg-notice-icon dg-emoji" aria-hidden="true">💬</span><div class="dg-notice-body">
-        <small>Уведомление · ${esc(card.at || '')}</small><h3><strong>${esc(card.actor)}</strong> ${action} <strong>${esc(card.taskKey || card.title || 'обсуждении')}</strong></h3>
-        ${card.preview ? `<p>${esc(card.preview)}</p>` : ''}<button type="button" class="dg-primary dg-open-notice">Перейти</button></div></div>`;
+      const list = this.data?.notifications || [];
+      const i = list.findIndex((n) => n.id === card.id);
+      // Соседние уведомления выглядывают сверху и снизу размытыми — как стопка в Центре уведомлений.
+      return `<div class="dg-notices"><div class="dg-notice-stack">
+        ${i > 0 ? this.noticeCard(list[i - 1], 'peek top') : ''}
+        ${this.noticeCard(card)}
+        ${i >= 0 && i < list.length - 1 ? this.noticeCard(list[i + 1], 'peek bottom') : ''}
+      </div></div>`;
     }
 
     weather(card) {
-      return `<div class="dg-weather"><div class="dg-weather-top"><span class="dg-emoji">🌤️</span><strong>${esc(card.metric || '')}</strong><span>${esc(card.meta || 'Сегодня')}</span></div>
-        <h3>Погода на сегодня</h3><p>${esc(card.summary || '')}</p>
-        ${(card.points || []).length ? `<ul>${card.points.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
-        ${window.SaturnNativeDigest ? '<button type="button" class="dg-secondary dg-pick-city">Выбрать город</button>' : ''}</div>`;
+      return `<div class="dg-text dg-weather">
+        <p><span class="dg-dim">Сейчас</span> <b>${esc(card.metric || '—')}</b> ${emoji('🌤️')}</p>
+        ${card.meta ? `<p><span class="dg-dim">в</span> <b>${esc(card.meta)}</b></p>` : ''}
+        <p class="dg-summary ${card.status === 'ok' ? '' : 'muted'}">${esc(card.summary || '')}</p>
+        ${window.SaturnNativeDigest ? '<button type="button" class="dg-cta secondary dg-pick-city">Выбрать город</button>' : ''}
+      </div>`;
     }
 
-    render() {
+    skeleton() {
+      return '<div class="dg-text dg-loading" role="status" aria-label="Собираю дайджест"><i></i><i></i><i></i></div>';
+    }
+
+    /** animate — только при смене карточки; фоновое обновление данных не дёргает слайд. */
+    render(animate = false) {
       if (!this.el) return;
       const cards = this.cards();
-      this.slide = Math.max(0, Math.min(this.slide, cards.length - 1));
-      const card = cards[this.slide];
+      if (!cards.some((c) => c.key === this.key)) this.key = 'overview';
+      const i = this.index(), card = cards[i];
       let content;
-      if (card.kind === 'overview') content = this.overview();
+      if (this.loading) content = this.skeleton();
+      else if (card.kind === 'overview') content = this.overview();
       else if (card.kind === 'mail') content = this.mail(card);
       else if (card.kind === 'invitation') content = this.invitation(card);
       else if (card.kind === 'weather') content = this.weather(card);
       else content = this.notification(card);
-      this.el.innerHTML = `<section class="dg-slide dg-kind-${esc(card.kind)}" aria-live="polite">${this.loading ? '<div class="dg-loading">Собираю дайджест…</div>' : content}
-        <span class="dg-progress" aria-hidden="true"><i></i></span>
-        <div class="dg-dots" aria-label="Страницы дайджеста">${cards.map((c, i) => `<button type="button" class="dg-dot ${i === this.slide ? 'on' : ''}" data-page="${i}" aria-label="${i + 1} из ${cards.length}" aria-pressed="${i === this.slide}"></button>`).join('')}</div></section>`;
-      this.el.querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => this.show(+b.dataset.page)));
+      const kind = card.key.startsWith('notice:') ? 'notice' : card.kind;
+      this.el.innerHTML = `<section class="dg-slide dg-kind-${esc(kind)} ${animate ? (this.dir < 0 ? 'dg-enter-up' : 'dg-enter') : ''}" aria-live="polite">${content}</section>
+        ${cards.length > 1 ? `<div class="dg-dots" role="tablist" aria-label="Карточки дайджеста">${cards.map((c, n) => `<button type="button" role="tab" class="dg-dot ${n === i ? 'on' : ''}" data-page="${n}" aria-label="${n + 1} из ${cards.length}" aria-selected="${n === i}"></button>`).join('')}</div>` : ''}`;
+      this.dir = 1;
+      this.syncDot();
+      this.el.querySelectorAll('.dg-avatar img').forEach((img) => { img.onerror = () => { const a = img.parentElement, i = document.createElement('i'); i.textContent = a.dataset.initials || ''; img.replaceWith(i); }; });
+      this.el.querySelectorAll('[data-page]').forEach((b) => b.addEventListener('click', () => this.show(+b.dataset.page)));
       this.el.querySelector('.dg-open-mail')?.addEventListener('click', () => Bridge.post({ type: 'openMail' }));
       this.el.querySelector('.dg-pick-city')?.addEventListener('click', () => Bridge.post({ type: 'pickDigestCity' }));
-      this.el.querySelector('.dg-accept-invite')?.addEventListener('click', (e) => { e.currentTarget.disabled = true; Bridge.post({ type: 'digestAction', action: 'acceptInvite', id: card.id }); });
-      this.el.querySelector('.dg-open-notice')?.addEventListener('click', () => Bridge.post({ type: 'digestAction', action: 'openNotification', ...card }));
+      this.el.querySelector('.dg-accept-invite')?.addEventListener('click', (e) => {
+        e.currentTarget.disabled = true;
+        e.currentTarget.textContent = 'Принимаю…';
+        Bridge.post({ type: 'digestAction', action: 'acceptInvite', id: card.id });
+        this.reloadSoon();
+      });
+      const { key, ...notice } = card;
+      this.el.querySelector('.dg-open-notice')?.addEventListener('click', () => {
+        Bridge.post({ type: 'digestAction', action: 'openNotification', ...notice });
+        this.dismiss(card);
+      });
+      this.el.querySelector('.dg-mark-read')?.addEventListener('click', () => {
+        Bridge.post({ type: 'digestAction', action: 'markRead', id: card.id });
+        this.dismiss(card);
+      });
+    }
+
+    /** Прочитанное уведомление сразу уходит из стопки, затем данные перечитываются с сервера. */
+    dismiss(card) {
+      if (this.data?.notifications) {
+        const list = this.data.notifications, at = list.findIndex((n) => n.id === card.id);
+        this.data.notifications = list.filter((n) => n.id !== card.id);
+        const next = this.data.notifications[Math.min(at, this.data.notifications.length - 1)];
+        this.key = next ? 'notice:' + next.id : 'overview';
+        this.render(true);
+      }
+      this.reloadSoon();
+    }
+
+    /** После действия карточка должна исчезнуть — перечитываем данные, когда сервер ответит. */
+    reloadSoon() {
+      clearTimeout(this.reloadTimer);
+      this.reloadTimer = setTimeout(() => this.load(false), 1500);
     }
 
     destroy() {
       ++this.serial;
-      clearInterval(this.slideTimer);
+      clearTimeout(this.slideTimer);
       clearInterval(this.refreshTimer);
+      clearTimeout(this.reloadTimer);
       this.el = null;
     }
   }
@@ -684,7 +844,7 @@
       title: 'Дайджест', desc: 'Ваш день, задачи, почта и уведомления с саммари ИИ', w: 12, h: 5, min: [7, 4],
       render(body, w, ctx) {
         if (!body.digest) body.digest = new DigestView(body, ctx);
-        else body.digest.ctx = ctx;
+        else { body.digest.ctx = ctx; body.digest.render(false); }
       },
       settings(w, ctx) {
         return [
@@ -913,6 +1073,9 @@
     },
   };
 
+  /** Заголовок виджета: у своей схемы — её собственное название («Задачи», «SQL»), а не название вида. */
+  const titleOf = (w) => (w.kind === 'custom' && w.config && window.SaturnCustomWidgets?.title?.(w)) || KINDS[w.kind].title;
+
   // MARK: - Блок
 
   class Polygon {
@@ -1052,7 +1215,13 @@
           node.observer = o;
           this.observers.push(o);
         },
-        rerender: () => { const body = node.querySelector('.wg-body'); KINDS[w.kind].render(body, w, this.ctx(w, node)); node.dataset.color = w.color || ''; },
+        rerender: () => {
+          const body = node.querySelector('.wg-body');
+          KINDS[w.kind].render(body, w, this.ctx(w, node));
+          node.dataset.color = w.color || '';
+          const title = node.querySelector('.wg-title');
+          if (title) title.textContent = titleOf(w);
+        },
         pickPage: (anchor) => pagePicker(anchor, {
           title: 'Страница в виджете',
           onPick: (p) => { w.page = p.id; this.ctx(w, node).rerender(); this.changed(); },
@@ -1072,7 +1241,7 @@
       const sub = !(w.kind in PROJECT_KINDS) ? '' : !shown ? (PROJECT_KINDS[w.kind] ? 'Все проекты' : '') : shown !== currentProject() ? projectName(w) : '';
       node.innerHTML = `
         <div class="wg-head">
-          <span class="wg-ic">${ICON[w.kind] || ICON.metric}</span><span class="wg-title">${esc(kind.title)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}
+          <span class="wg-ic">${ICON[w.kind] || ICON.metric}</span><span class="wg-title">${esc(titleOf(w))}</span>${sub ? `<small>${esc(sub)}</small>` : ''}
           ${this.readOnly ? '' : `<button type="button" class="wg-btn wg-more" title="Настройки">${ICON.more}</button>`}
         </div>
         <div class="wg-body"></div>
