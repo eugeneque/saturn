@@ -44,6 +44,18 @@ test('записи встреч: личное пространство, стра
             { start: 9, end: 12, speaker: 'me', text: 'Понял, спасибо.' },
         ];
         await api('/v1/w/records', { kind: 'meeting', id: 'm1', data: { pageId: 'mpage', service: 'Встреча', started: Date.now() - 3_600_000, ended: Date.now() - 1_800_000, attendees: [], phrases, audio: [], summary: null, commentable: false } });
+        // Пространство «Встречи» из macOS: без типа, страница со значком 🎙️ в старом формате, записи встречи в вебе нет.
+        await api('/v1/w/records', { kind: 'space', id: 'mac', data: { name: 'Встречи' }, sort: 4 });
+        await api('/v1/w/pages/macpage', { spaceId: 'mac', title: 'Созвон с подрядчиком', icon: '🎙️', content: JSON.stringify({ blocks: [
+            { id: 'a', type: 'paragraph', data: { text: '<b>Zoom</b> · 1 декабря · 20 мин' } },
+            { id: 'b', type: 'header', data: { text: 'Саммари', level: 2 } },
+            { id: 'c', type: 'paragraph', data: { text: 'Договорились о сроках поставки.' } },
+            { id: 'd', type: 'header', data: { text: 'Поставка', level: 3 } },
+            { id: 'e', type: 'list', data: { style: 'unordered', meta: {}, items: [{ content: '<b>Олег:</b> привезём к пятнице', meta: {}, items: [] }] } },
+            { id: 'f', type: 'header', data: { text: 'Расшифровка', level: 2 } },
+            { id: 'g', type: 'paragraph', data: { text: '<b>Олег</b> <code class="inline-code">0:12</code> Привезём к пятнице.' } },
+            { id: 'h', type: 'paragraph', data: { text: '<b>Я</b> <code class="inline-code">0:20</code> Отлично.' } },
+        ] }) });
         await api('/v1/w/records', { kind: 'model', id: 'rt', data: { provider: 'custom', model: 'qwen/qwen4-max', baseURL: 'https://routerai.ru/api/v1', name: 'RouterAI' } });
 
         // Комментировать запись нельзя, пока её не упомянули.
@@ -70,13 +82,17 @@ test('записи встреч: личное пространство, стра
 
         // Перенос: запись в личном пространстве, служебное «Встречи» удалено.
         await expect.poll(async () => (await api('/v1/w/pages/mpage')).page?.spaceId ?? (await api('/v1/w/pages/mpage')).spaceId).toBe('home');
-        await expect.poll(async () => (await api('/v1/w/bootstrap')).space.map((s: any) => s.id).sort().join(',')).toBe('home,team');
+        // Служебные пространства остаются (macOS пишет в них), но скрыты: тип meetings, в переключателе их нет.
+        await expect.poll(async () => (await api('/v1/w/pages/macpage')).page?.spaceId ?? (await api('/v1/w/pages/macpage')).spaceId).toBe('home');
+        await expect.poll(async () => (await api('/v1/w/bootstrap')).space.find((s: any) => s.id === 'mac')?.type).toBe('meetings');
+        assert.deepEqual(await page.evaluate(async () => { const p = '/app/src/store.js'; return (await import(p)).workSpaces().map((s: any) => s.id).sort(); }), ['home', 'team']);
+        assert.equal((await api('/v1/w/bootstrap')).meeting.find((m: any) => m.pageId === 'macpage')?.source, 'macos');
 
         // Раздел «Записи»: в сайдбаре и отдельной страницей; в дереве документов записи нет.
         await page.evaluate(async () => { const p = '/app/src/workspace.js'; (await import(p)).open({ type: 'meetings' }); });
         await expect(page.locator('.recs-title')).toHaveText('Записи');
-        await expect(page.locator('.recs-row')).toHaveCount(1);
-        await expect(page.locator('.recs-row .recs-name')).toHaveText('Планёрка');
+        await expect(page.locator('.recs-row')).toHaveCount(2);
+        await expect(page.locator('.recs-row .recs-name')).toHaveText(['Созвон с подрядчиком', 'Планёрка']);
         await expect(page.locator('.sec-row', { hasText: 'Записи' })).toBeVisible();
 
         // Саммари: «Кратко» и «Подробно» с именами и датами, имя голоса подобрано, .txt расшифровки — в «Файлах».
@@ -101,6 +117,17 @@ test('записи встреч: личное пространство, стра
         const editor = page.frameLocator('iframe.editor-frame');
         await expect(editor.locator('.title')).toHaveText('Тендеры и сроки');
         await expect(editor.locator('#discussion')).toBeHidden();
+
+        // Старая страница из macOS при открытии перестраивается: «Кратко / Подробно / Файлы» и .txt из «Расшифровки».
+        await page.evaluate(async () => { const p = '/app/src/workspace.js'; (await import(p)).open({ type: 'page', id: 'macpage' }); });
+        await expect(editor.locator('.title')).toHaveText('Созвон с подрядчиком');
+        await expect.poll(async () => (await blocksOf('macpage')).filter((b: any) => b.type === 'header' && b.data.level === 2).map((b: any) => b.data.text).join(',')).toBe('Кратко,Подробно,Файлы');
+        const mac = await blocksOf('macpage');
+        assert.equal(mac[2].data.text, 'Договорились о сроках поставки.');
+        assert.equal(mac[4].data.text, 'Поставка');
+        const macFile = mac.find((b: any) => b.type === 'media' && b.data.kind === 'file');
+        const macTxt = await (await fetch(`${origin}/v1/f/${macFile.data.file}`, { headers: { authorization: `Bearer ${token}` } })).text();
+        assert.match(macTxt, /\[0:12\] Олег: Привезём к пятнице\.\n\[0:20\] Я: Отлично\./);
 
         // Упоминание в общем пространстве — предупреждение; согласились — доступ и комментарии.
         await api('/v1/w/pages/tpage', { spaceId: 'team', title: 'Проект', content: JSON.stringify({ blocks: [] }) });

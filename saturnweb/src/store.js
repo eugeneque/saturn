@@ -220,16 +220,35 @@ export function recordsSpaceId() {
   return id;
 }
 
-/** Записи встреч раньше жили в служебном пространстве «Встречи» — переносим их в личное, пустое служебное удаляем. */
+/**
+ * Записи встреч раньше жили в служебном пространстве «Встречи» (его создаёт и macOS-приложение). Страницы встреч —
+ * свои записи и страницы со значком 🎙️ из macOS — переносим в «Записи» личного пространства; страницам из macOS
+ * заводим запись встречи, чтобы они были в списке. Само пространство не удаляем — macOS найдёт его и пишет туда
+ * дальше, — а помечаем служебным: в переключателе его нет, новые страницы переедут при следующем открытии.
+ */
 let migrating = false;
+const legacyMeetingsSpace = (s) => !!s && !s.shared && !db.team.includes(s.id) && (s.type === 'meetings' || (s.name === 'Встречи' && !db.folders.some((f) => f.spaceId === s.id)));
 function migrateMeetings() {
-  const old = db.spaces.filter((s) => !s.shared && isMeetingsSpace(s));
-  if (migrating || !old.length) return;
+  if (migrating) return;
+  const own = new Set(db.meetings.map((m) => m.pageId));
+  const isMeeting = (p) => own.has(p.id) || p.icon === '🎙️';
+  const old = db.spaces.filter((s) => legacyMeetingsSpace(s) && db.pages.some((p) => p.spaceId === s.id && isMeeting(p)));
+  const untyped = db.spaces.filter((s) => legacyMeetingsSpace(s) && s.type !== 'meetings' && db.pages.filter((p) => p.spaceId === s.id).every(isMeeting));
+  if (!old.length && !untyped.length) return;
   migrating = true;
   const home = recordsSpaceId();
-  for (const s of old) for (const p of db.pages.filter((x) => x.spaceId === s.id)) savePage(p.id, { spaceId: home, folderId: null });
-  flushPages().then(() => { for (const s of old) if (!db.pages.some((p) => p.spaceId === s.id)) deleteSpace(s.id); })
-    .catch(() => {}).finally(() => { migrating = false; });
+  for (const s of old) {
+    for (const p of db.pages.filter((x) => x.spaceId === s.id && isMeeting(x))) {
+      if (!own.has(p.id)) {
+        const at = p.created || p.updated || Date.now();
+        put('meeting', { id: uid(), pageId: p.id, service: 'Встреча', started: at, ended: at, attendees: [], phrases: [], audio: [], summary: null, commentable: false, source: 'macos' });
+      }
+      savePage(p.id, { spaceId: home, folderId: null });
+    }
+  }
+  // Пространство без своих страниц — служебное: скрыто из переключателя, macOS пишет в него и дальше.
+  for (const s of untyped) if (db.pages.every((p) => p.spaceId !== s.id || isMeeting(p))) updateSpace(s.id, { type: 'meetings' });
+  flushPages().catch(() => {}).finally(() => { migrating = false; });
 }
 
 /** Пространства для переключателя: без служебного хранилища встреч. */

@@ -9,7 +9,7 @@ import { calendars, useCalendars } from './calendar/center.js';
 import { addEventSheet } from './calendar/sheets.js';
 import { detect, fallbackTitle, label as dateLabel } from './dates.js';
 import { digestData } from './digest.js';
-import { commentsLocked, grantMentionedMeetings, MeetingAskBar, MeetingDatesBar, meetingOf, MeetingVoicesBar, movePageChecked } from './meetings.js';
+import { commentsLocked, grantMentionedMeetings, upgradeLegacyPage, MeetingAskBar, MeetingDatesBar, meetingOf, MeetingVoicesBar, movePageChecked } from './meetings.js';
 import * as S from './store.js';
 import { openTask, taskIndex } from './tasks.js';
 import { accentFor, alertBox, confirmBox, html, Icon, menu, modal, relative, Spinner, toast } from './ui.js';
@@ -117,7 +117,9 @@ export function PageView({ id, bare }) {
   const reply = (rid, value) => call('reply', rid, value);
 
   async function load(supplied = null, remote = false) {
-    const doc = supplied || await S.loadPage(id).catch((e) => { toast(e.message, true); return null; });
+    let doc = supplied || await S.loadPage(id).catch((e) => { toast(e.message, true); return null; });
+    // Старая запись встречи («Саммари» / «Расшифровка») перестраивается в «Кратко / Подробно / Файлы».
+    if (!supplied && doc && meetingOf(id)) doc = (await upgradeLegacyPage(id, doc)) || doc;
     const info = S.page(id);
     // Пока страница грузилась, её могли закрыть: редактора уже нет.
     if (!doc || !info || !frame.current) return;

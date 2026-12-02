@@ -3487,3 +3487,44 @@ a.mira-source { color: var(--foreground); text-decoration: none; }
 .mira-resizing iframe { pointer-events: none; }
 .mail-close { flex: none; align-self: flex-start; margin: -4px -8px 0 2px; }
 @media (max-width: 720px) { .mira-resize, .mail-close { display: none; } }
+
+/* Живая активность записи (liveactivity.js): тёмный «остров» над пользователем в сайдбаре в обеих темах. */
+.la { --la-red: #ff3b30; --la-glow: rgba(255, 59, 48, .30); position: relative; margin: 0 0 8px; padding: 12px 12px 11px; border-radius: var(--radius-2xl); color: #fff; overflow: hidden;
+  background: radial-gradient(120% 95% at 100% 100%, var(--la-glow), transparent 62%), linear-gradient(180deg, #1f1f22, #121214);
+  border: 1px solid rgba(255, 255, 255, .08); box-shadow: 0 12px 30px -14px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .07);
+  animation: la-in var(--dur-3) var(--ease-out) both; transition: background var(--dur-3) var(--ease-out); }
+.la.paused { --la-glow: rgba(255, 255, 255, .10); }
+.la-work { --la-glow: rgba(10, 132, 255, .32); }
+.la-done { --la-glow: rgba(48, 209, 88, .26); }
+.la-wave { display: block; width: 100%; height: 44px; margin: 2px 0 8px; }
+.la-row { display: flex; align-items: center; gap: 7px; }
+.la-info { flex: 1; min-width: 0; }
+.la-tag { display: flex; align-items: center; gap: 6px; font: 500 var(--text-2xs) var(--mono); letter-spacing: .12em; text-transform: uppercase; color: rgba(255, 255, 255, .62); }
+.la-tag .svg-i { color: #64d2ff; }
+.la-muted { letter-spacing: .04em; text-transform: none; color: #ffd60a; }
+.la-dot { width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--la-red); box-shadow: 0 0 8px var(--la-red); animation: pulse 1.6s ease-in-out infinite; flex: none; }
+.la-dot.off { background: rgba(255, 255, 255, .55); box-shadow: none; animation: none; }
+.la-dot.ok { background: #30d158; box-shadow: 0 0 8px #30d158; animation: none; }
+.la-time { font: 600 var(--text-xl) var(--sans); font-variant-numeric: tabular-nums; letter-spacing: -.01em; margin-top: 3px; white-space: nowrap; }
+.la-title { font: 600 var(--text-base) var(--sans); margin-top: 3px; }
+.la-btn { flex: none; width: 34px; height: 34px; border: 0; border-radius: var(--radius-full); display: flex; align-items: center; justify-content: center; cursor: pointer;
+  background: rgba(255, 255, 255, .11); color: #fff; transition: transform var(--dur-1) var(--ease-out), background var(--dur-1), box-shadow var(--dur-2); }
+.la-btn:hover { background: rgba(255, 255, 255, .2); }
+.la-btn:active { transform: scale(.9); }
+.la-btn:focus-visible { outline: 2px solid #64d2ff; outline-offset: 2px; }
+.la-btn.on { background: #fff; color: #111; }
+.la-stop { width: 11px; height: 11px; border-radius: var(--radius-xs); background: #fff; }
+.la-main { width: 40px; height: 40px; background: var(--la-red); box-shadow: 0 0 0 4px rgba(255, 59, 48, .18), 0 8px 20px -6px rgba(255, 59, 48, .8); }
+.la-main:hover { background: #ff5147; }
+.paused .la-main { background: #fff; color: #111; box-shadow: 0 0 0 4px rgba(255, 255, 255, .12); }
+.la-open { flex: 1; width: auto; gap: 6px; padding: 0 13px; font: 600 var(--text-sm) var(--sans); background: #fff; color: #111; }
+.la-actions { margin-top: 10px; }
+.la-done .la-title { margin: 4px 0 0; }
+.la-open:hover { background: #e9e9ec; }
+.la-note { font-size: var(--text-sm); color: rgba(255, 255, 255, .86); margin: 7px 0 10px; line-height: 1.35; }
+.la-bar { height: 4px; border-radius: var(--radius-full); background: rgba(255, 255, 255, .12); overflow: hidden; }
+.la-bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, #0a84ff, #64d2ff); transition: width var(--dur-3) var(--ease-out); }
+.la-bar.busy i { width: 35%; animation: la-busy 1.4s var(--ease-in-out) infinite; }
+@keyframes la-in { from { opacity: 0; transform: translateY(8px) scale(.97); } }
+@keyframes la-busy { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+@media (prefers-reduced-motion: reduce) { .la, .la-dot, .la-bar.busy i { animation: none; } }

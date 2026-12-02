@@ -77,7 +77,16 @@ export const recorder = {
   phase: 'idle', // idle | recording | processing
   started: 0,
   note: '',
+  /** Доля готовности расшифровки (0…1), пока она идёт; null — неизвестно. */
+  progress: null,
   tracks: [],
+  /** Пауза: с какого момента и сколько всего стояли. */
+  pausedAt: 0,
+  pausedTotal: 0,
+  /** Микрофон выключен — пишется только звук встречи. */
+  muted: false,
+  /** Готовая запись: страница и когда закончили — живая активность показывает «Готово». */
+  done: null,
 };
 const listeners = new Set();
 const emit = () => listeners.forEach((fn) => fn({}));
@@ -85,6 +94,29 @@ export function useRecorder() {
   const [, set] = useState(0);
   useEffect(() => { listeners.add(set); return () => listeners.delete(set); }, []);
   return recorder;
+}
+
+/** Сколько длится запись без пауз, мс. */
+export const elapsed = () => !recorder.started ? 0 : (recorder.pausedAt || Date.now()) - recorder.started - recorder.pausedTotal;
+
+// Уровень звука для волны: обе дорожки в один анализатор, звук никуда не выводится.
+let audio = null, analyser = null, levelBuf = null;
+function listen(streams) {
+  try {
+    audio = new (window.AudioContext || window.webkitAudioContext)();
+    analyser = audio.createAnalyser();
+    analyser.fftSize = 512;
+    levelBuf = new Uint8Array(analyser.fftSize);
+    for (const s of streams) if (s.getAudioTracks().length) audio.createMediaStreamSource(s).connect(analyser);
+  } catch { audio = analyser = null; }
+}
+/** Громкость сейчас, 0…1 (RMS по обеим дорожкам). Без анализатора — 0. */
+export function level() {
+  if (!analyser || recorder.pausedAt) return 0;
+  analyser.getByteTimeDomainData(levelBuf);
+  let sum = 0;
+  for (const v of levelBuf) { const x = (v - 128) / 128; sum += x * x; }
+  return Math.min(1, Math.sqrt(sum / levelBuf.length) * 4);
 }
 
 function recordStream(stream, speaker) {
@@ -112,26 +144,53 @@ export async function startRecording({ withTab = true } = {}) {
       } else toast('Звук вкладки не выбран — пишу только микрофон');
     } catch { /* человек отказался делиться — пишем только микрофон */ }
   }
-  recorder.started = Date.now();
-  recorder.phase = 'recording';
+  listen(recorder.tracks.map((t) => t.stream));
+  Object.assign(recorder, { started: Date.now(), pausedAt: 0, pausedTotal: 0, muted: false, done: null, progress: null, phase: 'recording' });
   emit();
 }
 
+/** Пауза и продолжение: обе дорожки останавливаются вместе, время паузы в длительность не входит. */
+export function togglePause() {
+  if (recorder.phase !== 'recording') return;
+  if (recorder.pausedAt) {
+    recorder.pausedTotal += Date.now() - recorder.pausedAt;
+    recorder.pausedAt = 0;
+    recorder.tracks.forEach((t) => t.rec.state === 'paused' && t.rec.resume());
+  } else {
+    recorder.pausedAt = Date.now();
+    recorder.tracks.forEach((t) => t.rec.state === 'recording' && t.rec.pause());
+  }
+  emit();
+}
+
+/** Выключить микрофон: в запись идёт тишина вместо вашего голоса, звук встречи пишется дальше. */
+export function toggleMute() {
+  if (recorder.phase !== 'recording') return;
+  recorder.muted = !recorder.muted;
+  recorder.tracks.filter((t) => t.speaker === 'me').forEach((t) => t.stream.getAudioTracks().forEach((x) => { x.enabled = !recorder.muted; }));
+  emit();
+}
+
+/** Закрыть «Готово» в живой активности. */
+export function dismissDone() { recorder.done = null; emit(); }
+
 export async function stopRecording() {
   if (recorder.phase !== 'recording') return;
+  if (recorder.pausedAt) { recorder.pausedTotal += Date.now() - recorder.pausedAt; recorder.pausedAt = 0; }
   recorder.phase = 'processing';
   recorder.note = 'Сохраняю запись…';
   emit();
   const ended = Date.now();
-  await Promise.all(recorder.tracks.map((t) => new Promise((r) => { t.rec.onstop = r; t.rec.stop(); t.stream.getTracks().forEach((x) => x.stop()); })));
+  await Promise.all(recorder.tracks.map((t) => new Promise((r) => { t.rec.onstop = r; t.rec.state === 'inactive' ? r() : t.rec.stop(); t.stream.getTracks().forEach((x) => x.stop()); })));
+  audio?.close().catch(() => {});
+  audio = analyser = null;
+  let pageId = null;
   try {
-    await process(recorder.tracks, recorder.started, ended);
+    pageId = await process(recorder.tracks, recorder.started, ended);
   } catch (e) {
     toast(e.message, true);
   }
-  recorder.phase = 'idle';
-  recorder.note = '';
-  recorder.tracks = [];
+  Object.assign(recorder, { phase: 'idle', note: '', progress: null, tracks: [], muted: false, done: pageId ? { pageId, at: Date.now(), minutes: Math.max(1, Math.round((ended - recorder.started - recorder.pausedTotal) / 60000)) } : null });
   emit();
 }
 
@@ -144,6 +203,7 @@ async function transcribe(tracks, prompt) {
     const r = await api(`/v1/w/ai/transcribe/${job}`);
     if (r.state === 'done') return r;
     if (r.state === 'error') throw new Error(r.error);
+    recorder.progress = r.state === 'running' ? r.progress : null;
     recorder.note = r.state === 'queued' ? `Расшифровка в очереди${r.ahead ? ` (${r.ahead})` : ''}…`
       : r.state === 'preparing' ? 'Готовлю запись…' : r.state === 'voices' ? 'Различаю голоса…' : `Расшифровываю${r.engine === 'cloud' ? ' в облаке' : ''}: ${Math.round(r.progress * 100)}%`;
     emit();
@@ -209,6 +269,7 @@ async function process(tracks, started, ended) {
   await S.flushPages();
   open({ type: 'page', id: pageId });
   if (analyze) summarize(id).catch((e) => toast(`Саммари не получилось: ${e.message}`, true));
+  return pageId;
 }
 
 /** Whisper иногда зацикливается и пишет одну фразу много раз подряд — оставляем первую (как Transcriber.dropLoops в macOS). */
@@ -310,6 +371,58 @@ async function refreshTranscript(m, phrases) {
   await S.put('meeting', { ...(meetingOf(m.pageId) || m), phrases, transcript });
   if (!m.summary) await replaceSection(m.pageId, 'Подробно', detailFromPhrases(phrases, null));
   await replaceSection(m.pageId, 'Файлы', fileBlocks(transcript, m.audio || []));
+}
+
+/**
+ * Страница записи в старом формате («Саммари» / «Расшифровка» — так писали веб раньше и macOS сейчас) → новый:
+ * «Кратко» — пересказ до первого подраздела саммари, «Подробно» — подразделы (без саммари — реплики),
+ * «Файлы» — расшифровка .txt и аудио. Остальные разделы («Вопросы к встрече») сохраняются. Один раз на страницу.
+ */
+const upgrading = new Map();
+export function upgradeLegacyPage(pageId, doc) {
+  if (!upgrading.has(pageId)) upgrading.set(pageId, upgrade(pageId, doc).catch(() => null));
+  return upgrading.get(pageId);
+}
+async function upgrade(pageId, doc) {
+  const m = meetingOf(pageId);
+  if (!m || !doc) return null;
+  const blocks = parseBlocks(doc.content);
+  const plain = (t) => String(t ?? '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
+  const isH2 = (b) => b.type === 'header' && b.data?.level === 2;
+  const titles = blocks.filter(isH2).map((b) => plain(b.data.text));
+  if (titles.includes('Кратко') || !(titles.includes('Саммари') || titles.includes('Расшифровка'))) return null;
+  const parts = [{ title: null, head: null, blocks: [] }];
+  for (const b of blocks) if (isH2(b)) parts.push({ title: plain(b.data.text), head: b, blocks: [] }); else parts.at(-1).blocks.push(b);
+  const part = (t) => parts.find((x) => x.title === t)?.blocks || [];
+  const summary = part('Саммари'), transcript = part('Расшифровка');
+  const firstSub = summary.findIndex((b) => b.type === 'header');
+  let brief = (firstSub < 0 ? summary : summary.slice(0, firstSub)).filter((b) => !/Пишу саммари|Нечего пересказывать/.test(b.data?.text || ''));
+  let detail = firstSub < 0 ? [] : summary.slice(firstSub);
+  const media = transcript.filter((b) => b.type === 'media');
+  const said = transcript.filter((b) => b.type === 'paragraph' && b.data?.text);
+  if (!detail.length) detail = said.length ? said : [para('<i>Речь не распознана.</i>')];
+  if (!brief.length) brief = [para(`<i>${m.summary ? 'Пересказа нет.' : 'Саммари появится, когда его напишет модель.'}</i>`)];
+  // Дословная расшифровка: реплики записи, а у страниц из macOS — абзацы раздела «Расшифровка».
+  const title = S.title(S.page(pageId));
+  let text;
+  if (m.phrases?.length) text = transcriptText(m, title, m.phrases);
+  else {
+    const rows = said.map((b) => {
+      const mm = /^<b>(.*?)<\/b>\s*(?:<code[^>]*>(.*?)<\/code>)?\s*([\s\S]*)$/.exec(b.data.text);
+      return mm ? `${mm[2] ? `[${plain(mm[2])}] ` : ''}${plain(mm[1])}: ${plain(mm[3])}` : plain(b.data.text);
+    }).filter(Boolean);
+    text = [title, '', ...rows, ''].join('\n');
+  }
+  const name = `Расшифровка — ${title}`.replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 120) + '.txt';
+  const f = await upload(new File([text], name, { type: 'text/plain;charset=utf-8' }));
+  const file = { id: f.id, url: f.url, name, size: f.size || 0 };
+  const rest = parts.slice(1).filter((x) => x.title !== 'Саммари' && x.title !== 'Расшифровка').flatMap((x) => [x.head, ...x.blocks]);
+  const fresh = [...parts[0].blocks, header('Кратко', 2), ...brief, header('Подробно', 2), ...detail, ...rest, header('Файлы', 2), ...fileBlocks(file, []), ...media];
+  const content = toJson(fresh);
+  S.savePage(pageId, { content });
+  await S.put('meeting', { ...(meetingOf(pageId) || m), transcript: file });
+  await S.flushPages();
+  return { ...doc, content };
 }
 
 const lines = (phrases) => phrases.map((p) => `[${stamp(p.start)}] ${label(p)}: ${p.text}`);

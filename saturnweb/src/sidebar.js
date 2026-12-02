@@ -16,6 +16,7 @@ import * as S from './store.js';
 import { html, Icon, menu, modal, popover, promptBox, Toggle } from './ui.js';
 import { activeRoute, open, prune, useWorkspace } from './workspace.js';
 import { WikiTree } from './wiki.js';
+import { LiveActivity } from './liveactivity.js';
 import { SidebarUser } from './usermenu.js';
 
 const isOn = (r, type, id) => r.type === type && (id == null || r.id === id);
@@ -574,6 +575,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
     </div>
     <div class="side-bottom">
       <${FirstSteps} go=${go} />
+      <${LiveActivity} />
       <${SidebarUser} buttonRef=${customBtn} spaces=${orderedSpaces()} activeId=${act?.id} subtitle=${spaceSub}
         pickSpace=${pickSpace} newSpace=${() => newSpaceDialog(pickSpace)} />
     </div>
