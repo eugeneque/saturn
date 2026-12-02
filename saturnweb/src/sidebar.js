@@ -13,7 +13,7 @@ import { isMeetingPage } from './meetings.js';
 import { DATABASE } from './seed.js';
 import { newProjectDialog, removeFolder, spaceSettings, projectSettings, SpaceIcon } from './spacesettings.js';
 import * as S from './store.js';
-import { highlighted, html, Icon, menu, modal, Mono, popover, promptBox, Toggle } from './ui.js';
+import { html, Icon, menu, modal, popover, promptBox, Toggle } from './ui.js';
 import { activeRoute, open, prune, useWorkspace } from './workspace.js';
 import { WikiTree } from './wiki.js';
 import { SidebarUser } from './usermenu.js';
@@ -180,20 +180,12 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
   const db = S.useData();
   useWorkspace();
   const route = activeRoute();
-  const [query, setQuery] = useState('');
-  const [hits, setHits] = useState(null);
   const [collapsed, setCollapsed] = useState(() => new Set(JSON.parse(localStorage.getItem('saturn.collapsed') || '[]')));
   const [renaming, setRenaming] = useState(null);
   const [dropTarget, setDropTarget] = useState(null);
   useCalendars();
   useMail();
 
-  useEffect(() => {
-    const q = query.trim();
-    if (!q) { setHits(null); return; }
-    const t = setTimeout(() => S.search(q).then(setHits).catch(() => setHits([])), 150);
-    return () => clearTimeout(t);
-  }, [query]);
 
   // Где открыта страница, папка или пространство — то пространство и активно в сайдбаре.
   const routeSpace = route.type === 'space' ? route.id : ['folder', 'tasks', 'planning', 'docs'].includes(route.type) ? S.folder(route.id)?.spaceId : route.type === 'page' ? S.page(route.id)?.spaceId : null;
@@ -549,19 +541,9 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
         </span>
         <${Icon} name="chevrons-up-down" class="ctx-chev" />
       </button>` : null}
-      <label class="field side-search"><${Icon} name="search" style=${{ color: 'var(--muted)', fontSize: '13px' }} />
-        <input value=${query} onInput=${(e) => setQuery(e.target.value)} placeholder="Поиск" onKeyDown=${(e) => { if (e.key === 'Escape') { setQuery(''); e.target.blur(); } }} />
-        ${query ? html`<button class="icon-btn" style="width:18px;height:18px" onClick=${() => setQuery('')}><${Icon} name="x" /></button>` : html`<kbd>⌘K</kbd>`}
-      </label>
     </div>
     <div class="side-scroll">
-      ${hits ? html`<div class="side-hits">
-        <${Mono} style=${{ padding: '0 9px 6px' }}>${hits.length ? `Найдено: ${hits.length}` : 'Ничего не нашлось'}<//>
-        ${hits.map((h) => html`<button class=${'hit' + (isOn(route, 'page', h.page.id) ? ' on' : '')} onClick=${() => go({ type: 'page', id: h.page.id })}>
-          <div class="row" style="gap:6px">${h.page.icon ? html`<span>${h.page.icon}</span>` : null}<span class="ellipsis" style="font-weight:500;font-size:13px">${S.title(h.page)}</span></div>
-          ${h.snippet ? html`<div class="muted" style="font-size:11.5px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${highlighted(h.snippet)}</div>` : null}
-        </button>`)}
-      </div>` : body()}
+      ${body()}
     </div>
     <div class="side-bottom">
       <${FirstSteps} go=${go} />

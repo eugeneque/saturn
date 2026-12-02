@@ -206,6 +206,11 @@ function Reader({ m, onBack }) {
     api(`/v1/w/mail/messages/${m.id}`).then((c) => { mail.contents[m.id] = c; setContent(c); mail.markSeen(m.id); })
       .catch((e) => setError(e.message));
   }, [m.id]);
+  useEffect(() => {
+    const esc = (e) => { if (e.key === 'Escape' && !e.defaultPrevented && !e.target.closest?.('input, textarea, [contenteditable], .pop, .modal')) onBack(); };
+    addEventListener('keydown', esc);
+    return () => removeEventListener('keydown', esc);
+  }, [onBack]);
   const hasRemote = content?.html && /<img[^>]+src=["']?https?:/i.test(content.html);
   return html`<div class="mail-read">
     <div class="mail-read-head">
@@ -215,6 +220,7 @@ function Reader({ m, onBack }) {
         <div class="grow" style="min-width:0"><div class="mail-from-name ellipsis">${m.fromName || m.fromAddr}</div>
           <div class="mail-from-meta ellipsis">${m.fromName ? m.fromAddr : ''}${content?.to?.length ? `${m.fromName ? ' · ' : ''}Кому: ${content.to.map((t) => t.name || t.email).join(', ')}` : ''}</div></div>
         <span class="mail-date">${new Date(m.date).toLocaleString('ru', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} (${relative(m.date)})</span>
+        <button class="icon-btn mail-close" title="Закрыть письмо (Esc)" aria-label="Закрыть письмо" onClick=${onBack}><${Icon} name="x" /></button>
       </div>
       <h1 class="mail-subject">${m.subject || 'Без темы'}</h1>
       ${content?.attachments?.length || (hasRemote && !remote) ? html`<div class="row" style="flex-wrap:wrap;gap:6px;margin-top:12px">

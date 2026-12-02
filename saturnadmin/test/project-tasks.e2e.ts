@@ -44,7 +44,7 @@ test('project tasks stay scoped across navigation and reload', { timeout: 90_000
         await page.evaluate(() => document.fonts.ready);
 
 
-        await expect(page.getByRole('button', { name: 'Создать', exact: true })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Новая задача', exact: true })).toHaveCount(0);
         await page.locator('.proj-row').filter({ hasText: 'Тестовый проект' }).click();
         await page.locator('.pill-row').filter({ hasText: 'Задачи' }).click();
         await expect(page).toHaveURL(/#\/tasks\/project$/);
@@ -53,7 +53,7 @@ test('project tasks stay scoped across navigation and reload', { timeout: 90_000
         await expect(page.locator('.board-card')).toContainText('Только проект A');
         await expect(page.getByTitle('Проекты пространства')).toBeVisible();
         await expect(page.getByRole('button', { name: 'Все', exact: true })).toHaveCount(0);
-        await page.getByRole('button', { name: 'Создать', exact: true }).click();
+        await page.getByRole('button', { name: 'Новая задача', exact: true }).click();
         await page.getByRole('dialog', { name: 'Создание задачи' }).getByLabel('Название *').fill('Новая в A');
         await page.getByRole('dialog', { name: 'Создание задачи' }).getByRole('button', { name: 'Создать', exact: true }).click();
         await expect.poll(async () => (await api('/v1/w/bootstrap')).task.find((t: any) => t.title === 'Новая в A')?.projectId).toBe('project');

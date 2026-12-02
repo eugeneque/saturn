@@ -531,7 +531,33 @@ function Panel({ ctx, onClose }) {
   const resize = (el) => { el.style.height = 'auto'; el.style.height = Math.min(160, el.scrollHeight) + 'px'; };
   const subject = ctx.current ? oneLine(ctx.current.subject) || 'Без темы' : '';
 
-  return html`<aside class="mira-side" data-tone=${a.busy ? 'working' : a.mood} aria-label="Агент Мира">
+  // Ширину колонки тянут за левую кромку: письмо сжимается, ширина запоминается.
+  const [width, setWidth] = useState(() => { try { return +localStorage.getItem('saturn.mira.width') || 380; } catch { return 380; } });
+  const side = useRef(null);
+  const drag = (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const host = side.current?.parentElement?.getBoundingClientRect();
+    const startX = e.clientX, startW = width;
+    const max = () => Math.max(320, (host?.width || innerWidth) - 360 - 320);
+    let w = startW;
+    const move = (ev) => { w = Math.round(Math.min(max(), Math.max(320, startW + startX - ev.clientX))); setWidth(w); };
+    const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); document.body.classList.remove('mira-resizing'); try { localStorage.setItem('saturn.mira.width', String(w)); } catch { /* приватное окно */ } };
+    document.body.classList.add('mira-resizing');
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', up);
+  };
+  const nudge = (e) => {
+    const d = e.key === 'ArrowLeft' ? 24 : e.key === 'ArrowRight' ? -24 : 0;
+    if (!d) return;
+    e.preventDefault();
+    const w = Math.max(320, Math.min(1200, width + d)); setWidth(w);
+    try { localStorage.setItem('saturn.mira.width', String(w)); } catch { /* приватное окно */ }
+  };
+
+  return html`<aside ref=${side} class="mira-side" style=${{ '--mira-w': width + 'px' }} data-tone=${a.busy ? 'working' : a.mood} aria-label="Агент Мира">
+    <div class="mira-resize" role="separator" aria-orientation="vertical" aria-label="Ширина агента" tabindex="0" title="Потяните, чтобы изменить ширину"
+      onPointerDown=${drag} onDblClick=${() => { setWidth(380); try { localStorage.removeItem('saturn.mira.width'); } catch { /* */ } }} onKeyDown=${nudge}></div>
     <header class="mira-head">
       <span class="mira-head-title">Агент Мира</span>
       <span class="grow"></span>

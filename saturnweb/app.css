@@ -222,9 +222,6 @@ a { color: var(--accent); }
 .pro-card { margin: 0 12px 8px; border-radius: var(--radius-xl); overflow: hidden; border: 1px solid var(--line); background: var(--surface); cursor: pointer; display: block; text-align: left; padding: 0; width: calc(100% - 24px); }
 .pro-card .moment { height: 52px; display: flex; align-items: center; justify-content: center; font-family: var(--serif); font-size: var(--text-xl); }
 .pro-card .row { padding: 10px; font-size: var(--text-sm); color: var(--muted); }
-.hit { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 6px 9px; border-radius: var(--radius-md); }
-.hit:hover, .hit.on { background: var(--selected); }
-.hit mark { background: color-mix(in srgb, var(--accent) 18%, transparent); color: inherit; font-weight: 700; border-radius: var(--radius-xs); }
 
 /* Аватар */
 .avatar { border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #fff; font-weight: 600; flex: none; background-size: cover; background-position: center; position: relative; }
@@ -477,8 +474,6 @@ a { color: var(--accent); }
 }
 
 /* MARK: - Сайдбар: группы, скрытие, низ (как Sidebar.swift) */
-.side-search { height: 30px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--surface) 70%, transparent); margin-top: 8px; }
-.side-search kbd { font: 500 var(--text-xs) var(--sans); color: var(--faint); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 1px 5px; }
 .side-group { display: flex; align-items: center; gap: 4px; height: 26px; margin-top: 14px; margin-bottom: 2px; padding: 0 4px 0 9px; border-radius: var(--radius-md);
   font-size: var(--text-sm); font-weight: 500; color: var(--faint); cursor: default; user-select: none; }
 .side-group:hover { color: var(--muted); }
@@ -599,12 +594,9 @@ a { color: var(--accent); }
 .side-row.on, .tree-row.on { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 60%, transparent); }
 .side-row .ico, .tree-row .ico { transition: color var(--dur-2), transform var(--dur-2) var(--spring); }
 .side-row:hover .ico, .tree-row:hover .ico { transform: scale(1.08); }
-.side-scroll > *, .side-hits > * { animation: side-in var(--dur-3) var(--ease) both; }
-.side-hits > *:nth-child(2) { animation-delay: .02s; } .side-hits > *:nth-child(3) { animation-delay: .04s; } .side-hits > *:nth-child(4) { animation-delay: .06s; } .side-hits > *:nth-child(n+5) { animation-delay: .08s; }
+.side-scroll > * { animation: side-in var(--dur-3) var(--ease) both; }
 @keyframes side-in { from { opacity: 0; transform: translateY(4px); } }
 @keyframes tab-in { from { opacity: 0; transform: translateY(3px) scale(.97); } }
-.side-search { transition: border-color var(--dur-2), background-color var(--dur-2), box-shadow var(--dur-2); }
-.side-search:focus-within { background: var(--surface); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
 .side-group { transition: color var(--dur-1), background-color var(--dur-1); }
 .pro-card { transition: transform var(--dur-2) var(--spring), box-shadow var(--dur-2); }
 .pro-card:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(16,18,27,.14); }
@@ -1283,7 +1275,6 @@ body { font-size: var(--text-base); }
 .ctx-name { font-weight: 600; font-size: var(--text-base); letter-spacing: -.01em; }
 .ctx-sub { font-size: var(--text-sm); color: var(--muted); margin-top: 2px; }
 .ctx-chev { color: var(--muted); font-size: var(--text-base); flex: none; }
-.side-search { margin-top: 10px; }
 .side-scroll { padding: 4px 12px 12px; }
 .side-group { margin-top: 16px; }
 .side-scroll > .side-group:first-child { margin-top: 6px; }
@@ -2197,17 +2188,10 @@ i.c { background: var(--fc-y); } i.o { background: var(--fc-w); }
 .crumb.link:hover { background: var(--hover); color: var(--ink); }
 .crumb.last { color: var(--ink); font-weight: 600; }
 .crumb-sep { flex: none; color: var(--faint); font-size: var(--text-sm); }
-.top-search { display: inline-flex; align-items: center; gap: 8px; height: 30px; width: 190px; padding: 0 8px 0 10px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); color: var(--muted); font-size: var(--text-md); cursor: pointer; }
-.top-search:hover { border-color: color-mix(in srgb, var(--ink) 25%, var(--line)); }
-.top-search span { flex: 1; text-align: left; }
-.top-search kbd { font: 500 var(--text-xs) var(--mono); padding: 1px 5px; border-radius: var(--radius-sm); background: var(--hover); }
-.top-create { height: 30px; display: inline-flex; align-items: center; gap: 5px; padding: 0 11px; }
-@media (max-width: 900px) { .top-search span, .top-search kbd { display: none; } .top-search { width: 30px; padding: 0; justify-content: center; } }
-@media (max-width: 760px) { .top-create { display: none; } .side-toggle { display: none; } }
+@media (max-width: 760px) { .side-toggle { display: none; } }
 .docs-head .head-text { padding-left: 4px; }
 .pro-strip > span:first-child { white-space: nowrap; font-size: var(--text-base); }
 .pro-strip .pro-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; font-size: var(--text-xs); }
-.top-search { font-family: inherit; }
 
 /* Пользовательская схема: выбор вида виджета миниатюрами */
 .fmt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
@@ -2874,10 +2858,7 @@ code, kbd, pre, samp { font-family: var(--code); }
 .field input { font-size: var(--text-md); }
 .label { font-weight: 500; }
 .hint { color: var(--muted); }
-.top-search { border: 1px solid transparent !important; border-radius: var(--radius-lg) !important; background: var(--tertiary) !important; box-shadow: none;
   transition: box-shadow var(--dur-1), background-color var(--dur-1) !important; }
-.top-search:hover { box-shadow: inset 0 0 0 2px var(--border-strong); }
-.top-search kbd, kbd.kbd { border-radius: var(--radius-xs); background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow-2xs); color: var(--muted); }
 
 /* Селект (BoardUI Select): триггер — белая кнопка в рамке со стрелками справа; список — меню. */
 select.input, select.select, select.winput, select.if-input, .modal-body select.winput, .widget select.winput {
@@ -3319,7 +3300,7 @@ input[type="date"]:hover::-webkit-calendar-picker-indicator, input[type="datetim
 
 /* Агент Мира — выезжающая колонка справа. По левой кромке бежит перелив в цветах её настроения. */
 .mira-side { --m1: #6d5cff; --m2: #c084fc; --m3: #38bdf8; --m4: #f0abfc;
-  grid-row: 2; grid-column: 3; position: relative; width: 380px; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--card);
+  grid-row: 2; grid-column: 3; position: relative; width: var(--mira-w, 380px); max-width: calc(100vw - 120px); min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--card);
   animation: mira-slide .32s var(--ease-out) both; }
 .mira-side[data-tone="working"] { --m1: #3b4bff; --m2: #ff3b30; --m3: #ff9f0a; --m4: #fff4d6; }
 .mira-side[data-tone="happy"] { --m1: #14b8a6; --m2: #5ef6ff; --m3: #8cf27a; --m4: #2ee6d6; }
@@ -3371,3 +3352,12 @@ input[type="date"]:hover::-webkit-calendar-picker-indicator, input[type="datetim
   .mira-side { width: 100%; border-left: 0; }
   .mira-bubble { display: none; }
 }
+
+/* Растягивание колонки Миры за левую кромку и закрытие письма крестиком. */
+.mira-resize { position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; z-index: 3; cursor: col-resize; touch-action: none; outline: none; }
+.mira-resize::after { content: ""; position: absolute; left: 3px; top: 0; bottom: 0; width: 2px; border-radius: var(--radius-full); background: var(--accent); opacity: 0; transition: opacity var(--dur-2); }
+.mira-resize:hover::after, .mira-resize:focus-visible::after, .mira-resizing .mira-resize::after { opacity: .6; }
+.mira-resizing, .mira-resizing * { cursor: col-resize !important; user-select: none !important; }
+.mira-resizing iframe { pointer-events: none; }
+.mail-close { flex: none; align-self: flex-start; margin: -4px -8px 0 2px; }
+@media (max-width: 720px) { .mira-resize, .mail-close { display: none; } }

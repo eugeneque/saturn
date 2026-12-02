@@ -1,4 +1,4 @@
-// Главное окно: сайдбар слева (прячется ⌘\), сверху — путь, поиск, «Создать» и пользователь, ниже — содержимое. Аналог UI/AppShell.swift.
+// Главное окно: сайдбар слева (прячется ⌘\), сверху — путь до текущего места, ниже — содержимое. Аналог UI/AppShell.swift.
 import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
 import { AppsView } from './apps.js';
 import { CalendarView } from './calendar/view.js';
@@ -14,12 +14,12 @@ import { SettingsPage } from './settings.js';
 import { OverviewView } from './overview.js';
 import { ProjectSettingsPage, SpaceSettingsPage } from './spacesettings.js';
 import { Sidebar } from './sidebar.js';
-import { createTaskDialog, openTask, TasksView } from './tasks.js';
+import { TasksView } from './tasks.js';
 import { PlanningView } from './planning.js';
-import { newWikiPage, WikiArticle, WikiHome, WikiHub, wikiPath, wikiPlace, wikiTitle } from './wiki.js';
+import { WikiArticle, WikiHome, WikiHub, wikiPath, wikiPlace, wikiTitle } from './wiki.js';
 import { WhatsNewView } from './whatsnew.js';
 import * as S from './store.js';
-import { html, Icon, menu } from './ui.js';
+import { html, Icon } from './ui.js';
 import * as W from './workspace.js';
 import { enter } from './motion.js';
 
@@ -65,37 +65,12 @@ function crumbs(r) {
   return out;
 }
 
-/** Пространство, проект и папка, в которых сейчас работаем: сюда попадают новые страницы и задачи. */
-function context(r) {
-  let spaceId = S.activeSpaceId(), projectId = null, folderId = null;
-  if (r.type === 'space') spaceId = r.id;
-  else if (r.type === 'folder' || r.type === 'docs' || r.type === 'tasks' || r.type === 'planning') {
-    const f = S.folder(r.id);
-    if (f) { spaceId = f.spaceId; projectId = S.projectOf(f.id)?.id || null; folderId = r.type === 'folder' && f.type !== 'project' ? f.id : projectId; }
-  } else if (r.type === 'wikis' || r.type === 'wiki' || r.type === 'wikiPage') {
-    const w = r.type === 'wiki' ? S.wiki(r.id) : r.type === 'wikiPage' ? S.wiki(S.wikiPage(r.id)?.wikiId) : null;
-    const place = wikiPlace(r.type === 'wikis' ? r.id : w ? w.projectId || w.spaceId : '');
-    if (place) { spaceId = place.spaceId; projectId = place.projectId; folderId = place.projectId; }
-  } else if (r.type === 'page') {
-    const p = S.page(r.id);
-    if (p) { spaceId = p.spaceId; folderId = p.folderId || null; projectId = S.projectOf(folderId)?.id || null; }
-  }
-  return { spaceId, projectId, folderId };
-}
-
-/** Верхняя панель: сайдбар, путь до текущего места, быстрый поиск и «Создать», пользователь. */
-function TopBar({ onMenu, sideHidden, onToggleSide, onSearch }) {
+/** Верхняя панель: кнопка сайдбара и путь до текущего места. */
+function TopBar({ onMenu, sideHidden, onToggleSide }) {
   S.useData();
   W.useWorkspace();
   const route = W.activeRoute();
   const trail = crumbs(route);
-  const ctx = context(route);
-  const wikiNow = route.type === 'wiki' ? S.wiki(route.id) : route.type === 'wikiPage' ? S.wiki(S.wikiPage(route.id)?.wikiId) : null;
-  const create = (e) => menu(e.currentTarget, [
-    wikiNow && S.canEditWiki(wikiNow) ? { label: 'Страница вики', icon: 'library', action: () => newWikiPage(wikiNow.id, route.type === 'wikiPage' ? S.wikiPage(route.id)?.parentId ?? null : null) } : null,
-    { label: 'Страница', icon: 'file-text', action: () => W.open({ type: 'page', id: S.createPage(ctx.spaceId, ctx.folderId) }) },
-    ctx.projectId ? { label: 'Задача', icon: 'list-checks', action: () => createTaskDialog(ctx.spaceId, ctx.projectId, (data) => openTask(S.createTask(data))) } : null,
-  ].filter(Boolean), { align: 'end', width: 200 });
   return html`<div class="topbar">
     <button class="icon-btn menu-toggle" onClick=${onMenu} title="Меню"><${Icon} name="menu" /></button>
     ${sideHidden ? html`<button class="icon-btn side-toggle" onClick=${onToggleSide} title="Показать сайдбар (⌘\\)" aria-label="Показать сайдбар"><${Icon} name="panel-left" /></button>` : null}
@@ -106,8 +81,6 @@ function TopBar({ onMenu, sideHidden, onToggleSide, onSearch }) {
           : html`<span class=${'crumb' + (i === trail.length - 1 ? ' last' : '')}>${c.emoji ? html`<span>${c.emoji}</span>` : null}<span class="ellipsis">${c.title}</span></span>`}`)}
     </nav>
     <span class="grow"></span>
-    <button class="top-search" onClick=${onSearch} title="Поиск по страницам (⌘K)"><${Icon} name="search" /><span>Поиск</span><kbd>⌘K</kbd></button>
-    <button class="btn top-create" onClick=${create} aria-haspopup="menu"><${Icon} name="plus" size=${14} /> Создать</button>
   </div>`;
 }
 
@@ -194,13 +167,11 @@ export function Shell({ onTheme }) {
     return () => cancelAnimationFrame(frame);
   }, [active.type, active.id]);
 
-  const focusSearch = () => { setSide(true); hide(false); setTimeout(() => document.querySelector('.sidebar .field input')?.focus(), 50); };
-  // Горячие клавиши: ⌘K — поиск, ⌘\ — показать или скрыть сайдбар.
+  // Горячие клавиши: ⌘. — настройки, ⌘\ — показать или скрыть сайдбар.
   useEffect(() => {
     const key = (e) => {
       const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); focusSearch(); }
-      else if (mod && e.key === '.') { e.preventDefault(); W.activeRoute().type === 'settings' ? W.closeSettings() : W.open({ type: 'settings', id: 'general' }); }
+      if (mod && e.key === '.') { e.preventDefault(); W.activeRoute().type === 'settings' ? W.closeSettings() : W.open({ type: 'settings', id: 'general' }); }
       else if (mod && e.key === '\\') { e.preventDefault(); setHidden((v) => { localStorage.setItem('saturn.sidebar', v ? '' : 'hidden'); return !v; }); }
     };
     addEventListener('keydown', key);
@@ -216,7 +187,7 @@ export function Shell({ onTheme }) {
       ${isPersonalOverview(W.activeRoute()) ? html`<div class="ov-float">
           <button class="icon-btn menu-toggle" onClick=${(e) => { e.stopPropagation(); setSide(!side); }} title="Меню"><${Icon} name="menu" /></button>
           ${hidden ? html`<button class="icon-btn" onClick=${() => hide(false)} title="Показать сайдбар (⌘\\)" aria-label="Показать сайдбар"><${Icon} name="panel-left" /></button>` : null}</div>`
-        : html`<${TopBar} onMenu=${(e) => { e.stopPropagation(); setSide(!side); }} sideHidden=${hidden} onToggleSide=${() => hide(!hidden)} onSearch=${focusSearch} />`}
+        : html`<${TopBar} onMenu=${(e) => { e.stopPropagation(); setSide(!side); }} sideHidden=${hidden} onToggleSide=${() => hide(!hidden)} />`}
       <div class="content"><${Content} /></div>
     </div>`}
   </div>`;

@@ -53,7 +53,7 @@ test('задачи как сущности: канбан командного п
 
         // Добавление задачи через модальное окно: карточка в первой колонке, запись persist-ится.
         const createTask = async (title: string, template?: string) => {
-            await page.getByRole('button', { name: 'Создать', exact: true }).click();
+            await page.getByRole('button', { name: 'Новая задача', exact: true }).click();
             const dialog = page.getByRole('dialog', { name: 'Создание задачи' });
             await dialog.getByLabel('Название *').fill(title);
             if (template) await dialog.getByLabel('Шаблон').selectOption({ label: template });
