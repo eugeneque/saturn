@@ -296,7 +296,8 @@
       onChange: editorChanged,
     });
     await editor.isReady;
-    C.configure({ list: data.comments, user: doc.user, readOnly: locked, onChange: scheduleSave });
+    // Записи встреч по умолчанию без комментариев: они включаются, когда запись упомянули или перенесли.
+    C.configure({ list: data.comments, user: doc.noComments ? null : doc.user, readOnly: locked, onChange: scheduleSave });
     releaseEditor?.();
     releaseEditor = UI.Editors.add(editor, $('editor'));
     if (!doc.readOnly) {

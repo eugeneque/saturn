@@ -364,7 +364,7 @@ function Spaces() {
 const allIds = () => SIDEBAR_ITEMS.map((i) => i.id);
 const builtin = () => [
   { id: 'all', name: 'Всё', icon: 'layout-grid', shown: allIds(), builtin: true },
-  { id: 'focus', name: 'Фокус', icon: 'kanban', shown: ['projects', 'spaces', 'wiki'], builtin: true },
+  { id: 'focus', name: 'Фокус', icon: 'kanban', shown: ['projects', 'spaces', 'wiki', 'records'], builtin: true },
   { id: 'comms', name: 'Связь', icon: 'mail', shown: ['mail', 'calendar', 'events'], builtin: true },
 ];
 const PRESET_ICONS = ['star', 'kanban', 'mail', 'calendar', 'book-open', 'users', 'sparkles', 'layout-grid', 'mic'];

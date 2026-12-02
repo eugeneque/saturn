@@ -442,7 +442,7 @@
     const load = s.load;
     s.load = async function (doc) {
       const r = await load.apply(this, arguments);
-      try { open(doc && doc.id ? String(doc.id) : '', doc && doc.focusComment); } catch (e) { console.warn(e); }
+      try { open(doc && doc.id && !doc.noComments ? String(doc.id) : '', doc && doc.focusComment); } catch (e) { console.warn(e); }
       return r;
     };
     s.__discussion = true;

@@ -9,7 +9,7 @@ import { calendars, useCalendars } from './calendar/center.js';
 import { addEventSheet } from './calendar/sheets.js';
 import { detect, fallbackTitle, label as dateLabel } from './dates.js';
 import { digestData } from './digest.js';
-import { MeetingAskBar, MeetingDatesBar, meetingOf } from './meetings.js';
+import { commentsLocked, grantMentionedMeetings, MeetingAskBar, MeetingDatesBar, meetingOf, MeetingVoicesBar, movePageChecked } from './meetings.js';
 import * as S from './store.js';
 import { openTask, taskIndex } from './tasks.js';
 import { accentFor, alertBox, confirmBox, html, Icon, menu, modal, relative, Spinner, toast } from './ui.js';
@@ -31,23 +31,6 @@ const pageIndex = () => S.db.pages.map((p) => ({
 const folderIndex = () => S.db.folders.map((f) => ({
   id: f.id, name: f.name, parent: f.parentId || '', space: f.spaceId, spaceName: S.space(f.spaceId)?.name || '', project: f.type === 'project' && !f.parentId ? '1' : '', pages: String(S.pageCount(f.id)),
 }));
-
-/**
- * Своя запись встречи, упомянутая на странице пространства, открывается его участникам (чтение и комментарии):
- * секретарь записал созвон и сослался на него на странице проекта — команда может его прочитать.
- */
-const granted = new Set();
-function grantMentionedMeetings(pageId, content) {
-  const here = S.page(pageId);
-  if (!here || here.readOnly || S.isMeetingsSpace(S.space(here.spaceId))) return;
-  const mine = new Set(S.db.meetings.map((m) => m.pageId));
-  for (const [, id] of String(content).matchAll(/#page:([\w-]+)/g)) {
-    const key = id + '/' + here.spaceId;
-    if (!mine.has(id) || granted.has(key)) continue;
-    granted.add(key);
-    S.grantMeeting(id, here.spaceId).then(() => toast('Запись встречи теперь могут читать участники пространства')).catch(() => granted.delete(key));
-  }
-}
 
 /** Обложка для редактора: у своей картинки — ссылка на файл на сервере. */
 function coverObject(json) {
@@ -136,7 +119,8 @@ export function PageView({ id, bare }) {
   async function load(supplied = null, remote = false) {
     const doc = supplied || await S.loadPage(id).catch((e) => { toast(e.message, true); return null; });
     const info = S.page(id);
-    if (!doc || !info) return;
+    // Пока страница грузилась, её могли закрыть: редактора уже нет.
+    if (!doc || !info || !frame.current) return;
     if (bare) bareFrame(frame.current);
     installPolygonMetrics(frame.current.contentWindow);
     const index = pageIndex();
@@ -147,6 +131,7 @@ export function PageView({ id, bare }) {
       readOnly: pref('locked') || !!info.readOnly, wide: pref('wide'), smallText: pref('smallText'),
       pages: index, tasks: taskIndex(), folders: folderIndex(), cover: coverObject(doc.cover), dates: S.setting('ai.dates') !== '0',
       user: { id: account.me?.user?.id || '', name: account.me?.user?.name || account.me?.user?.email || '', photo: S.setting('profile.avatar') || '' },
+      noComments: commentsLocked(id),
     });
   }
 
@@ -480,8 +465,8 @@ export function PageView({ id, bare }) {
     { label: 'Сменить значок', disabled: locked, icon: 'smile', action: () => call('pickIcon') },
     p.icon && !locked && { label: 'Убрать значок', action: () => { S.savePage(id, { icon: '' }); call('setIcon', ''); } },
     { label: 'Переместить в', icon: 'folder-input', items: S.db.spaces.flatMap((s) => [
-      { label: `${s.icon || ''} ${s.name}`, action: () => S.movePage(id, s.id, null) },
-      ...S.db.folders.filter((f) => f.spaceId === s.id).map((f) => ({ label: '    ' + S.folderPath(f.id).map((x) => x.name).join(' / '), action: () => S.movePage(id, s.id, f.id) })),
+      { label: `${s.icon || ''} ${s.name}`, action: () => movePageChecked(id, s.id, null) },
+      ...S.db.folders.filter((f) => f.spaceId === s.id).map((f) => ({ label: '    ' + S.folderPath(f.id).map((x) => x.name).join(' / '), action: () => movePageChecked(id, s.id, f.id) })),
     ]) },
     { label: 'Скопировать как Markdown', icon: 'copy', action: async () => {
       await call('flushLocal'); await S.flushPages();
@@ -535,6 +520,7 @@ export function PageView({ id, bare }) {
     </div>`}
     ${S.pageDrafts(id).map(d => html`<div class="row" style="padding:8px 14px">Есть черновик другой вкладки (${new Date(d.updated).toLocaleString('ru')}). <button class="btn small" disabled=${S.hasLocalPageChanges(id)} onClick=${() => restoreDraft(d)}>Восстановить</button> <button class="btn small" onClick=${() => S.discardPageDraft(d)}>Отбросить</button></div>`)}
     ${S.pageSaveError(id) ? html`<div class="row" style="padding:8px 14px;color:var(--danger)">Не удалось объединить правки. ${S.pageDraftSafe(id) ? 'Ваша версия сохранена в этом браузере.' : 'Локальную копию сохранить не удалось — не закрывайте вкладку.'} Можно повторить отправку или сохранить свою версию отдельной страницей. <button class="btn small" onClick=${() => S.retryPage(id)}>Повторить</button><button class="btn small" onClick=${async () => { try { await call("flushLocal"); await S.recoverPage(id); await load(null, true); } catch (e) { toast(e.message, true); } }}>Сохранить отдельной страницей</button></div>` : null}
+    ${meetingOf(id) ? html`<${MeetingVoicesBar} pageId=${id} onChanged=${() => load()} />` : null}
     <div style="flex:1;position:relative;min-height:0;display:flex">
       <iframe ref=${frame} class="editor-frame" src="editor/index.html" title="Редактор"></iframe>
       ${processing ? html`<div class="floating row" style="top:12px;left:50%;transform:translateX(-50%);padding:0 14px;height:34px;border-radius:17px">

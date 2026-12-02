@@ -1,7 +1,7 @@
 import { member } from './api.ts';
 import { all, db, one, run, tx } from './db.ts';
 import { HttpError, json, str } from './http.ts';
-import { assertPageWritable, logPageActivity, newId, pageAccess, pageRow, setting, taskNotifications, ws } from './workspace.ts';
+import { assertCommentable, assertPageWritable, logPageActivity, newId, pageAccess, pageRow, setting, taskNotifications, ws } from './workspace.ts';
 
 /**
  * Обсуждение страницы: комментарии в конце документа, ответы на них, эмодзи-реакции и уведомления об ответах.
@@ -172,6 +172,7 @@ ws.on('POST', '/v1/w/pages/:id/comments', (c) => {
     const user = member(c), pageId = str(c.params.id, 200);
     const { owner } = pageAccess(user.id, pageId);
     assertPageWritable(owner, pageId, user.id);
+    assertCommentable(owner, pageId);
     const text = textOf(c.body.text);
     let parent: string | null = null, replyTo: string | null = null, target: CommentRow | undefined;
     if (c.body.replyTo) {

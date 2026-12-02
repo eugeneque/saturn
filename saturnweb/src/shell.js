@@ -55,7 +55,7 @@ function crumbs(r) {
     }
     case 'mail': out.push({ title: 'Почта', icon: 'mail' }); break;
     case 'calendar': out.push({ title: 'Календарь', icon: 'calendar' }); break;
-    case 'meetings': out.push({ title: 'Встречи', icon: 'audio-lines' }); break;
+    case 'meetings': out.push({ title: 'Записи', icon: 'audio-lines' }); break;
     case 'apps': out.push({ title: 'Приложения', icon: 'puzzle' }); break;
     case 'mcp': out.push({ title: 'Artifact MCP', icon: 'waypoints' }); break;
     case 'pro': out.push({ title: 'Artifact Pro', icon: 'sparkles' }); break;
@@ -110,7 +110,8 @@ function Content() {
     case 'wikiPage': return html`<${WikiArticle} key=${r.id} id=${r.id} tab=${r.tab} />`;
     case 'mail': return html`<${MailView} />`;
     case 'calendar': return html`<${CalendarView} />`;
-    case 'meetings': return html`<${MeetingsView} id=${r.id} />`;
+    // Старые ссылки «Встречи → запись» (#/meetings/<id>) открывают страницу записи.
+    case 'meetings': return r.id && S.page(r.id) ? html`<${PageView} key=${r.id} id=${r.id} />` : html`<${MeetingsView} />`;
     case 'tasks': return html`<${TasksView} />`;
     case 'planning': return html`<${PlanningView} />`;
     case 'projectSettings': return html`<${ProjectSettingsPage} key=${r.id} id=${r.id} tab=${r.tab} />`;

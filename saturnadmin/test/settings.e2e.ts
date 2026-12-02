@@ -79,7 +79,7 @@ test('Настройки: устройства, пространства и пр
         await page.locator('.st-editor-foot').getByRole('button', { name: 'Применить' }).click();
         await expect(page.locator('.st-preset.sel .st-pill.on')).toBeVisible();
         const hidden = await page.evaluate(async () => { const path = '/app/src/store.js'; return (await import(path)).setting('sidebar.hidden'); });
-        assert.deepEqual(hidden.split(',').sort(), ['events', 'ext', 'projects', 'spaces', 'wiki']);
+        assert.deepEqual(hidden.split(',').sort(), ['events', 'ext', 'projects', 'records', 'spaces', 'wiki']);
         await page.reload();
         await expect(page.locator('.st-preset', { hasText: 'Почта' })).toBeVisible();
 

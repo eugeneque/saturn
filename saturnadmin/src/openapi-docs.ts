@@ -163,7 +163,7 @@ export const DOCS: Record<string, OpDoc> = {
     'GET /v1/w/pages/:id/shares': { tag: 'Публикация и доступ', summary: 'Кому открыт доступ к странице', response: obj({ shares: arr(obj({ userId: str(), name: str(), email: str() })) }) },
     'POST /v1/w/pages/:id/share': { tag: 'Публикация и доступ', summary: 'Открыть страницу пользователю по почте', body: obj({ email: str('', { format: 'email' }) }, ['email']), response: ok, errors: { 404: 'Пользователь не зарегистрирован в Artifact' } },
     'POST /v1/w/pages/:id/share/delete': { tag: 'Публикация и доступ', summary: 'Закрыть доступ пользователю', body: obj({ email: str('', { format: 'email' }) }, ['email']), response: ok },
-    'POST /v1/w/pages/:id/grant': { tag: 'Публикация и доступ', summary: 'Открыть запись встречи участникам пространства (по упоминанию)', body: obj({ spaceId: str() }, ['spaceId']), response: ok },
+    'POST /v1/w/pages/:id/grant': { tag: 'Публикация и доступ', summary: 'Открыть запись встречи участникам пространства (по упоминанию)', description: 'Участники читают запись и могут её комментировать: у записи включается флаг commentable.', body: obj({ spaceId: str() }, ['spaceId']), response: ok },
     'POST /v1/w/pages/:id/presence': { tag: 'Совместная работа', summary: 'Сообщить, в каком блоке работает пользователь', description: 'Присутствие обновляется раз в 5 секунд.' },
     'POST /v1/w/graph': { tag: 'Страницы', summary: 'Связи страниц для Graph View', body: obj({ ids: arr(str(), 'до 500 страниц') }, ['ids']), response: obj({ links: { type: 'object', additionalProperties: obj({ pages: arr(str()), tasks: arr(str()) }) } }) },
     'GET /v1/w/search': { tag: 'Страницы', summary: 'Полнотекстовый поиск по страницам', query: [{ name: 'q', description: 'Запрос, до 200 символов', required: true }], response: obj({ hits: arr(obj({ page: ref('PageMeta') })) }) },
@@ -171,7 +171,7 @@ export const DOCS: Record<string, OpDoc> = {
 
     // ───── Комментарии ─────
     'GET /v1/w/pages/:id/comments': { tag: 'Комментарии', summary: 'Ветки комментариев страницы', description: 'Комментарии хранятся отдельно от содержимого и не участвуют в слиянии.', response: obj({}, [], 'Ветки, реакции и признак прав') },
-    'POST /v1/w/pages/:id/comments': { tag: 'Комментарии', summary: 'Добавить комментарий или ответ', body: obj({ text: str(), replyTo: str('id комментария, на который отвечаете') }, ['text']), response: obj({ id: str() }) },
+    'POST /v1/w/pages/:id/comments': { tag: 'Комментарии', summary: 'Добавить комментарий или ответ', body: obj({ text: str(), replyTo: str('id комментария, на который отвечаете') }, ['text']), response: obj({ id: str() }), errors: { 403: 'Запись встречи ещё не упомянута и не перенесена — комментарии к ней выключены' } },
     'POST /v1/w/comments/:id': { tag: 'Комментарии', summary: 'Изменить свой комментарий', body: obj({ text: str() }, ['text']), response: obj({}) },
     'POST /v1/w/comments/:id/delete': { tag: 'Комментарии', summary: 'Удалить комментарий (автор или владелец страницы)', response: obj({}) },
     'POST /v1/w/comments/:id/react': { tag: 'Комментарии', summary: 'Поставить или снять эмодзи-реакцию', body: obj({ emoji: str() }, ['emoji']), response: obj({}) },

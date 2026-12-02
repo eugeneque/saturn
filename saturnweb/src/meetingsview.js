@@ -1,11 +1,11 @@
-// Раздел «Встречи»: слева — лента записей по дням, справа — запись целиком (саммари, расшифровка, «Спросить о встрече»).
-// Записи хранятся страницами в служебном пространстве «Встречи», но в дереве сайдбара их нет — только здесь.
+// Раздел «Записи» личного пространства: записи встреч по дням. Вид — как у страницы (значок, заголовок, колонка текста),
+// но вместо блоков — лента записей. Сама запись — обычная страница личного пространства: её можно переименовать,
+// упомянуть, перенести и открыть по ссылке; в дереве сайдбара она живёт в разделе «Записи».
 import { useState } from '../vendor/preact-htm.js';
-import { MeetingVoicesBar, meetingOf, startRecording, stopRecording, useRecorder } from './meetings.js';
-import { PageView } from './page.js';
+import { commentsLocked, startRecording, stopRecording, useRecorder } from './meetings.js';
 import * as S from './store.js';
 import { api } from './api.js';
-import { confirmBox, html, Icon, menu, Spinner, toast } from './ui.js';
+import { confirmBox, html, Icon, menu, promptBox, Spinner, toast } from './ui.js';
 import { open } from './workspace.js';
 
 const dayTitle = (t) => {
@@ -21,10 +21,6 @@ const minutes = (m) => Math.max(1, Math.round(((m.ended || m.started) - m.starte
 /** Записи встреч, свежие сверху; у каждой есть страница. */
 export const meetingList = () => S.db.meetings.filter((m) => S.page(m.pageId)).sort((a, b) => b.started - a.started);
 
-/**
- * Встречи — личное хранилище. Поделиться записью можно ссылкой (прочитает любой, у кого она есть)
- * или открыть её участникам общего пространства — так же, как при упоминании записи на странице.
- */
 async function copyLink(m) {
   try {
     const { token } = await api(`/v1/w/pages/${encodeURIComponent(m.pageId)}/public`, {});
@@ -33,27 +29,48 @@ async function copyLink(m) {
   } catch (e) { toast(e.message, true); }
 }
 const shareTargets = () => S.workSpaces().filter((sp) => S.spaceType(sp) === 'team');
+/** Открыть запись участникам общего пространства — с тем же предупреждением, что и при упоминании. */
 async function shareWith(m, sp) {
-  try { await S.grantMeeting(m.pageId, sp.id); toast(`Запись открыта участникам «${sp.name}»: чтение и комментарии`); }
-  catch (e) { toast(e.message, true); }
+  if (!await confirmBox(`Открыть запись участникам «${sp.name}»?`,
+    'Запись станет общедоступной: у всех участников пространства появится доступ к ней — к саммари, расшифровке и аудио, — и они смогут её комментировать.',
+    { ok: 'Открыть доступ', danger: false })) return;
+  try {
+    await S.grantMeeting(m.pageId, sp.id);
+    await S.put('meeting', { ...m, commentable: true });
+    toast(`Запись открыта участникам «${sp.name}»`);
+  } catch (e) { toast(e.message, true); }
 }
-
+async function rename(m) {
+  const title = await promptBox('Название записи', S.title(S.page(m.pageId)));
+  if (title?.trim()) { S.savePage(m.pageId, { title: title.trim() }); await S.flushPages(); }
+}
 async function removeMeeting(m) {
-  if (!await confirmBox(`Удалить запись «${S.title(S.page(m.pageId))}»?`, 'Расшифровка, саммари и аудио будут удалены без возможности восстановления.')) return;
+  if (!await confirmBox(`Удалить запись «${S.title(S.page(m.pageId))}»?`, 'Страница, расшифровка, саммари и аудио будут удалены без возможности восстановления.')) return;
   S.deletePage(m.pageId);
   S.remove('meeting', m.id);
-  open({ type: 'meetings' });
+}
+const actions = (m) => [
+  { label: 'Открыть', icon: 'file-text', action: () => open({ type: 'page', id: m.pageId }) },
+  { label: 'Переименовать', icon: 'pencil', action: () => rename(m) },
+  { label: 'Скопировать ссылку', icon: 'link', action: () => copyLink(m) },
+  ...shareTargets().map((sp) => ({ label: `Открыть участникам «${sp.name}»`, icon: 'users', action: () => shareWith(m, sp) })),
+  '-', { label: 'Удалить', icon: 'trash-2', danger: true, action: () => removeMeeting(m) },
+];
+
+/** Где запись: в «Записях» личного пространства или перенесена (тогда видно куда). */
+function place(m) {
+  const sp = S.space(S.page(m.pageId)?.spaceId);
+  if (sp && sp.id !== S.setting('meetings.space') && !S.isMeetingsSpace(sp)) return `${sp.icon || ''} ${sp.name}`.trim();
+  return '';
 }
 
-export function MeetingsView({ id }) {
+export function MeetingsView() {
   S.useData();
   const r = useRecorder();
   const [q, setQ] = useState('');
-  const [rev, setRev] = useState(0);
   const all = meetingList();
   const needle = q.trim().toLowerCase();
   const list = needle ? all.filter((m) => (S.title(S.page(m.pageId)) + ' ' + (m.summary?.summary || '') + ' ' + (m.attendees || []).join(' ')).toLowerCase().includes(needle)) : all;
-  const selected = id && meetingOf(id) ? id : null;
 
   const groups = [];
   for (const m of list) {
@@ -61,48 +78,35 @@ export function MeetingsView({ id }) {
     if (groups.at(-1)?.title !== t) groups.push({ title: t, items: [] });
     groups.at(-1).items.push(m);
   }
+  const total = all.reduce((s, m) => s + minutes(m), 0);
 
   const recordBtn = r.phase === 'recording'
-    ? html`<button class="btn small rec-on" onClick=${stopRecording}><span class="rec-dot pulse"></span>Остановить</button>`
+    ? html`<button class="btn rec-on" onClick=${stopRecording}><span class="rec-dot pulse"></span>Остановить</button>`
     : r.phase === 'processing' ? html`<span class="row muted small"><${Spinner} />${r.note}</span>`
-    : html`<button class="btn small" onClick=${() => startRecording()}><${Icon} name="mic" />Записать</button>`;
+    : html`<button class="btn primary" onClick=${() => startRecording()}><${Icon} name="mic" />Записать встречу</button>`;
 
-  return html`<div class=${'meet' + (selected ? ' reading' : '')}>
-    <div class="meet-list">
-      <div class="meet-head">
-        <div class="row"><div class="serif grow" style="font-size:26px">Встречи</div>${recordBtn}</div>
-        <div class="muted" style="font-size:12.5px;margin:4px 0 12px">${all.length ? `${all.length} ${plural(all.length)} · расшифровка и саммари` : 'Микрофон и звук вкладки со звонком'}</div>
-        <label class="field"><${Icon} name="search" style=${{ color: 'var(--muted)', fontSize: '13px' }} />
-          <input value=${q} onInput=${(e) => setQ(e.target.value)} placeholder="Поиск по встречам" /></label>
-      </div>
-      <div class="meet-items">
-        ${groups.map((g) => html`<div key=${g.title}><div class="meet-day">${g.title}</div>
-          ${g.items.map((m, n) => { const p = S.page(m.pageId); return html`<button key=${m.id} style=${{ animationDelay: Math.min(n, 8) * 25 + 'ms' }}
-            class=${'meet-item' + (selected === m.pageId ? ' on' : '')} onClick=${() => open({ type: 'meetings', id: m.pageId })}
-            onContextMenu=${(e) => { e.preventDefault(); menu(e, [{ label: 'Открыть во вкладке', action: () => open({ type: 'page', id: m.pageId }) },
-              { label: 'Скопировать ссылку на запись', action: () => copyLink(m) },
-              ...shareTargets(m).map((sp) => ({ label: `Открыть участникам «${sp.name}»`, action: () => shareWith(m, sp) })),
-              '-', { label: 'Удалить', danger: true, action: () => removeMeeting(m) }]); }}>
-            <span class="meet-ico"><${Icon} name="audio-lines" /></span>
-            <span class="grow" style="min-width:0">
-              <span class="meet-title ellipsis">${S.title(p)}</span>
-              <span class="meet-meta">${clock(m.started)} · ${minutes(m)} мин${m.service && m.service !== 'Встреча' ? ' · ' + m.service : ''}</span>
-              ${m.summary?.summary ? html`<span class="meet-snip">${m.summary.summary}</span>` : null}
-            </span>
-          </button>`; })}</div>`)}
-        ${!list.length ? html`<div class="empty-state" style="padding:48px 20px">
-          ${needle ? html`<div class="muted">Ничего не нашлось</div>` : html`<div class="meet-empty-ico"><${Icon} name="audio-lines" /></div>
-            <div style="font-weight:600;margin-bottom:4px">Записей пока нет</div>
-            <div class="muted" style="font-size:12.5px">Нажмите «Записать», когда начнётся звонок — запись появится здесь.</div>`}
-        </div>` : null}
-      </div>
-    </div>
-    <div class="meet-read">
-      ${selected ? html`<button class="btn small meet-back" onClick=${() => open({ type: 'meetings' })}><${Icon} name="chevron-left" />Все встречи</button>
-        <${MeetingVoicesBar} pageId=${selected} onChanged=${() => setRev((r) => r + 1)} />
-        <${PageView} key=${selected + ':' + rev} id=${selected} />`
-        : html`<div class="empty-state meet-placeholder"><div class="meet-empty-ico"><${Icon} name="audio-lines" /></div>
-          <div class="muted">${all.length ? 'Выберите запись слева' : 'Здесь появятся записи встреч'}</div></div>`}
+  return html`<div class="recs">
+    <div class="recs-col">
+      <div class="recs-icon">🎙️</div>
+      <div class="row recs-top"><h1 class="recs-title grow">Записи</h1>${recordBtn}</div>
+      <div class="recs-sub">${all.length ? `${all.length} ${plural(all.length)} · ${total} мин · кратко, подробно и расшифровка .txt` : 'Микрофон и звук вкладки со звонком. Запись видите только вы, пока не упомянете её или не перенесёте.'}</div>
+      ${all.length ? html`<label class="field recs-search"><${Icon} name="search" style=${{ color: 'var(--muted)', fontSize: '13px' }} />
+        <input value=${q} onInput=${(e) => setQ(e.target.value)} placeholder="Поиск по записям" /></label>` : null}
+      ${groups.map((g) => html`<section key=${g.title} class="recs-day">
+        <div class="recs-day-title">${g.title}</div>
+        ${g.items.map((m) => { const p = S.page(m.pageId), where = place(m), locked = commentsLocked(m.pageId); return html`<div key=${m.id} class="recs-row" role="button" tabIndex="0"
+          onClick=${() => open({ type: 'page', id: m.pageId })} onKeyDown=${(e) => { if (e.key === 'Enter') open({ type: 'page', id: m.pageId }); }}
+          onContextMenu=${(e) => { e.preventDefault(); menu(e, actions(m)); }}>
+          <span class="recs-ico"><${Icon} name="audio-lines" /></span>
+          <span class="recs-main">
+            <span class="recs-name ellipsis">${S.title(p)}</span>
+            <span class="recs-meta">${clock(m.started)} · ${minutes(m)} мин${m.service && m.service !== 'Встреча' ? ' · ' + m.service : ''}${where ? html` · <${Icon} name="folder-input" /> ${where}` : ''}${locked ? html` · <span title="Только вы; комментарии включатся, когда запись упомянут или перенесут"><${Icon} name="lock-keyhole" /></span>` : ''}</span>
+            ${m.summary?.summary ? html`<span class="recs-snip">${m.summary.summary}</span>` : null}
+          </span>
+          <button class="icon-btn recs-more" aria-label="Действия" onClick=${(e) => { e.stopPropagation(); menu(e.currentTarget, actions(m)); }}><${Icon} name="ellipsis" /></button>
+        </div>`; })}
+      </section>`)}
+      ${!list.length ? html`<div class="recs-empty">${needle ? 'Ничего не нашлось' : 'Записей пока нет. Нажмите «Записать встречу», когда начнётся звонок: после него здесь появится страница с кратким пересказом, подробностями и расшифровкой.'}</div>` : null}
     </div>
   </div>`;
 }

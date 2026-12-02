@@ -9,7 +9,7 @@ import { calendars, useCalendars } from './calendar/center.js';
 import { connectCalendar } from './calendar/sheets.js';
 import { FirstSteps } from './firststeps.js';
 import { mail, useMail } from './mail.js';
-import { isMeetingPage } from './meetings.js';
+import { isMeetingPage, startRecording, stopRecording, useRecorder } from './meetings.js';
 import { DATABASE } from './seed.js';
 import { newProjectDialog, removeFolder, spaceSettings, projectSettings, SpaceIcon } from './spacesettings.js';
 import * as S from './store.js';
@@ -31,6 +31,7 @@ const ITEMS = [
   { id: 'projects', group: 'projects', icon: 'kanban', title: 'Проекты' },
   { id: 'spaces', group: 'spaces', icon: 'book-open', title: 'Документация' },
   { id: 'wiki', group: 'general', icon: 'library', title: 'Wiki' },
+  { id: 'records', group: 'general', icon: 'audio-lines', title: 'Записи' },
   { id: 'ext', group: 'ext', icon: 'users', title: 'Сторонние' },
 ];
 /** Иконки на выбор при создании пространства. */
@@ -223,6 +224,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
   }
 
   const act = S.activeSpace();
+  const rec = useRecorder();
   const actTeam = S.spaceType(act) === 'team';
   const owner = S.isSpaceOwner(act);
   const limited = !!act?.projects; // участнику открыты только некоторые проекты
@@ -386,7 +388,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
     return () => removeEventListener('keydown', key);
   }, []);
   const more = (e) => menu(e.currentTarget, [
-    { label: 'Встречи', icon: 'audio-lines', action: () => go({ type: 'meetings' }) },
+    { label: 'Записи встреч', icon: 'audio-lines', action: () => go({ type: 'meetings' }) },
     { label: 'Приложения', icon: 'puzzle', action: () => go({ type: 'apps' }) },
     { label: 'Artifact MCP', icon: 'waypoints', action: () => go({ type: 'mcp' }) },
     '-',
@@ -424,6 +426,24 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
       trail: html`<button class="icon-btn sec-add" title="Добавить страницу, базу или папку" aria-label="Добавить" onClick=${(e) => addMenu(e, sp, root)}><${Icon} name="plus" /></button>`,
       children: () => html`<div class="proj-tree" ...${dropProps(root || sp, sp, root)}>
         ${empty ? html`<button class="tree-add" onClick=${(e) => addMenu(e, sp, root)}><${Icon} name="plus" /><span>Добавить страницу</span></button>` : children(sp, root, 0, { skipProjects: !ctx })}</div>`,
+    });
+  };
+
+  /** Записи встреч — раздел личного пространства: последние записи прямо в дереве, «Записать» справа. */
+  const recordsSection = () => {
+    const all = S.db.meetings.filter((m) => S.page(m.pageId)).sort((a, b) => b.started - a.started);
+    const live = rec.phase === 'recording';
+    return sectionRow({
+      id: 'records', key: 'records', icon: 'audio-lines', title: 'Записи', count: all.length,
+      on: route.type === 'meetings' || (route.type === 'page' && all.some((m) => m.pageId === route.id)),
+      onClick: () => go({ type: 'meetings' }),
+      trail: rec.phase === 'processing' ? null : html`<button class=${'icon-btn sec-add' + (live ? ' rec-on' : '')} title=${live ? 'Остановить запись' : 'Записать встречу'}
+        aria-label=${live ? 'Остановить запись' : 'Записать встречу'} onClick=${() => (live ? stopRecording() : startRecording())}><${Icon} name=${live ? 'square' : 'mic'} /></button>`,
+      children: () => html`
+        ${all.slice(0, 8).map((m) => html`<button key=${m.id} class=${'side-row sec-item' + (isOn(route, 'page', m.pageId) ? ' on' : '')} onClick=${() => go({ type: 'page', id: m.pageId })}>
+          <span class="ico"><${Icon} name="audio-lines" /></span><span class="grow ellipsis">${S.title(S.page(m.pageId))}</span></button>`)}
+        ${all.length > 8 ? html`<button class="side-row sec-item muted" onClick=${() => go({ type: 'meetings' })}><span class="ico"></span><span class="grow">Все записи · ${all.length}</span></button>` : null}
+        ${!all.length ? html`<div class="tree-empty" style="padding-left:24px">Записей пока нет</div>` : null}`,
     });
   };
 
@@ -474,6 +494,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
       <${Fold} open=${!folded().has('context')}>
         ${shows('spaces') && !limited ? docsSection() : null}
         ${shows('wiki') && !limited ? wikiSection() : null}
+        ${shows('records') && !actTeam && owner ? recordsSection() : null}
         ${navRow('space-settings', 'users', owner ? 'Настройки пространства' : 'О пространстве', 0, () => spaceSettings(act.id, actTeam ? 'members' : 'general'), false)}
       <//>`;
   };

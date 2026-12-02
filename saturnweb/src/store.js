@@ -81,6 +81,7 @@ export async function reload() {
   db.linkedPages = b.linkedPages || [];
   db.pages = [...db.pages, ...db.linkedPages.filter((lp) => !db.pages.some((p) => p.id === lp.id))];
   changed();
+  migrateMeetings();
   if ([...sync().pages.keys()].some(id => sync().busy(id))) { clearTimeout(flushTimer); flushTimer = setTimeout(flushPages, 1000); }
   if (remote.size) remoteListeners.forEach((fn) => fn(remote));
   return b;
@@ -208,6 +209,29 @@ export function isMeetingsSpace(s) {
   const pages = db.pages.filter((p) => p.spaceId === s.id);
   return !db.folders.some((f) => f.spaceId === s.id) && pages.every((p) => meetingPages.has(p.id));
 }
+/** Личное пространство, где живут записи встреч: выбранное раньше, иначе основное или первое личное; нет — создаём «Личное». */
+export function recordsSpaceId() {
+  const own = (s) => s && !s.shared && !db.team.includes(s.id) && s.type !== 'meetings' && spaceType(s) === 'personal' && !isMeetingsSpace(s);
+  const saved = space(setting('meetings.space'));
+  if (own(saved)) return saved.id;
+  const pick = [space(setting('space.active')), ...db.spaces].find(own);
+  const id = pick?.id || createSpace('Личное', '🪐', 'personal');
+  setSetting('meetings.space', id);
+  return id;
+}
+
+/** Записи встреч раньше жили в служебном пространстве «Встречи» — переносим их в личное, пустое служебное удаляем. */
+let migrating = false;
+function migrateMeetings() {
+  const old = db.spaces.filter((s) => !s.shared && isMeetingsSpace(s));
+  if (migrating || !old.length) return;
+  migrating = true;
+  const home = recordsSpaceId();
+  for (const s of old) for (const p of db.pages.filter((x) => x.spaceId === s.id)) savePage(p.id, { spaceId: home, folderId: null });
+  flushPages().then(() => { for (const s of old) if (!db.pages.some((p) => p.spaceId === s.id)) deleteSpace(s.id); })
+    .catch(() => {}).finally(() => { migrating = false; });
+}
+
 /** Пространства для переключателя: без служебного хранилища встреч. */
 export const workSpaces = () => db.spaces.filter((s) => !isMeetingsSpace(s));
 /** Создатель пространства — его администратор: настройки, участники, доступы, удаление проектов. */

@@ -804,6 +804,16 @@ function itemOwner(userId: string, kind: 'page' | 'folder', id: string): string 
     throw new HttpError(404, 'Объект не найден');
 }
 /** Доступ к странице: владелец, участник пространства или приглашённый на страницу. Приглашённый редактирует содержимое, но не управляет страницей. */
+/**
+ * Запись встречи по умолчанию не комментируют: обсуждение включается, когда её упомянули в пространстве
+ * или перенесли из «Записей» (флаг commentable в записи встречи владельца).
+ */
+export function assertCommentable(owner: string, pageId: string) {
+    const row = one<{ c: number | null }>("SELECT json_extract(data, '$.commentable') AS c FROM w_records WHERE user_id = ? AND kind = 'meeting' AND json_extract(data, '$.pageId') = ? LIMIT 1", owner, pageId);
+    // Старые записи, открытые по упоминанию до появления флага, по-прежнему можно обсуждать.
+    if (row && !row.c && !one('SELECT 1 FROM w_page_grants WHERE owner_id = ? AND page_id = ? LIMIT 1', owner, pageId)) throw new HttpError(403, 'Комментарии к записи встречи включатся, когда её упомянут на странице или перенесут в пространство');
+}
+
 export function pageAccess(userId: string, id: string): { owner: string; via: 'own' | 'space' | 'share' | 'grant' } {
     if (pageRow(userId, id)) return { owner: userId, via: 'own' };
     const members = all<{owner_id: string; space_id: string}>('SELECT owner_id, space_id FROM w_space_members WHERE user_id=?', userId);
@@ -930,7 +940,11 @@ ws.on('POST', '/v1/w/pages/:id/grant', c => {
     if (!pageRow(user.id, id)) throw new HttpError(404, 'Страница не найдена');
     if (!records(user.id, 'meeting').some((m) => m.pageId === id)) throw new HttpError(400, 'Открыть доступ по упоминанию можно только к записи встречи');
     const owner = spaceOwner(user.id, spaceId);
-    run('INSERT OR IGNORE INTO w_page_grants (owner_id, page_id, space_owner, space_id, created_at) VALUES (?, ?, ?, ?, ?)', user.id, id, owner, spaceId, Date.now());
+    tx(() => {
+        run('INSERT OR IGNORE INTO w_page_grants (owner_id, page_id, space_owner, space_id, created_at) VALUES (?, ?, ?, ?, ?)', user.id, id, owner, spaceId, Date.now());
+        // Упомянули в пространстве — участники могут обсуждать запись.
+        run("UPDATE w_records SET data = json_set(data, '$.commentable', json('true')), updated_at = ? WHERE user_id = ? AND kind = 'meeting' AND json_extract(data, '$.pageId') = ?", Date.now(), user.id, id);
+    });
     json(c.res, 200, { ok: true });
 });
 ws.on('POST', '/v1/w/pages/:id/grant/delete', c => {

@@ -11,7 +11,7 @@ import { calendars } from './calendar/center.js';
 import { addEventSheet } from './calendar/sheets.js';
 import { parse as parseDate } from './dates.js';
 import * as S from './store.js';
-import { html, Icon, Spinner, toast } from './ui.js';
+import { confirmBox, html, Icon, Spinner, toast } from './ui.js';
 import { open } from './workspace.js';
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -21,8 +21,55 @@ const para = (text) => ({ type: 'paragraph', data: { text } });
 const list = (items, checklist = false) => ({ type: 'list', data: { style: checklist ? 'checklist' : 'unordered', meta: {}, items: items.map((c) => ({ content: c, meta: checklist ? { checked: false } : {}, items: [] })) } });
 
 export const meetingOf = (pageId) => S.db.meetings.find((m) => m.pageId === pageId);
-/** Страницы записей не показываются в дереве пространств — у них свой раздел. */
-export const isMeetingPage = (pageId) => S.db.meetings.some((m) => m.pageId === pageId);
+/** Пока запись лежит в личном пространстве записей, в дереве её нет — она в разделе «Записи». Перенесённая — обычная страница. */
+export const isMeetingPage = (pageId) => {
+  const p = S.page(pageId);
+  if (!p || !S.db.meetings.some((m) => m.pageId === pageId)) return false;
+  return p.spaceId === S.setting('meetings.space') || S.isMeetingsSpace(S.space(p.spaceId));
+};
+/** Запись встречи без обсуждения: комментарии включаются, когда её упомянули или перенесли. */
+export const commentsLocked = (pageId) => { const m = meetingOf(pageId); return !!m && !m.commentable; };
+const isTeam = (sp) => !!sp && (sp.shared || S.spaceType(sp) === 'team');
+
+/** Перенос страницы: запись встречи в общее пространство — только после предупреждения; перенесённую можно комментировать. */
+export async function movePageChecked(id, spaceId, folderId = null) {
+  const m = meetingOf(id), sp = S.space(spaceId);
+  if (m && spaceId !== S.page(id)?.spaceId) {
+    if (isTeam(sp) && !await confirmBox(`Перенести запись в «${sp.name}»?`,
+      'Запись станет общедоступной в этом пространстве: все его участники получат доступ к саммари, расшифровке и аудио и смогут её комментировать.',
+      { ok: 'Перенести', danger: false })) return false;
+    if (!m.commentable) await S.put('meeting', { ...m, commentable: true });
+  }
+  S.movePage(id, spaceId, folderId);
+  return true;
+}
+
+/**
+ * Свою запись встречи упомянули на странице. В общем пространстве — сначала предупреждение: запись станет
+ * доступна его участникам; согласились — доступ открывается и запись можно комментировать. В личном — только
+ * включаются комментарии. Отказ не убирает ссылку, но участники запись не откроют.
+ */
+const asked = new Set();
+export async function grantMentionedMeetings(pageId, content) {
+  const here = S.page(pageId);
+  if (!here || here.readOnly || isMeetingPage(pageId)) return;
+  for (const [, id] of String(content).matchAll(/#page:([\w-]+)/g)) {
+    const m = meetingOf(id), key = id + '/' + here.spaceId;
+    if (!m || id === pageId || asked.has(key)) continue;
+    asked.add(key);
+    const sp = S.space(here.spaceId);
+    if (!isTeam(sp)) { if (!m.commentable) await S.put('meeting', { ...m, commentable: true }); continue; }
+    const ok = await confirmBox(`Открыть запись «${S.title(S.page(id))}» участникам «${sp.name}»?`,
+      'Запись станет общедоступной: у всех участников пространства появится доступ к ней — к саммари, расшифровке и аудио, — и они смогут её комментировать.',
+      { ok: 'Открыть доступ', danger: false });
+    if (!ok) { toast('Ссылка осталась, но участники пространства запись не откроют'); continue; }
+    try {
+      await S.grantMeeting(id, here.spaceId);
+      await S.put('meeting', { ...(meetingOf(id) || m), commentable: true });
+      toast('Запись встречи открыта участникам пространства');
+    } catch (e) { asked.delete(key); toast(e.message, true); }
+  }
+}
 
 // MARK: - Запись
 
@@ -139,8 +186,8 @@ async function process(tracks, started, ended) {
 
   const now = new Date(started);
   const meta = { service: event?.link ? new URL(event.link).hostname.replace(/^www\./, '') : 'Встреча', started, ended, calendarTitle: event?.title || null, attendees: event?.attendees || [] };
-  // Записи встреч — личное хранилище: служебное пространство, которого нет в переключателе.
-  const space = S.db.spaces.find((s) => !s.shared && S.isMeetingsSpace(s))?.id || S.createSpace('Встречи', '🎙️', 'meetings');
+  // Записи живут в личном пространстве, в его разделе «Записи».
+  const space = S.recordsSpaceId();
   const context = S.activeSpaceId();
   const when = now.toLocaleString('ru', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
   const minutes = Math.max(1, Math.round((ended - started) / 60000));
@@ -149,14 +196,18 @@ async function process(tracks, started, ended) {
   const analyze = phrases.length && S.setting('ai.meetings') !== '0' && hasModel();
   const pending = !phrases.length ? 'Нечего пересказывать.' : analyze ? 'Пишу саммари…'
     : hasModel() ? 'Анализ встреч моделью выключен в Настройках → «Автоматизация и ИИ».' : 'Саммари пишет подключённая модель — подключите её в «Приложениях».';
-  const content = [para(info), header('Саммари', 2), para(`<i>${pending}</i>`), header('Расшифровка', 2), ...transcriptBlocks(phrases, note, audio)];
-  const pageId = S.createPage(space, null, meta.calendarTitle || `${meta.service} · ${when}`, toJson(content));
+  const title = meta.calendarTitle || `${meta.service} · ${when}`;
+  const transcript = phrases.length ? await uploadTranscript({ ...meta }, title, phrases).catch(() => null) : null;
+  const content = [para(info), header('Кратко', 2), para(`<i>${pending}</i>`), header('Подробно', 2), ...detailFromPhrases(phrases, note),
+    header('Файлы', 2), ...fileBlocks(transcript, audio)];
+  const pageId = S.createPage(space, null, title, toJson(content));
   S.savePage(pageId, { icon: '🎙️' });
   const id = uid();
   // В каком пространстве записали: по нему встречу легче найти и упомянуть на страницах его проектов.
-  await S.put('meeting', { id, pageId, ...meta, spaceId: context, phrases, audio, summary: null });
+  // Комментарии выключены, пока запись не упомянули или не перенесли.
+  await S.put('meeting', { id, pageId, ...meta, spaceId: context, phrases, audio, transcript, summary: null, commentable: false });
   await S.flushPages();
-  open({ type: 'meetings', id: pageId });
+  open({ type: 'page', id: pageId });
   if (analyze) summarize(id).catch((e) => toast(`Саммари не получилось: ${e.message}`, true));
 }
 
@@ -187,6 +238,80 @@ function transcriptBlocks(phrases, note, audio) {
   return out;
 }
 
+/** Реплики подряд одного говорящего — одна. */
+function mergedTurns(phrases) {
+  const turns = [];
+  for (const p of phrases) {
+    const last = turns.at(-1);
+    if (last && label(last) === label(p)) last.text += ' ' + p.text; else turns.push({ ...p });
+  }
+  return turns;
+}
+
+/** Расшифровка дословно — текстовым файлом: шапка встречи и реплики с таймкодами. */
+export function transcriptText(meta, title, phrases) {
+  const d = new Date(meta.started);
+  const head = [title, d.toLocaleString('ru', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) +
+    ` · ${Math.max(1, Math.round(((meta.ended || meta.started) - meta.started) / 60000))} мин`];
+  const names = [...new Set(phrases.map(label))];
+  if (names.length) head.push('Говорят: ' + names.join(', '));
+  if (meta.attendees?.length) head.push('Участники по календарю: ' + meta.attendees.join(', '));
+  return [...head, '', ...mergedTurns(phrases).map((t) => `[${stamp(t.start)}] ${label(t)}: ${t.text}`), ''].join('\n');
+}
+
+async function uploadTranscript(meta, title, phrases) {
+  const name = `Расшифровка — ${title}`.replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 120) + '.txt';
+  const f = await upload(new File([transcriptText(meta, title, phrases)], name, { type: 'text/plain;charset=utf-8' }));
+  return { id: f.id, url: f.url, name, size: f.size || 0 };
+}
+
+/** В конце страницы: файл с расшифровкой и аудио дорожек. */
+function fileBlocks(transcript, audio) {
+  const out = [];
+  if (transcript) out.push({ type: 'media', data: { kind: 'file', file: transcript.url.split('/').pop(), name: transcript.name, size: transcript.size || 0, url: '', caption: 'Расшифровка дословно' } });
+  for (const a of audio || []) out.push({ type: 'media', data: { kind: 'audio', file: a.url.split('/').pop(), name: a.speaker === 'me' ? 'Я — микрофон' : 'Собеседники — звук встречи', size: 0, url: '', caption: '' } });
+  return out;
+}
+
+/** «Подробно» до саммари (или без модели): кто что сказал, с выделенными датами. */
+function detailFromPhrases(phrases, note) {
+  const out = [];
+  if (note) out.push(para(`<i>${esc(note)}</i>`));
+  if (!phrases.length) { out.push(para('<i>Речь не распознана.</i>')); return out; }
+  const names = phrases.map(label);
+  for (const t of mergedTurns(phrases)) out.push(para(`<b>${esc(label(t))}</b> <code class="inline-code">${stamp(t.start)}</code> ${highlight(t.text, names)}`));
+  return out;
+}
+
+const MONTHS = 'январ[яь]|феврал[яь]|марта?|апрел[яь]|ма[яй]|июн[яь]|июл[яь]|август[а]?|сентябр[яь]|октябр[яь]|ноябр[яь]|декабр[яь]';
+const DAYS = 'понедельник|вторник|сред[уаы]|четверг|пятниц[уаы]|суббот[уаы]|воскресенье';
+const DATE_RE = new RegExp(`(?<![\\p{L}\\d])((?:до|к|в|во|с|по|на|через)\\s+)?(\\d{1,2}(?:[.\\/]\\d{1,2}(?:[.\\/]\\d{2,4})?|\\s+(?:${MONTHS}))(?:\\s+\\d{4})?|(?:${DAYS})|завтра|послезавтра|сегодня|(?:следующ|эт)(?:ей|ую|ий|ом)\\s+недел[еию]|\\d{1,2}:\\d{2})(?![\\p{L}\\d])`, 'giu');
+
+/** Текст пункта: имена людей — жирным, даты и сроки — маркером. */
+export function highlight(text, names = []) {
+  let out = esc(text).replace(DATE_RE, (all) => `<mark class="sc-bg-yellow">${all}</mark>`);
+  const list = [...new Set(names.filter((n) => n && n !== 'Я' && !/^Собеседник/.test(n)))].sort((a, b) => b.length - a.length);
+  for (const n of list) {
+    // Имя в любом падеже: основа без окончания («Елена» → «Еленой», «Игорь» → «Игорю»).
+    const stem = n.length > 3 && /[аяьйоеы]$/i.test(n) ? n.slice(0, -1) : n;
+    const re = new RegExp(`(?<![\\p{L}>])(${stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\p{L}]{0,3})(?![\\p{L}])`, 'gu');
+    out = out.replace(re, (w, _g, at, str) => (str.lastIndexOf('<b>', at) > str.lastIndexOf('</b>', at) ? w : `<b>${w}</b>`));
+  }
+  return out;
+}
+
+/** Расшифровка изменилась (имена голосов): новый .txt и, если саммари ещё нет, «Подробно». Старые страницы — раздел «Расшифровка». */
+async function refreshTranscript(m, phrases) {
+  const doc = await S.loadPage(m.pageId).catch(() => null);
+  const blocks = doc ? parseBlocks(doc.content) : [];
+  const has = (t) => blocks.some((b) => b.type === 'header' && b.data?.level === 2 && b.data.text === t);
+  if (!has('Файлы')) { await replaceSection(m.pageId, 'Расшифровка', transcriptBlocks(phrases, null, m.audio || [])); return; }
+  const transcript = await uploadTranscript(m, S.title(S.page(m.pageId)), phrases).catch(() => m.transcript || null);
+  await S.put('meeting', { ...(meetingOf(m.pageId) || m), phrases, transcript });
+  if (!m.summary) await replaceSection(m.pageId, 'Подробно', detailFromPhrases(phrases, null));
+  await replaceSection(m.pageId, 'Файлы', fileBlocks(transcript, m.audio || []));
+}
+
 const lines = (phrases) => phrases.map((p) => `[${stamp(p.start)}] ${label(p)}: ${p.text}`);
 const NOTE_BASE = 'Расшифровка сделана автоматически, возможны ошибки распознавания — исправляй их по смыслу. ';
 /** Подсказка о говорящих — как в macOS: с голосами «Собеседник N» — один человек на всю встречу. */
@@ -201,10 +326,10 @@ function people(attendees) {
 /** Модель для встреч: выбранная в Настройках → «Автоматизация и ИИ», иначе модель по умолчанию. */
 const meetingModel = () => S.db.models.find((x) => x.id === S.setting('ai.meetingModel')) || undefined;
 
-/** «Статус: решение тестируется» — метку до двоеточия выделяем. */
-function labeled(point) {
+/** «Елена: бюджет вырос» — имя (метку) до двоеточия жирным, в остальном — даты и имена. */
+function labeledHi(point, names) {
   const i = point.indexOf(': ');
-  return i > 0 && point.slice(0, i).split(' ').length <= 3 ? `<b>${esc(point.slice(0, i))}:</b> ${esc(point.slice(i + 2))}` : esc(point);
+  return i > 0 && point.slice(0, i).split(' ').length <= 3 ? `<b>${esc(point.slice(0, i))}:</b> ${highlight(point.slice(i + 2), names)}` : highlight(point, names);
 }
 
 /** Саммари-протокол: суть, разделы по темам с фактами и цифрами, решения, задачи (попадут в задачи дашборда), сроки, открытые вопросы. */
@@ -218,16 +343,17 @@ export async function summarize(meetingId) {
     if (reviewed !== phrases) {
       phrases = reviewed;
       await S.put('meeting', { ...m, phrases });
-      await replaceSection(m.pageId, 'Расшифровка', transcriptBlocks(phrases, null, m.audio || []));
+      await refreshTranscript({ ...m, phrases }, phrases);
     }
   }
   const text = await complete(
     `Ты — опытный секретарь, ведёшь протокол рабочей встречи на русском. ${note(phrases)} ${people(m.attendees || [])} Ответь только JSON без пояснений: ` +
     '{"title": "…", "summary": "…", "sections": [{"title": "…", "time": "м:сс", "points": ["…"], "outcome": "…"}], "decisions": ["…"], ' +
     '"tasks": [{"who": "…", "what": "…", "due": "…"}], "open": ["…"], "dates": [{"when": "…", "what": "…"}]}. ' +
-    'title — название встречи 3–7 слов по сути; summary — 2–4 предложения: зачем собрались и главные итоги; ' +
+    'title — название встречи 3–7 слов по сути; summary — краткая информация по всему созвону, 4–10 предложений: зачем собрались, что обсудили, главные итоги и договорённости; ' +
     'sections — 4–8 тематических разделов в порядке обсуждения, одна тема из разных частей встречи — один раздел: title — 2–6 слов по сути, ' +
-    'time — таймкод начала темы, points — 2–6 пунктов, пункт может начинаться с метки и двоеточия («Статус: …», «Проблема: …», «План: …», «Риски: …»), ' +
+    'time — таймкод начала темы, points — 2–8 пунктов «кто что сказал»: каждый пункт начинается с имени говорящего и двоеточия («Елена: бюджет вырос на 10%», «Я: предложил перенести релиз»), ' +
+    'имя — как в расшифровке или по обращению, без имени — «Собеседник»; ' +
     'обязательно сохраняй все цифры, суммы, сроки, оценки трудозатрат, названия систем, компаний и имена; outcome — вывод раздела одной фразой, если он прозвучал, иначе пустая строка. ' +
     'decisions — до 8 решений, о которых действительно договорились (идеи и предложения — не решения, поручение — задача, а не решение). ' +
     'tasks — до 15 поручений и обещаний: who — имя ответственного, «Я» для автора записи, «Собеседник», если человек неизвестен; одно поручение нескольким людям — одна задача с именами через запятую; ' +
@@ -242,21 +368,25 @@ export async function summarize(meetingId) {
   const day = new Date(m.started);
   s.dates = (s.dates || []).map((a) => { const d = parseDate(a.when, day); return { ...a, date: d ? +d.start : null, hasTime: !!d?.hasTime }; });
   await S.put('meeting', { ...(S.db.meetings.find((x) => x.id === meetingId) || m), summary: s });
-  const blocks = [para(esc(s.summary || ''))];
+  const names = [...phrases.map(label), ...(m.attendees || []), ...s.tasks.map((t) => String(t.who || '')).flatMap((w) => w.split(/,\s*/))];
+  const brief = [para(highlight(s.summary || '', names))];
+  const blocks = [];
   for (const x of s.sections) {
-    blocks.push(header(esc(x.title), 3));
-    if (x.points?.length) blocks.push(list(x.points.map(labeled)));
-    if (x.outcome) blocks.push(para(`<b>Вывод:</b> ${esc(x.outcome)}`));
+    blocks.push(header(esc(x.title) + (x.time ? ` <code class="inline-code">${esc(x.time)}</code>` : ''), 3));
+    if (x.points?.length) blocks.push(list(x.points.map((pt) => labeledHi(pt, names))));
+    if (x.outcome) blocks.push(para(`<b>Вывод:</b> ${highlight(x.outcome, names)}`));
   }
-  if (s.decisions?.length) blocks.push(header('Решения', 3), list(s.decisions.map(esc)));
+  if (s.decisions?.length) blocks.push(header('Решения', 3), list(s.decisions.map((d) => highlight(d, names))));
   if (s.tasks?.length) blocks.push(header('Задачи', 3), list(s.tasks.map((t) => `<b>${esc(t.who)}</b> — ${esc(t.what)}${!t.due || /без срока/i.test(t.due) ? '' : ` · <i>${esc(t.due)}</i>`}`), true));
   const dated = s.dates.filter((a) => a.date);
   if (dated.length) blocks.push(header('Даты и сроки', 3), list(dated.map((a) => {
     const d = new Date(a.date);
     return `<b>${d.toLocaleDateString('ru', { day: 'numeric', month: 'long' })}${a.hasTime ? ' в ' + d.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' }) : ''}</b> — ${esc(a.what)}`;
   })));
-  if (s.questions?.length) blocks.push(header('Открытые вопросы', 3), list(s.questions.map(esc)));
-  await replaceSection(m.pageId, 'Саммари', blocks);
+  if (s.questions?.length) blocks.push(header('Открытые вопросы', 3), list(s.questions.map((q) => highlight(q, names))));
+  // Новые страницы: «Кратко» и «Подробно»; старые — всё в «Саммари».
+  if (!await replaceSection(m.pageId, 'Кратко', brief)) await replaceSection(m.pageId, 'Саммари', [...brief, ...blocks]);
+  else await replaceSection(m.pageId, 'Подробно', blocks);
   if (s.title && !m.calendarTitle) S.savePage(m.pageId, { title: s.title });
   await S.flushPages();
 }
@@ -362,7 +492,7 @@ export async function nameVoice(pageId, voice, name) {
   const clean = name.trim();
   const phrases = m.phrases.map((p) => p.voice === voice ? { ...p, name: clean || undefined } : p);
   await S.put('meeting', { ...m, phrases });
-  await replaceSection(pageId, 'Расшифровка', transcriptBlocks(phrases, null, m.audio || []));
+  await refreshTranscript({ ...m, phrases }, phrases);
 }
 
 /** Голоса над записью встречи: по клику — примеры реплик и поле для имени; потом «Пересчитать саммари». */
@@ -402,12 +532,13 @@ async function replaceSection(pageId, title, fresh) {
   const list = parseBlocks(doc.content);
   const isH2 = (b, t) => b.type === 'header' && b.data?.level === 2 && (t == null || b.data.text === t);
   const at = list.findIndex((b) => isH2(b, title));
-  if (at < 0) return;
+  if (at < 0) return false;
   let end = list.findIndex((b, i) => i > at && isH2(b));
   if (end < 0) end = list.length;
   list.splice(at + 1, end - at - 1, ...fresh);
   S.savePage(pageId, { content: toJson(list) });
   await S.flushPages();
+  return true;
 }
 
 /** Вопрос о встрече: модели — суть и расшифровка целиком (облачным моделям она помещается). */
@@ -426,7 +557,7 @@ async function keep(question, answer, pageId) {
   const list = parseBlocks(doc.content);
   const h2 = (b, t) => b.type === 'header' && b.data?.text === t;
   const fresh = !list.some((b) => h2(b, 'Вопросы к встрече'));
-  let at = list.findIndex((b) => h2(b, 'Расшифровка'));
+  let at = list.findIndex((b) => h2(b, 'Файлы') || h2(b, 'Расшифровка'));
   if (at < 0) at = list.length;
   list.splice(at, 0, ...(fresh ? [header('Вопросы к встрече', 2)] : []), para(`<b>${esc(question)}</b>`), para(esc(answer)));
   S.savePage(pageId, { content: toJson(list) });
