@@ -1,14 +1,17 @@
 /*
  * Artifact Design Tokens — единственный источник цвета, формы, типографики и движения.
- * Подключается веб-оболочкой (@import в saturnweb/app.css), редактором (editor/index.html) и админкой.
- * Три одинаковые копии: saturnweb/editor/tokens.css, saturnmacos/Resources/editor/tokens.css и
- * saturnadmin/public/tokens.css — правьте все (равенство проверяет saturnadmin/test/design-tokens.test.ts).
+ * Подключается веб-оболочкой (@import в saturnweb/app.css) и веб-редактором (editor/index.html).
+ * Пока только веб: копия редактора в saturnmacos/Resources/editor на эти токены ещё не переведена.
  *
  * Принципы: облик shadcn/ui (нейтральная шкала zinc, смысловые токены, производные радиусы, тонкие рамки вместо
  * теней) и поведение Apple HIG (один акцент для главного действия, системные цвета статусов, короткая
  * прерываемая анимация, материалы только у плавающих элементов управления, уважение «Уменьшить движение»).
  * Вне этого файла литеральные цвета, радиусы, размеры шрифта и кривые не пишем — см. test/design-tokens.test.ts.
  */
+/* Шрифт Apple — San Francisco: на устройствах Apple берётся системный SF (встраивать его лицензия не разрешает),
+   на остальных — Inter, самый близкий к нему открытый шрифт (OFL, assets/fonts/OFL-Inter.txt). */
+@font-face { font-family: Inter; src: url("../assets/fonts/InterVariable.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+
 :root {
   /* Нейтральная шкала (zinc) и поверхности. */
   --background: #F5F5F7;
@@ -56,7 +59,7 @@
   --radius-full: 999px;
 
   /* Типографика: одно семейство, шкала в духе текстовых стилей Apple для macOS. */
-  --sans: Onest, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", Inter, "Segoe UI", Roboto, sans-serif;
   --serif: var(--sans);
   --code: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
   --mono: var(--sans);

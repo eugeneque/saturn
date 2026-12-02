@@ -93,7 +93,7 @@ function App() {
   if (phase === 'onboarding') return html`<${Onboarding} onDone=${() => { applyTheme(); setPhase('ready'); }} />`;
   if (phase === 'error') return html`<${Moment} style="height:100%"><div style="height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center">
     <${SaturnMascot} size=${64} /><div class="serif" style="font-size:30px">Нет связи с <em>Artifact</em></div>
-    <div style="color:rgba(255,255,255,.6)">${error}</div><button class="gate-btn" style="width:200px" onClick=${() => location.reload()}>Повторить</button></div><//>`;
+    <div style="color:var(--muted)">${error}</div><button class="gate-btn" style="width:200px" onClick=${() => location.reload()}>Повторить</button></div><//>`;
   if (phase === 'loading') return html`<${Moment} style="height:100%"><div style="height:100%;display:flex;align-items:center;justify-content:center"><${SaturnMascot} size=${64} /></div><//>`;
   return html`<${Shell} onTheme=${applyTheme} />`;
 }

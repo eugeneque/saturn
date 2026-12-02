@@ -35,7 +35,7 @@ export function MCPView() {
     <${Moment} style="border-radius:var(--card-r);height:220px;margin-bottom:28px" corners=${['Artifact MCP', 'HTTP', 'v0.2.0']}>
       <div style="height:100%;display:flex;flex-direction:column;justify-content:center;padding:0 32px;max-width:640px">
         <${Serif} lead="Ваши агенты" italic="знают то же, что и вы." size=${34} />
-        <div style="color:rgba(255,255,255,.62);margin-top:10px">Подключите Claude Code, Codex или любого MCP-клиента — они смогут искать по базе, читать страницы и, если разрешите, записывать новые.</div>
+        <div style="color:var(--muted);margin-top:10px">Подключите Claude Code, Codex или любого MCP-клиента — они смогут искать по базе, читать страницы и, если разрешите, записывать новые.</div>
       </div><//>
     <div class="set-group">
       ${row('Доступ агентов', 'Выключите — и Artifact ответит агентам отказом', S.setting('mcp.enabled') !== '0', (v) => S.setSetting('mcp.enabled', v ? '1' : '0'))}

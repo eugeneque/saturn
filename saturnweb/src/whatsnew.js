@@ -49,7 +49,7 @@ function Keynote({ release }) {
     <div class="kn-tile kn-hero" style=${{ '--d': '0s' }}>
       <${Moment} corners=${['Artifact', dateTitle(release), '']}>
         <div class="kn-hero-body">
-          <div class="mono" style="color:rgba(255,255,255,.6)">Что нового</div>
+          <div class="mono" style="color:var(--muted)">Что нового</div>
           <div class="kn-version">Artifact <em>${release.version}</em></div>
           <div class="kn-sub">${release.title}</div>
         </div>

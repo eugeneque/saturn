@@ -268,47 +268,11 @@ export function promptBox(title, value = '', { ok = 'Сохранить', placeh
   });
 }
 
-// MARK: - Космос
+// MARK: - «Момент»
 
-/** Звёзды на canvas: мерцают и чуть сдвигаются за курсором — как SpaceView в macOS. */
-export function Stars({ density = 1 }) {
-  const ref = useRef();
-  useEffect(() => {
-    const c = ref.current, ctx = c.getContext('2d');
-    let raf, w = 0, hgt = 0, stars = [], mouse = { x: 0.5, y: 0.5 };
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const resize = () => {
-      const r = c.getBoundingClientRect(), d = devicePixelRatio || 1;
-      w = r.width; hgt = r.height;
-      c.width = w * d; c.height = hgt * d; ctx.setTransform(d, 0, 0, d, 0, 0);
-      const n = Math.round((w * hgt) / 2600 * density);
-      stars = Array.from({ length: n }, () => ({ x: Math.random() * w, y: Math.random() * hgt, r: Math.random() * 1.1 + 0.2, p: Math.random() * 6.28, s: Math.random() * 0.8 + 0.4, z: Math.random() }));
-    };
-    const move = (e) => { const r = c.getBoundingClientRect(); mouse = { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; };
-    const draw = (t) => {
-      ctx.clearRect(0, 0, w, hgt);
-      for (const s of stars) {
-        const a = 0.35 + 0.65 * Math.abs(Math.sin(s.p + t / 1000 * s.s));
-        ctx.globalAlpha = a * (0.4 + s.z * 0.6);
-        ctx.fillStyle = '#fff';
-        ctx.beginPath();
-        ctx.arc(s.x + (mouse.x - 0.5) * 10 * s.z, s.y + (mouse.y - 0.5) * 10 * s.z, s.r, 0, 6.28);
-        ctx.fill();
-      }
-      if (!reduce) raf = requestAnimationFrame(draw);
-    };
-    resize();
-    const ro = new ResizeObserver(resize); ro.observe(c);
-    c.parentElement.addEventListener('mousemove', move);
-    raf = requestAnimationFrame(draw);
-    return () => { cancelAnimationFrame(raf); ro.disconnect(); c.parentElement?.removeEventListener('mousemove', move); };
-  }, []);
-  return html`<canvas class="stars" ref=${ref}></canvas>`;
-}
-
+/** Акцентная поверхность для заставок и шапок разделов (MCP, «Что нового», загрузка). */
 export const Moment = ({ children, class: cls = '', style, corners }) => html`
   <div class=${'moment ' + cls} style=${style}>
-    <${Stars} />
     <div class="moment-body" style="height:100%">${children}</div>
     ${corners ? html`<div style="position:absolute;left:16px;right:16px;bottom:14px;display:flex;justify-content:space-between;z-index:1">
       ${corners.map((c) => html`<div class="mono">${c}</div>`)}</div>` : null}

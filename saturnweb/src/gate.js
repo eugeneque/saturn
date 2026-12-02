@@ -60,15 +60,15 @@ export function Gate({ onContinue }) {
     </div>`;
   } else if (state === 'denied') {
     form = html`<div class="gate-form">
-      ${beta === 'waiting' ? html`<div class="row" role="status" style="gap:12px;color:rgba(255,255,255,.75)"><${Spinner} /> Ожидаем одобрения доступа</div>` : null}
+      ${beta === 'waiting' ? html`<div class="row" role="status" style="gap:12px;color:var(--muted)"><${Spinner} /> Ожидаем одобрения доступа</div>` : null}
       ${beta !== 'waiting' && beta !== 'rejected' ? html`<a class="gate-btn" href=${APPLY_URL} target="_blank" style="text-decoration:none">Оставить заявку <${Icon} name="arrow-up-right" /></a>` : null}
       <button class=${'gate-btn' + (beta === 'waiting' || beta === 'rejected' ? '' : ' ghost')} onClick=${refresh} disabled=${a.busy}>${busy('Проверить снова')}</button>
       <div class="gate-links"><button class="gate-link" onClick=${switchAccount}>Войти с другой почтой</button></div>
     </div>`;
   } else if (a.phase === 'sent') {
     form = html`<div class="gate-form">
-      <div class="row" style="height:40px;color:rgba(255,255,255,.75)"><${Spinner} /> Ждём, когда вы нажмёте «Войти» в письме</div>
-      <${Mono} style=${{ color: 'rgba(255,255,255,.35)', marginTop: '6px' }}>или введите код из письма<//>
+      <div class="row" style="height:40px;color:var(--muted)"><${Spinner} /> Ждём, когда вы нажмёте «Войти» в письме</div>
+      <${Mono} style=${{ color: 'var(--faint)', marginTop: '6px' }}>или введите код из письма<//>
       <input class="gate-field" placeholder="6 цифр" inputmode="numeric" autocomplete="one-time-code" value=${code}
         onInput=${(e) => { const v = digits(e.target.value); setCode(v); if (v.length === 6) verify(v); }} onKeyDown=${(e) => e.key === 'Enter' && verify()} />
       <button class="gate-btn" onClick=${() => verify()} disabled=${a.busy || digits(code).length !== 6}>${busy('Войти по коду')}</button>
@@ -79,7 +79,7 @@ export function Gate({ onContinue }) {
     </div>`;
   } else if (savedApplication) {
     form = html`<div class="gate-form">
-      <div class="row" role="status" style="gap:12px;color:rgba(255,255,255,.75)"><${Spinner} /> Заявка отправлена · ${a.applicationEmail}</div>
+      <div class="row" role="status" style="gap:12px;color:var(--muted)"><${Spinner} /> Заявка отправлена · ${a.applicationEmail}</div>
       <button class="gate-btn" disabled=${a.busy} onClick=${() => requestLogin(a.applicationEmail)}>${busy('Подтвердить почту')}</button>
       <div class="gate-links"><button class="gate-link" onClick=${switchAccount}>Войти с другой почтой</button></div>
     </div>`;
@@ -119,7 +119,7 @@ export function Gate({ onContinue }) {
         </div>
         ${form}
         ${a.error ? html`<div>
-          <div style=${{ fontSize: '13px', color: calm ? 'rgba(255,255,255,.75)' : '#FF9A8F' }}>${a.error}</div>
+          <div style=${{ fontSize: '13px', color: calm ? 'var(--muted)' : 'var(--red)' }}>${a.error}</div>
           ${a.errorCode === 'beta_none' ? html`<a class="gate-link" href=${APPLY_URL} target="_blank" style="display:inline-block;margin-top:10px">Оставить заявку на сайте ↗</a>` : null}
         </div>` : null}
       </div>

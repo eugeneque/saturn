@@ -126,7 +126,7 @@ export function Onboarding({ onDone }) {
       <div style="margin-bottom:auto"><${SaturnMascot} size=${64} /></div>
       <${Mono} style=${{ marginBottom: '14px' }}>Шаг ${step + 1} из 3<//>
       <${Serif} lead=${titles[step][0]} italic=${titles[step][1]} tail=${titles[step][2]} size=${44} />
-      <p style="color:rgba(255,255,255,.62);font-size:14.5px;margin:16px 0 0">${story[step]}</p>
+      <p style="color:var(--muted);font-size:14.5px;margin:16px 0 0">${story[step]}</p>
     <//>
     <div class="onb-main">
       <div class="onb-body"><div>${[profileStep, spacesStep, doneStep][step]}</div></div>

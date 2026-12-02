@@ -1660,12 +1660,11 @@ button:focus-visible, [role="button"]:focus-visible, input:focus-visible, textar
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
 }
 
-/* Виджеты Polygon — единый вид в духе виджетов iOS. Один шрифт (Onest, как в веб-оболочке) для всех видов,
+/* Виджеты Polygon — единый вид в духе виджетов iOS. Один шрифт (San Francisco / Inter, как во всей веб-версии) для всех видов,
    одно скругление карточки и согласованное внутреннее: вложенная поверхность, касающаяся полей, скруглена
    на радиус карточки минус поле. Готовая сетка показывает только содержимое — без обводки и названий видов. */
-@font-face { font-family: Onest; src: url("fonts/Onest.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
 #editor .wp { --wg-r: 26px; --wg-pad: 14px; --wg-r-in: calc(var(--wg-r) - var(--wg-pad));
-  --sans: Onest, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; --mono: var(--sans); font-family: var(--sans); }
+  font-family: var(--sans); }
 #editor .wg { border-radius: var(--wg-r); background: var(--widget); border: 1px solid transparent;
   box-shadow: 0 1px 2px rgba(9,9,11,.03), 0 8px 26px rgba(9,9,11,.05); }
 #editor .wp.editing .wg { border-color: color-mix(in srgb, var(--wp) 28%, transparent); }
