@@ -6,7 +6,7 @@
 // Модель — та же, что у остального ИИ в вебе (ai.js → /v1/w/ai/complete или Ollama).
 import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
 import { api } from './api.js';
-import { complete, hasModel } from './ai.js';
+import { complete, defaultModel, hasModel, modelTitle } from './ai.js';
 import { open } from './workspace.js';
 import { html, Icon, initials, relative } from './ui.js';
 
@@ -396,7 +396,7 @@ function ComposerLoader({ active, children }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const rx = Math.min(22, box.h / 2);
+  const rx = Math.min(14, box.h / 2); // = var(--radius-xl)
   const per = Math.max(1, 2 * (box.w + box.h) - 8 * rx + 2 * Math.PI * rx);
   const band = (120 / 360) * 100;
   const layer = (width, blur, opacity, len, back) => html`<rect x="0" y="0" width=${box.w} height=${box.h} rx=${rx} pathLength="100" fill="none"
@@ -506,10 +506,11 @@ function Turn({ turn, ctx, last }) {
 }
 
 const SUGGEST = {
-  letter: ['Кратко перескажи письмо', 'Что от меня хотят и к какому сроку?', 'Набросай вежливый ответ', 'Есть ли связанные письма?'],
-  box: ['Что важного во входящих?', 'Какие письма ждут моего ответа?', 'Сгруппируй письма по темам', 'Что пришло за последние сутки?'],
+  letter: [['file-text', 'Кратко перескажи письмо'], ['clock', 'Что от меня хотят и к какому сроку?'], ['reply', 'Набросай вежливый ответ'], ['search', 'Есть ли связанные письма?']],
+  box: [['sparkles', 'Что важного во входящих?'], ['reply', 'Какие письма ждут моего ответа?'], ['list-filter', 'Сгруппируй письма по темам'], ['clock', 'Что пришло за последние сутки?']],
 };
 
+/** Выезжающая справа колонка «Агент Мира»: пустой разговор — Мира, вопрос и подсказки внизу, над полем ввода. */
 function Panel({ ctx, onClose }) {
   const a = useAgent();
   const [text, setText] = useState('');
@@ -517,46 +518,50 @@ function Panel({ ctx, onClose }) {
   const input = useRef(null);
   const scope = ctx.current ? 'letter' : 'box';
   const last = a.turns[a.turns.length - 1];
+  const model = defaultModel();
   useEffect(() => { input.current?.focus(); }, []);
   useEffect(() => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight; }, [a.turns.length, last?.steps.length, last?.answer, last?.sources.length, last?.error]);
   const send = (q) => {
     q = (q ?? text).trim();
     if (!q || a.busy) return;
     setText('');
+    if (input.current) input.current.style.height = '';
     run(q, ctx);
   };
-  const resize = (el) => { el.style.height = 'auto'; el.style.height = Math.min(140, el.scrollHeight) + 'px'; };
+  const resize = (el) => { el.style.height = 'auto'; el.style.height = Math.min(160, el.scrollHeight) + 'px'; };
   const subject = ctx.current ? oneLine(ctx.current.subject) || 'Без темы' : '';
 
-  return html`<section class="mira-panel" data-tone=${a.busy ? 'working' : a.mood} role="dialog" aria-label="Агент Мира">
+  return html`<aside class="mira-side" data-tone=${a.busy ? 'working' : a.mood} aria-label="Агент Мира">
     <header class="mira-head">
-      <${Mira} mood=${a.mood} size=${34} />
-      <div class="mira-head-text"><div class="mira-title">Агент Мира</div>
-        <div class="mira-context ellipsis">${ctx.current ? html`<${Icon} name="mail-open" /> Письмо «${clip(subject, 40)}»` : html`<${Icon} name="inbox" /> ${ctx.title} · ${ctx.list.length} ${plural(ctx.list.length, 'письмо', 'письма', 'писем')}`}</div></div>
-      ${a.turns.length ? html`<button class="icon-btn" title="Новый разговор" disabled=${a.busy} onClick=${() => { a.turns = []; emit(); }}><${Icon} name="refresh-cw" /></button>` : null}
-      <button class="icon-btn" title="Свернуть" onClick=${onClose}><${Icon} name="x" /></button>
+      <span class="mira-head-title">Агент Мира</span>
+      <span class="grow"></span>
+      ${a.turns.length ? html`<button class="icon-btn" title="Новый разговор" disabled=${a.busy} onClick=${() => { a.turns = []; emit(); }}><${Icon} name="plus" /></button>` : null}
+      <button class="icon-btn" title="Закрыть" onClick=${onClose}><${Icon} name="x" /></button>
     </header>
     <div class="mira-scroll" ref=${scroller}>
       ${!a.turns.length ? html`<div class="mira-hello">
-        <div class="mira-hello-title">${ctx.current ? 'Разберу это письмо' : 'Спросите меня о почте'}</div>
-        <div class="mira-hello-text">${ctx.current
-          ? 'Перескажу, найду сроки и просьбы, подниму переписку и помогу с ответом.'
-          : `Я вижу «${ctx.title}»: ${ctx.list.length} ${plural(ctx.list.length, 'письмо', 'письма', 'писем')}. Откройте письмо — разберу и его.`}</div>
-        ${hasModel() ? html`<div class="mira-suggest">${SUGGEST[scope].map((s) => html`<button class="mira-chip" onClick=${() => send(s)}><${Icon} name="sparkles" />${s}</button>`)}</div>`
+        <${Mira} mood=${a.mood} size=${52} />
+        <div class="mira-hello-title">${ctx.current ? 'Разобрать это письмо?' : 'Чем помочь с почтой?'}</div>
+        ${hasModel() ? html`<div class="mira-suggest">${SUGGEST[scope].map(([icon, s]) => html`<button class="mira-suggest-row" onClick=${() => send(s)}><${Icon} name=${icon} /><span>${s}</span></button>`)}</div>`
           : html`<div class="mira-error"><${Icon} name="triangle-alert" /> Мире нужна модель ИИ. <button class="btn small" onClick=${() => open({ type: 'apps' })}>Подключить в «Приложениях»</button></div>`}
-      </div>` : a.turns.map((t, i) => html`<${Turn} key=${i} turn=${t} ctx=${ctx} last=${i === a.turns.length - 1} />`)}
+      </div>` : html`<div class="mira-turns">${a.turns.map((t, i) => html`<${Turn} key=${i} turn=${t} ctx=${ctx} last=${i === a.turns.length - 1} />`)}</div>`}
     </div>
     <div class="mira-foot">
       <${ComposerLoader} active=${a.busy}>
-        <textarea ref=${input} rows="1" class="mira-input" placeholder=${ctx.current ? 'Спросите о письме…' : 'Спросите о почте…'} value=${text}
+        <textarea ref=${input} rows="2" class="mira-input" placeholder=${ctx.current ? 'Спросите Миру о письме…' : 'Спросите Миру о почте…'} value=${text}
           onInput=${(e) => { setText(e.target.value); resize(e.target); }}
           onKeyDown=${(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } if (e.key === 'Escape') onClose(); }}></textarea>
-        ${a.busy ? html`<button class="mira-send stop" title="Остановить" onClick=${stop}><span></span></button>`
-          : html`<button class="mira-send" title="Спросить" disabled=${!text.trim()} onClick=${() => send()}><${Icon} name="arrow-up" /></button>`}
+        <div class="mira-composer-bar">
+          <span class="mira-scope" title=${ctx.current ? `Мира видит письмо «${subject}»` : `Мира видит «${ctx.title}»`}>
+            <${Icon} name=${ctx.current ? 'mail-open' : 'inbox'} /><span class="ellipsis">${ctx.current ? clip(subject, 28) : `${ctx.title} · ${ctx.list.length}`}</span></span>
+          <span class="grow"></span>
+          ${model ? html`<span class="mira-model ellipsis">${modelTitle(model)}</span>` : null}
+          ${a.busy ? html`<button class="mira-send stop" title="Остановить" onClick=${stop}><span></span></button>`
+            : html`<button class="mira-send" title="Спросить" disabled=${!text.trim()} onClick=${() => send()}><${Icon} name="arrow-up" /></button>`}
+        </div>
       <//>
-      <div class="mira-note">Мира читает письма только по вашему запросу и может ошибаться.</div>
     </div>
-  </section>`;
+  </aside>`;
 }
 
 // MARK: - Мира в углу почты

@@ -1,10 +1,10 @@
 // Почта: ящики и папки слева, единый список писем, письмо справа — как UI/MailView.swift и Mail/MailCenter.swift.
 // IMAP — на сервере (saturnadmin/src/mailbox.ts), только чтение; папки — локальные, только в Artifact.
 import { useEffect, useMemo, useState } from '../vendor/preact-htm.js';
-import { api, uid } from './api.js';
+import { api, store, uid } from './api.js';
 import { fromMarkdown, toJson } from './blocks.js';
 import * as S from './store.js';
-import { confirmBox, ConnectorLogo, EmptyState, html, Icon, menu, modal, Mono, Moment, promptBox, relative, SearchField, Serif, Spinner, toast } from './ui.js';
+import { confirmBox, ConnectorLogo, EmptyState, html, Icon, initials, menu, modal, Mono, promptBox, relative, SearchField, Serif, Spinner, toast } from './ui.js';
 import { MiraDock } from './mira.js';
 import { open } from './workspace.js';
 
@@ -195,7 +195,7 @@ function sheet(content, remote) {
     <style>body{margin:0;padding:22px 24px;color:#191919;background:#fff;font:14px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;word-wrap:break-word}img{max-width:100%;height:auto}</style></head><body>${body}</body></html>`;
 }
 
-function Reader({ m, onMoveMenu }) {
+function Reader({ m, onBack }) {
   const [content, setContent] = useState(mail.contents[m.id]);
   const [error, setError] = useState('');
   const [remote, setRemote] = useState(false);
@@ -208,21 +208,23 @@ function Reader({ m, onMoveMenu }) {
   }, [m.id]);
   const hasRemote = content?.html && /<img[^>]+src=["']?https?:/i.test(content.html);
   return html`<div class="mail-read">
-    <div style="padding:18px 22px 12px;border-bottom:1px solid var(--line)">
-      <${Mono}>${new Date(m.date).toLocaleString('ru', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}<//>
-      <div class="serif" style="font-size:24px;margin:6px 0 8px">${m.subject}</div>
-      <div class="row"><div class="grow"><b>${m.fromName || m.fromAddr}</b> <span class="muted small">${m.fromName ? m.fromAddr : ''}</span>
-        ${content?.to?.length ? html`<div class="muted small ellipsis">Кому: ${content.to.map((t) => t.name || t.email).join(', ')}</div>` : null}</div>
-        <button class="btn small" onClick=${(e) => onMoveMenu(e, m)}><${Icon} name="folder" /> В папку</button>
-        <button class="btn small" onClick=${() => saveToPage(m, content)}><${Icon} name="file-plus" /> В страницу</button></div>
-      ${content?.attachments?.length ? html`<div class="row" style="flex-wrap:wrap;margin-top:10px">${content.attachments.map((a) => html`
-        <button class="attach" onClick=${() => downloadAttachment(m.id, a)}><${Icon} name="paperclip" /> ${a.name} <span class="faint small">${Math.ceil(a.size / 1024)} КБ</span></button>`)}</div>` : null}
-      ${hasRemote && !remote ? html`<button class="btn small" style="margin-top:10px" onClick=${() => setRemote(true)}><${Icon} name="image" /> Показать картинки</button>` : null}
+    <div class="mail-read-head">
+      <button class="btn small ghost menu-toggle" onClick=${onBack}><${Icon} name="chevron-left" /> К списку</button>
+      <div class="mail-from-row">
+        <span class="mail-avatar">${initials(m.fromName || m.fromAddr)}</span>
+        <div class="grow" style="min-width:0"><div class="mail-from-name ellipsis">${m.fromName || m.fromAddr}</div>
+          <div class="mail-from-meta ellipsis">${m.fromName ? m.fromAddr : ''}${content?.to?.length ? `${m.fromName ? ' · ' : ''}Кому: ${content.to.map((t) => t.name || t.email).join(', ')}` : ''}</div></div>
+        <span class="mail-date">${new Date(m.date).toLocaleString('ru', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} (${relative(m.date)})</span>
+      </div>
+      <h1 class="mail-subject">${m.subject || 'Без темы'}</h1>
+      ${content?.attachments?.length || (hasRemote && !remote) ? html`<div class="row" style="flex-wrap:wrap;gap:6px;margin-top:12px">
+        ${(content.attachments || []).map((a) => html`<button class="attach" onClick=${() => downloadAttachment(m.id, a)}><${Icon} name="paperclip" /> ${a.name} <span class="faint small">${Math.ceil(a.size / 1024)} КБ</span></button>`)}
+        ${hasRemote && !remote ? html`<button class="btn small" onClick=${() => setRemote(true)}><${Icon} name="image" /> Показать картинки</button>` : null}</div>` : null}
     </div>
-    <div style="flex:1;min-height:0;padding:14px;background:var(--bg)">
+    <div class="mail-body">
       ${error ? html`<div class="error-text">${error}</div>` : !content ? html`<div class="row muted"><${Spinner} /> Загружаю письмо…</div>`
         : html`${content.gone ? html`<div class="muted small" style="margin-bottom:8px">Письма больше нет на сервере — показан сохранённый текст.</div>` : null}
-          <iframe class="mail-sheet" sandbox="allow-popups allow-popups-to-escape-sandbox" srcdoc=${sheet(content, remote)} style="height:100%"></iframe>`}
+          <iframe class="mail-sheet" sandbox="allow-popups allow-popups-to-escape-sandbox" srcdoc=${sheet(content, remote)}></iframe>`}
     </div>
   </div>`;
 }
@@ -248,19 +250,43 @@ function saveToPage(m, content) {
   open({ type: 'page', id });
 }
 
+const plural = (n, one, few, many) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many; };
+
+const SORTS = {
+  new: ['Сначала новые', (a, b) => b.date - a.date],
+  old: ['Сначала старые', (a, b) => a.date - b.date],
+  unread: ['Сначала непрочитанные', (a, b) => a.seen - b.seen || b.date - a.date],
+  from: ['По отправителю', (a, b) => (a.fromName || a.fromAddr).localeCompare(b.fromName || b.fromAddr, 'ru') || b.date - a.date],
+};
+
+/** Открыть письмо в почтовой программе пользователя: Artifact читает почту, но не отправляет. */
+function compose(to, subject, body = '') {
+  const q = [`subject=${encodeURIComponent(subject)}`, body && `body=${encodeURIComponent(body)}`].filter(Boolean).join('&');
+  location.href = `mailto:${encodeURIComponent(to)}?${q}`;
+}
+const quoted = (m) => {
+  const text = mail.contents[m.id]?.text || m.snippet || '';
+  return `\n\n---------- Пересланное письмо ----------\nОт: ${m.fromName ? `${m.fromName} <${m.fromAddr}>` : m.fromAddr}\nДата: ${new Date(m.date).toLocaleString('ru')}\nТема: ${m.subject}\n\n${text.slice(0, 1800)}`;
+};
+
+const AccountMark = ({ a, size = 14 }) => a.icon ? html`<span style=${{ fontSize: size + 'px' }}>${a.icon}</span>`
+  : MAIL_PROVIDERS[a.provider]?.logo ? html`<${ConnectorLogo} name=${MAIL_PROVIDERS[a.provider].logo} size=${size} />` : html`<${Icon} name="mail" />`;
+
 export function MailView() {
   const m = useMail();
   const db = S.useData();
   const [box, setBox] = useState({ type: 'inbox', id: null });
   const [selected, setSelected] = useState(null);
   const [query, setQuery] = useState('');
-  const [dropOn, setDropOn] = useState(null);
+  const [sort, setSortState] = useState(() => (SORTS[store.get('mail.sort')] ? store.get('mail.sort') : 'new'));
+  const setSort = (k) => { setSortState(k); store.set('mail.sort', k); };
 
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
     return m.messages.filter((x) => (box.type === 'folder' ? x.folderId === box.id : !x.folderId && (!box.id || x.accountId === box.id)))
-      .filter((x) => !q || `${x.subject} ${x.fromName} ${x.fromAddr} ${x.snippet}`.toLowerCase().includes(q));
-  }, [m.messages, box, query]);
+      .filter((x) => !q || `${x.subject} ${x.fromName} ${x.fromAddr} ${x.snippet}`.toLowerCase().includes(q))
+      .sort(SORTS[sort][1]);
+  }, [m.messages, box, query, sort]);
   const current = m.messages.find((x) => x.id === selected);
 
   if (!db.mailAccounts.length) {
@@ -269,68 +295,86 @@ export function MailView() {
       Подключите несколько адресов — письма из всех ящиков соберутся в единый список.<//></div>`;
   }
 
-  const moveMenu = (e, msg) => menu(e.currentTarget || e, [
-    { header: 'Переместить в папку' },
-    ...db.mailFolders.map((f) => ({ label: f.name, icon: 'folder', action: () => mail.move([msg.id], f.id) })),
-    { label: 'Новая папка…', icon: 'folder-plus', action: async () => { const n = await promptBox('Новая папка', '', { ok: 'Создать' }); if (n) { const id = uid(); await S.put('mailFolder', { id, name: n, sort: db.mailFolders.length, created: Date.now() }); mail.move([msg.id], id); } } },
+  const newFolder = async (moveIds) => {
+    const n = await promptBox('Новая папка', '', { ok: 'Создать' });
+    if (!n) return;
+    const id = uid();
+    await S.put('mailFolder', { id, name: n, sort: db.mailFolders.length, created: Date.now() });
+    if (moveIds) mail.move(moveIds, id); else setBox({ type: 'folder', id });
+  };
+  const moveItems = (msg) => [
+    ...db.mailFolders.filter((f) => f.id !== msg.folderId).map((f) => ({ label: f.name, icon: 'folder', action: () => mail.move([msg.id], f.id) })),
+    { label: 'Новая папка…', icon: 'folder-plus', action: () => newFolder([msg.id]) },
     msg.folderId && { label: 'Вернуть во «Входящие»', icon: 'inbox', action: () => mail.move([msg.id], null) },
-  ].filter(Boolean));
+  ].filter(Boolean);
+  const moveMenu = (e, msg) => menu(e.currentTarget, [{ header: 'Переместить в папку' }, ...moveItems(msg)]);
 
-  const accountMenu = (e, a) => { e.preventDefault(); menu(e, [
-    { label: 'Настроить ящик…', action: () => editMailSheet(a.id) },
-    { label: 'Цветовая метка', items: [...Object.entries(TAGS).map(([k, [t, c]]) => ({ label: t, icon: html`<span style="width:9px;height:9px;border-radius:50%;background:${c}"></span>`, action: () => S.put('mailAccount', { ...a, color: k }) })), { label: 'Без метки', action: () => S.put('mailAccount', { ...a, color: '' }) }] },
-    { label: 'Проверить соединение', action: () => editMailSheet(a.id, true) },
-    { label: 'Обновить', action: () => mail.sync(a.id) }, '-',
-    { label: 'Отключить ящик', danger: true, action: async () => { if (await confirmBox(`Отключить ${a.email}?`, 'Письма этого ящика пропадут из Artifact. На сервере почты ничего не изменится.', { ok: 'Отключить' })) { await S.remove('mailAccount', a.id); mail.reload(); setBox({ type: 'inbox', id: null }); } } },
-  ]); };
+  const account = box.type === 'inbox' && box.id ? db.mailAccounts.find((a) => a.id === box.id) : null;
+  const folder = box.type === 'folder' ? db.mailFolders.find((f) => f.id === box.id) : null;
+  const unreadOf = (pred) => m.messages.filter((x) => !x.seen && !x.folderId && pred(x)).length;
+  const mark = (on) => (on ? 'check' : '');
+  const boxMenu = (e) => menu(e.currentTarget, [
+    { header: 'Ящики' },
+    { label: 'Все входящие', icon: mark(box.type === 'inbox' && !box.id), note: String(unreadOf(() => true) || ''), action: () => setBox({ type: 'inbox', id: null }) },
+    ...db.mailAccounts.map((a) => ({ label: boxLabel(a) + (a.error ? ' ⚠︎' : ''), icon: box.id === a.id ? 'check' : html`<${AccountMark} a=${a} />`, note: String(unreadOf((x) => x.accountId === a.id) || ''), action: () => setBox({ type: 'inbox', id: a.id }) })),
+    { header: 'Папки' },
+    ...db.mailFolders.map((f) => ({ label: f.name, icon: box.id === f.id ? 'check' : 'folder', note: String(m.messages.filter((x) => x.folderId === f.id).length || ''), action: () => setBox({ type: 'folder', id: f.id }) })),
+    { label: 'Новая папка…', icon: 'folder-plus', action: () => newFolder() },
+    '-',
+    account && { label: 'Настроить ящик…', icon: 'settings', action: () => editMailSheet(account.id) },
+    account && { label: 'Цветовая метка', icon: 'palette', items: [...Object.entries(TAGS).map(([k, [t, c]]) => ({ label: t, icon: html`<span style="width:9px;height:9px;border-radius:50%;background:${c}"></span>`, action: () => S.put('mailAccount', { ...account, color: k }) })), { label: 'Без метки', action: () => S.put('mailAccount', { ...account, color: '' }) }] },
+    account && { label: 'Отключить ящик', icon: 'trash-2', danger: true, action: async () => { if (await confirmBox(`Отключить ${account.email}?`, 'Письма этого ящика пропадут из Artifact. На сервере почты ничего не изменится.', { ok: 'Отключить' })) { await S.remove('mailAccount', account.id); mail.reload(); setBox({ type: 'inbox', id: null }); } } },
+    folder && { label: 'Переименовать папку…', icon: 'pencil', action: async () => { const n = await promptBox('Переименовать папку', folder.name); if (n) S.put('mailFolder', { ...folder, name: n }); } },
+    folder && { label: 'Удалить папку', icon: 'trash-2', danger: true, action: async () => { await S.remove('mailFolder', folder.id); mail.reload(); setBox({ type: 'inbox', id: null }); } },
+    { label: 'Обновить почту', icon: 'refresh-cw', action: () => mail.sync(account?.id) },
+    { label: 'Подключить ящик…', icon: 'plus', action: () => addMailSheet() },
+  ].filter(Boolean), { align: 'end', width: 250 });
+  const sortMenu = (e) => menu(e.currentTarget, [{ header: 'Сортировка' }, ...Object.entries(SORTS).map(([k, [label]]) => ({ label, icon: mark(sort === k), action: () => setSort(k) }))], { align: 'end' });
 
-  const drop = (key, folder) => ({
-    onDragOver: (e) => { if (e.dataTransfer.types.includes('text/saturn-mail')) { e.preventDefault(); setDropOn(key); } },
-    onDragLeave: () => setDropOn(null),
-    onDrop: (e) => { setDropOn(null); const id = +e.dataTransfer.getData('text/saturn-mail'); if (id) mail.move([id], folder); },
-  });
-  const unreadIn = (pred) => m.messages.filter((x) => !x.seen && pred(x)).length;
-  const row = (on, icon, label, count, onClick, extra = {}, key) => html`<button class=${'side-row' + (on ? ' on' : '')} style=${dropOn === key ? { boxShadow: 'inset 0 0 0 1.5px var(--accent)' } : null} onClick=${onClick} ...${extra}>
-    <span class="ico">${icon}</span><span class="grow ellipsis">${label}</span>${count ? html`<span class="count">${count}</span>` : null}</button>`;
-  const title = box.type === 'folder' ? db.mailFolders.find((f) => f.id === box.id)?.name : box.id ? boxLabel(db.mailAccounts.find((a) => a.id === box.id) || {}) : 'Входящие';
+  const title = folder ? folder.name : account ? boxLabel(account) : 'Входящие';
+  const unread = list.filter((x) => !x.seen).length;
+  const picker = folder ? { mark: html`<${Icon} name="folder" />`, title: folder.name, sub: 'Папка в Artifact' }
+    : account ? { mark: html`<${AccountMark} a=${account} size=${16} />`, title: boxLabel(account), sub: account.email }
+    : { mark: html`<${Icon} name="inbox" />`, title: 'Все ящики', sub: db.mailAccounts.length === 1 ? db.mailAccounts[0].email : `${db.mailAccounts.length} ${plural(db.mailAccounts.length, 'ящик', 'ящика', 'ящиков')}` };
+  const errors = db.mailAccounts.filter((a) => a.error && (!account || a.id === account.id));
+  const tagOf = (x) => { const a = db.mailAccounts.find((y) => y.id === x.accountId); return a && (db.mailAccounts.length > 1 || a.color) ? a : null; };
 
   return html`<div class=${'mail' + (current ? ' reading' : '')}>
-    <aside class="mail-side">
-      ${row(box.type === 'inbox' && !box.id, html`<${Icon} name="inbox" />`, 'Все входящие', unreadIn((x) => !x.folderId), () => setBox({ type: 'inbox', id: null }), drop('inbox', null), 'inbox')}
-      <${Mono} style=${{ padding: '16px 9px 6px' }}>Ящики<//>
-      ${db.mailAccounts.map((a) => row(box.type === 'inbox' && box.id === a.id,
-        a.icon ? html`<span>${a.icon}</span>` : MAIL_PROVIDERS[a.provider]?.logo ? html`<${ConnectorLogo} name=${MAIL_PROVIDERS[a.provider].logo} size=${14} />` : html`<${Icon} name="mail" />`,
-        html`${boxLabel(a)} ${a.color ? html`<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${TAGS[a.color]?.[1]}"></span>` : ''} ${a.error ? html`<${Icon} name="triangle-alert" style=${{ color: 'var(--orange)' }} />` : ''}`,
-        unreadIn((x) => !x.folderId && x.accountId === a.id), () => setBox({ type: 'inbox', id: a.id }), { onContextMenu: (e) => accountMenu(e, a) }))}
-      <div class="row" style="padding:16px 0 6px 9px"><${Mono} style=${{ flex: 1 }}>Папки<//>
-        <button class="icon-btn" title="Новая папка" onClick=${async () => { const n = await promptBox('Новая папка', '', { ok: 'Создать' }); if (n) S.put('mailFolder', { id: uid(), name: n, sort: db.mailFolders.length, created: Date.now() }); }}><${Icon} name="plus" /></button></div>
-      ${db.mailFolders.length ? db.mailFolders.map((f) => row(box.type === 'folder' && box.id === f.id, html`<${Icon} name="folder" />`, f.name, m.messages.filter((x) => x.folderId === f.id).length,
-        () => setBox({ type: 'folder', id: f.id }), { ...drop(f.id, f.id), onContextMenu: (e) => { e.preventDefault(); menu(e, [
-          { label: 'Переименовать…', action: async () => { const n = await promptBox('Переименовать папку', f.name); if (n) S.put('mailFolder', { ...f, name: n }); } },
-          { label: 'Удалить папку', danger: true, action: async () => { await S.remove('mailFolder', f.id); mail.reload(); } }]); } }, f.id))
-        : html`<div class="hint" style="padding:0 9px">Создайте папку и перетащите в неё письма — они уйдут из «Входящих» только в Artifact.</div>`}
-      ${db.mailAccounts.filter((a) => a.error).map((a) => html`<div class="error-text" style="padding:10px 9px 0;font-size:11.5px">${a.email}: ${a.error}</div>`)}
-      <div class="row" style="padding:16px 9px"><button class="btn small" onClick=${() => addMailSheet()}><${Icon} name="plus" /> Ящик</button></div>
-    </aside>
-    <div class="mail-list">
-      <div style="padding:16px 14px 10px" class="col">
-        <div class="row"><div class="serif grow ellipsis" style="font-size:28px">${title}</div>
-          <button class="icon-btn" title="Обновить" onClick=${() => mail.sync()}>${m.syncing ? html`<${Spinner} />` : html`<${Icon} name="refresh-cw" />`}</button></div>
-        <${SearchField} value=${query} onInput=${setQuery} placeholder="Поиск по письмам" />
+    <div class="mail-top">
+      <div class="mail-search"><${SearchField} value=${query} onInput=${setQuery} placeholder="Поиск по письмам" /></div>
+      <div class="mail-actions">
+        <button class="btn small tinted" disabled=${!current} title="Ответ откроется в вашей почтовой программе" onClick=${() => compose(current.fromAddr, /^re:/i.test(current.subject) ? current.subject : `Re: ${current.subject}`)}><${Icon} name="reply" /><span>Ответить</span></button>
+        <button class="btn small ghost" disabled=${!current} title="Переслать в почтовой программе" onClick=${() => compose('', `Fwd: ${current.subject}`, quoted(current))}><${Icon} name="forward" /><span>Переслать</span></button>
+        <button class="btn small ghost" disabled=${!current} onClick=${(e) => moveMenu(e, current)}><${Icon} name="folder" /><span>В папку</span></button>
+        <button class="btn small ghost" disabled=${!current} onClick=${() => saveToPage(current, mail.contents[current.id])}><${Icon} name="file-plus" /><span>В страницу</span></button>
       </div>
-      <div class="mail-items">${list.map((x) => html`<button key=${x.id} class=${'mail-item' + (x.id === selected ? ' on' : '') + (x.seen ? '' : ' unread')}
-        draggable="true" onDragStart=${(e) => e.dataTransfer.setData('text/saturn-mail', String(x.id))}
+      <button class="mail-picker" onClick=${boxMenu} title="Ящики и папки">
+        <span class="mail-picker-mark">${picker.mark}</span>
+        <span class="mail-picker-text"><span class="ellipsis">${picker.title}</span><span class="ellipsis">${picker.sub}</span></span>
+        <${Icon} name="chevrons-up-down" />
+      </button>
+    </div>
+    <div class="mail-list">
+      <div class="mail-head">
+        <div class="grow" style="min-width:0"><div class="mail-title ellipsis">${title}</div>
+          <div class="mail-sub">${list.length} ${plural(list.length, 'письмо', 'письма', 'писем')}${unread ? html` <span class="mail-unread">${unread} ${plural(unread, 'непрочитанное', 'непрочитанных', 'непрочитанных')}</span>` : null}
+            ${m.syncing ? html` <${Spinner} style=${{ width: '10px', height: '10px', verticalAlign: '-1px', marginLeft: '4px' }} />` : null}</div></div>
+        <button class="icon-btn outline" title=${`Сортировка: ${SORTS[sort][0].toLowerCase()}`} onClick=${sortMenu}><${Icon} name="list-filter" /></button>
+      </div>
+      ${errors.map((a) => html`<div class="error-text mail-error"><${Icon} name="triangle-alert" /> ${a.email}: ${a.error} <button class="link-btn" onClick=${() => editMailSheet(a.id, true)}>Проверить</button></div>`)}
+      <div class="mail-items">${list.map((x) => { const tag = tagOf(x); return html`<button key=${x.id} class=${'mail-card' + (x.id === selected ? ' on' : '') + (x.seen ? '' : ' unread')}
         onClick=${() => setSelected(x.id)} onContextMenu=${(e) => { e.preventDefault(); menu(e, [
-          { label: 'Переместить в папку', items: [...db.mailFolders.map((f) => ({ label: f.name, action: () => mail.move([x.id], f.id) })), x.folderId && { label: 'Вернуть во «Входящие»', action: () => mail.move([x.id], null) }].filter(Boolean) },
-          { label: 'Сохранить страницей', action: () => saveToPage(x, mail.contents[x.id]) }]); }}>
-        <div class="row"><span class="from grow ellipsis">${x.fromName || x.fromAddr}</span><span class="faint small">${relative(x.date)}</span></div>
-        <div class="subj ellipsis">${x.subject}</div><div class="snip">${x.snippet}</div></button>`)}
+          { label: 'Переместить в папку', icon: 'folder', items: moveItems(x) },
+          { label: 'Сохранить страницей', icon: 'file-plus', action: () => saveToPage(x, mail.contents[x.id]) }]); }}>
+        <div class="mc-top"><span class="mc-from ellipsis">${x.fromName || x.fromAddr}</span><span class="mc-time">${relative(x.date)}</span></div>
+        <div class="mc-subj ellipsis">${x.subject || 'Без темы'}</div>
+        ${x.snippet ? html`<div class="mc-snip">${x.snippet}</div>` : null}
+        ${tag ? html`<div class="mc-tags"><span class=${'mc-tag' + (tag.color ? '' : ' plain')} style=${tag.color ? { '--tag': TAGS[tag.color]?.[1] } : null}>${boxLabel(tag)}</span></div>` : null}
+      </button>`; })}
         ${!list.length ? html`<div class="empty-state small">${query ? 'Ничего не нашлось' : 'Писем нет'}</div>` : null}</div>
     </div>
-    ${current ? html`<div style="flex:1;min-width:0;display:flex;flex-direction:column">
-        <button class="btn small menu-toggle" style="margin:8px" onClick=${() => setSelected(null)}>← К списку</button>
-        <${Reader} m=${current} onMoveMenu=${moveMenu} /></div>`
-      : html`<div class="mail-read" style="align-items:center;justify-content:center;text-align:center">
+    ${current ? html`<${Reader} m=${current} onBack=${() => setSelected(null)} />`
+      : html`<div class="mail-read mail-read-empty">
         <${Serif} lead="Выберите" italic="письмо" size=${24} /><div class="muted" style="margin-top:6px">${m.messages.length} писем из ${db.mailAccounts.length} ящ.</div></div>`}
     <${MiraDock} ctx=${{ mail: m, list, current, title, accounts: db.mailAccounts, onOpen: (id) => { const x = m.messages.find((y) => y.id === id); if (x?.folderId && !(box.type === 'folder' && box.id === x.folderId)) setBox({ type: 'folder', id: x.folderId }); else if (x && !x.folderId && box.type === 'folder') setBox({ type: 'inbox', id: null }); setSelected(id); } }} />
   </div>`;
