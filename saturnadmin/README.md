@@ -48,7 +48,7 @@ ADMIN_EMAILS=you@example.com npm run dev
 
 | Путь | Что это |
 |---|---|
-| `/opt/saturn/.env` | настройки (`DOMAIN`, `ADMIN_EMAILS`, `SMTP_URL`…). Деплой его не трогает; после правки — `docker compose up -d` |
+| `/opt/saturn/.env` | настройки (`DOMAIN`, `ADMIN_EMAILS`, `SMTP_URL`, необязательный `BRAVE_SEARCH_KEY` — веб-поиск Миры через Brave Search API; без него DuckDuckGo и Википедия…). Деплой его не трогает; после правки — `docker compose up -d` |
 | `/opt/saturn/data` | `DATA_DIR`: база и ключ подписи — **бэкапить** |
 | `/opt/saturn/app` | код из репозитория, перезаписывается каждым деплоем |
 

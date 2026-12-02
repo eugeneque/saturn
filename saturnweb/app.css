@@ -3160,8 +3160,6 @@ input[type="date"]:hover::-webkit-calendar-picker-indicator, input[type="datetim
 .mira-dock:hover .mira-bubble, .mira-dock:focus-visible .mira-bubble, .mira-dock.busy .mira-bubble { opacity: 1; transform: none; }
 .mira-dock:focus-visible { outline: none; }
 
-@property --mira-angle { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
-@keyframes mira-spin { to { --mira-angle: 360deg; } }
 .mira-turn { display: flex; flex-direction: column; gap: 10px; animation: mira-unit .42s var(--ease-out) both; }
 .mira-q { align-self: flex-end; max-width: 86%; padding: 8px 12px; border-radius: var(--radius-xl) var(--radius-xl) var(--radius-xs) var(--radius-xl); background: var(--secondary); font-size: var(--text-md); line-height: 1.4; white-space: pre-wrap; }
 .mira-a { display: flex; flex-direction: column; gap: 8px; }
@@ -3189,13 +3187,17 @@ input[type="date"]:hover::-webkit-calendar-picker-indicator, input[type="datetim
 .mira-step-detail { color: var(--muted); font-size: var(--text-xs); line-height: 1.35; }
 
 /* BoardUI Web Search: найденные письма — карточки-источники. */
-.mira-sources { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 0 18px; }
+.mira-sources { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 2px; }
 .mira-source { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--card);
   text-align: left; font-size: var(--text-sm); animation: mira-unit .42s var(--ease-out) both; transition: background-color var(--dur-2), border-color var(--dur-2); }
 .mira-source:hover { background: var(--secondary); border-color: var(--border-strong); }
 .mira-source-av { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(135deg, #6d5cff, #38bdf8); color: #fff; font: 650 10px/1 var(--sans); }
 .mira-source-text { min-width: 0; display: flex; flex-direction: column; }
 .mira-source-meta { color: var(--muted); font-size: var(--text-xs); }
+a.mira-source { color: var(--foreground); text-decoration: none; }
+.mira-source-av.web { background: var(--secondary); color: var(--muted); border: 1px solid var(--border); }
+.mira-link { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 35%, transparent); text-underline-offset: 2px; }
+.mira-link:hover { text-decoration-color: var(--accent); }
 
 /* BoardUI Agent Thinking: сетка 3×3 с волной, мерцающая подпись и секундомер. */
 .mira-thinking { display: flex; align-items: center; gap: 10px; color: var(--muted); font: 500 var(--text-md)/1.3 var(--sans); animation: mira-unit .42s var(--ease-out) both; }
@@ -3236,7 +3238,7 @@ input[type="date"]:hover::-webkit-calendar-picker-indicator, input[type="datetim
 .mira-send.stop span { width: 10px; height: 10px; border-radius: var(--radius-xs); background: var(--card); }
 
 @media (prefers-reduced-motion: reduce) {
-  .mira *, .mira-dock, .mira-side, .mira-side::before, .mira-turn, .mira-step, .mira-source, .mira-answer, .mira-thinking, .mira-shimmer, .mira-guide *, .mira-cl rect { animation: none !important; }
+  .mira *, .mira-dock, .mira-side, .mira-turn, .mira-step, .mira-source, .mira-answer, .mira-thinking, .mira-shimmer, .mira-guide *, .mira-cl rect { animation: none !important; }
   .mira-guide path { stroke-dashoffset: 0; }
 }
 
@@ -3299,15 +3301,8 @@ input[type="date"]:hover::-webkit-calendar-picker-indicator, input[type="datetim
 .mail-sheet { flex: 1; border: 0; width: 100%; background: #fff; border-radius: var(--radius-xl); box-shadow: inset 0 0 0 1px var(--line); }
 
 /* Агент Мира — выезжающая колонка справа. По левой кромке бежит перелив в цветах её настроения. */
-.mira-side { --m1: #6d5cff; --m2: #c084fc; --m3: #38bdf8; --m4: #f0abfc;
-  grid-row: 2; grid-column: 3; position: relative; width: var(--mira-w, 380px); max-width: calc(100vw - 120px); min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--card);
+.mira-side { grid-row: 2; grid-column: 3; position: relative; width: var(--mira-w, 380px); max-width: calc(100vw - 120px); min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--card);
   animation: mira-slide .32s var(--ease-out) both; }
-.mira-side[data-tone="working"] { --m1: #3b4bff; --m2: #ff3b30; --m3: #ff9f0a; --m4: #fff4d6; }
-.mira-side[data-tone="happy"] { --m1: #14b8a6; --m2: #5ef6ff; --m3: #8cf27a; --m4: #2ee6d6; }
-.mira-side[data-tone="error"] { --m1: #be185d; --m2: #fb7185; --m3: #a855f7; --m4: #f43f5e; }
-.mira-side::before { content: ""; position: absolute; left: -1px; top: 0; bottom: 0; width: 1px; pointer-events: none;
-  background: conic-gradient(from var(--mira-angle) at 50% 50%, var(--m1), var(--m2), var(--m3), var(--m4), var(--m1)); opacity: 0; transition: opacity 1.6s ease-out; animation: mira-spin 3s linear infinite; }
-.mira-side[data-tone="working"]::before { opacity: 1; transition-duration: .4s; }
 @keyframes mira-slide { from { opacity: 0; transform: translateX(24px); } }
 .mira-head { display: flex; align-items: center; gap: 2px; height: 46px; padding: 0 8px 0 16px; }
 .mira-head-title { font: 600 var(--text-md)/1 var(--sans); color: var(--muted); }

@@ -69,12 +69,31 @@ function bodyText(m: ParsedMail) {
     return t.replace(/&nbsp;/g, ' ').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 20_000);
 }
 
+interface Fetched { uid: number; fromName: string; fromAddr: string; subject: string; date: number; snippet: string; body: string; seen: boolean }
+
+async function parseFetched(msg: { uid: number; flags?: Set<string>; source?: Buffer }): Promise<Fetched> {
+    const parsed = await simpleParser(msg.source ?? Buffer.alloc(0)).catch(() => null);
+    const from = parsed?.from?.value?.[0];
+    const body = parsed ? bodyText(parsed) : '';
+    return {
+        uid: msg.uid, fromName: text(from?.name), fromAddr: text(from?.address), subject: parsed?.subject || '(без темы)',
+        date: parsed?.date?.getTime() ?? Date.now(), snippet: body.replace(/\s+/g, ' ').slice(0, 180), body,
+        seen: msg.flags?.has('\\Seen') ?? false,
+    };
+}
+
+function insertFetched(userId: string, accountId: string, m: Fetched) {
+    run(`INSERT OR IGNORE INTO w_mail (user_id, account_id, uid, from_name, from_addr, subject, date, snippet, body, seen)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        userId, accountId, m.uid, m.fromName, m.fromAddr, m.subject, m.date, m.snippet, m.body, m.seen ? 1 : 0);
+}
+
 /** Первая синхронизация — последние 50 писем, дальше — всё, что новее последнего UID. */
 export async function sync(userId: string, accountId: string) {
     const l = loginOf(userId, accountId);
     const a = l.account;
     let maxUid = Number(a.lastUid) || 0;
-    const fresh: { uid: number; fromName: string; fromAddr: string; subject: string; date: number; snippet: string; body: string; seen: boolean }[] = [];
+    const fresh: Fetched[] = [];
     try {
         const client = await connect(l);
         try {
@@ -84,14 +103,7 @@ export async function sync(userId: string, accountId: string) {
                 const range = maxUid === 0 ? `${Math.max(1, count - 49)}:${count}` : `${maxUid + 1}:*`;
                 for await (const msg of client.fetch(range, { uid: true, flags: true, source: { maxLength: 256 * 1024 } }, { uid: maxUid > 0 })) {
                     if (msg.uid <= maxUid) continue;
-                    const parsed = await simpleParser(msg.source ?? Buffer.alloc(0)).catch(() => null);
-                    const from = parsed?.from?.value?.[0];
-                    const body = parsed ? bodyText(parsed) : '';
-                    fresh.push({
-                        uid: msg.uid, fromName: text(from?.name), fromAddr: text(from?.address), subject: parsed?.subject || '(без темы)',
-                        date: parsed?.date?.getTime() ?? Date.now(), snippet: body.replace(/\s+/g, ' ').slice(0, 180), body,
-                        seen: msg.flags?.has('\\Seen') ?? false,
-                    });
+                    fresh.push(await parseFetched(msg));
                 }
             }
         } finally {
@@ -104,9 +116,7 @@ export async function sync(userId: string, accountId: string) {
     tx(() => {
         for (const m of fresh) {
             maxUid = Math.max(maxUid, m.uid);
-            run(`INSERT OR IGNORE INTO w_mail (user_id, account_id, uid, from_name, from_addr, subject, date, snippet, body, seen)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                userId, accountId, m.uid, m.fromName, m.fromAddr, m.subject, m.date, m.snippet, m.body, m.seen ? 1 : 0);
+            insertFetched(userId, accountId, m);
         }
         putRecord(userId, 'mailAccount', accountId, { ...a, lastSync: Date.now(), lastUid: maxUid, error: '' });
     });
@@ -230,4 +240,103 @@ ws.on('POST', '/v1/w/mail/reset', (c) => {
     const a = record(user.id, 'mailAccount', id);
     if (a) putRecord(user.id, 'mailAccount', id, { ...a, lastUid: 0, error: '' });
     json(c.res, 200, { ok: true });
+});
+
+// MARK: - Поиск для агента Миры
+
+/**
+ * Поиск по всей почте: локальная база (последние письма с полным текстом) и поиск на почтовом сервере (IMAP SEARCH) —
+ * так находятся и старые письма, которых ещё нет в Artifact. Найденные на сервере письма сохраняются в базу,
+ * чтобы их можно было открыть. Если по всем условиям ничего нет, условия по очереди ослабляются.
+ */
+interface Criteria { from: string; text: string; since: number; before: number }
+type MailHit = MailRow & { body: string };
+
+const words = (s: string) => s.toLowerCase().split(/[\s,;]+/).map((w) => w.replace(/^[«"'(]+|[»"').!?]+$/g, '')).filter((w) => w.length >= 2);
+/** Основа слова для поиска без морфологии: «театра», «театре» → «театр». */
+const stem = (w: string) => (w.length > 5 ? w.slice(0, -2) : w.length > 4 ? w.slice(0, -1) : w);
+
+function localMatches(userId: string, c: Criteria, account: string): MailHit[] {
+    const from = words(c.from).map(stem), text = words(c.text).map(stem);
+    const rows = all<MailHit>(`SELECT * FROM w_mail WHERE user_id = ? ${account ? 'AND account_id = ?' : ''} ${c.since ? 'AND date >= ?' : ''} ${c.before ? 'AND date < ?' : ''}
+        ORDER BY date DESC LIMIT 20000`, ...[userId, account, c.since, c.before].filter((x) => x !== '' && x !== 0) as (string | number)[]);
+    return rows.filter((r) => {
+        const who = `${r.from_name} ${r.from_addr}`.toLowerCase();
+        if (from.length && !from.every((w) => who.includes(w))) return false;
+        if (!text.length) return true;
+        const all = `${r.subject} ${r.body}`.toLowerCase();
+        return text.every((w) => all.includes(w));
+    });
+}
+
+async function serverMatches(userId: string, accountId: string, c: Criteria, limit: number): Promise<number> {
+    const l = loginOf(userId, accountId);
+    const client = await connect(l);
+    try {
+        await client.mailboxOpen('INBOX', { readOnly: true });
+        const q: Record<string, unknown> = {};
+        // На сервере ищем по самому длинному слову: поиск IMAP — подстрока без морфологии.
+        const from = words(c.from).sort((a, b) => b.length - a.length)[0];
+        const text = words(c.text).sort((a, b) => b.length - a.length)[0];
+        if (from) q.from = stem(from);
+        if (text) q.text = stem(text);
+        if (c.since) q.since = new Date(c.since);
+        if (c.before) q.before = new Date(c.before);
+        if (!Object.keys(q).length) return 0;
+        const uids = ((await client.search(q, { uid: true })) || []).sort((a, b) => b - a).slice(0, limit);
+        const known = new Set(all<{ uid: number }>('SELECT uid FROM w_mail WHERE user_id = ? AND account_id = ?', userId, accountId).map((r) => r.uid));
+        const missing = uids.filter((u) => !known.has(u));
+        if (missing.length) {
+            const fetched: Fetched[] = [];
+            for await (const msg of client.fetch(missing.join(','), { uid: true, flags: true, source: { maxLength: 256 * 1024 } }, { uid: true })) fetched.push(await parseFetched(msg));
+            tx(() => { for (const m of fetched) insertFetched(userId, accountId, m); });
+        }
+        return uids.length;
+    } finally {
+        await client.logout().catch(() => {});
+    }
+}
+
+export async function searchMail(userId: string, input: Partial<Criteria> & { account?: string; limit?: number }) {
+    const c: Criteria = { from: input.from ?? '', text: input.text ?? '', since: input.since ?? 0, before: input.before ?? 0 };
+    const limit = Math.max(1, Math.min(input.limit ?? 8, 20));
+    const accounts = (input.account ? [input.account] : records(userId, 'mailAccount').map((a) => a.id)).filter(Boolean);
+    const date = c.since || c.before;
+    // Сначала все условия, потом без текста, без отправителя, без даты — что-то из сказанного пользователем могло быть неточным.
+    const variants: [Criteria, string][] = [
+        [c, ''],
+        [{ ...c, text: '' }, 'без слов из текста'],
+        [{ ...c, from: '' }, 'без отправителя'],
+        [{ ...c, since: 0, before: 0 }, 'без даты'],
+    ];
+    const key = (x: Criteria) => JSON.stringify(x);
+    const attempts = variants.filter(([x], i) => i === 0 || (key(x) !== key(c) && !!(x.from || x.text || x.since || x.before)
+        && variants.findIndex(([y]) => key(y) === key(x)) === i));
+    if (!date && !c.from && !c.text) return { messages: [], relaxed: '', errors: [] as string[] };
+    const errors: string[] = [];
+    for (const [criteria, relaxed] of attempts) {
+        await Promise.all(accounts.map((id) => serverMatches(userId, id, criteria, limit).catch((e) => {
+            const email = record(userId, 'mailAccount', id)?.email ?? id;
+            if (!errors.some((x) => x.startsWith(email))) errors.push(`${email}: ${e?.message ?? e}`);
+            return 0;
+        })));
+        const found = accounts.flatMap((id) => localMatches(userId, criteria, id)).sort((a, b) => b.date - a.date).slice(0, limit);
+        if (found.length) return { messages: found.map((r) => ({ ...message(r), excerpt: r.body.slice(0, 1500) })), relaxed, errors };
+    }
+    return { messages: [], relaxed: '', errors };
+}
+
+const day = (v: unknown, end = false) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str(v, 10));
+    if (!m) return 0;
+    const t = Date.UTC(+m[1], +m[2] - 1, +m[3]) - 3 * 3600_000; // сутки по Москве: так их понимает пользователь
+    return end ? t + 86_400_000 : t;
+};
+
+ws.on('POST', '/v1/w/mail/search', async (c) => {
+    const user = member(c);
+    json(c.res, 200, await searchMail(user.id, {
+        from: str(c.body.from, 200), text: str(c.body.text, 200), since: day(c.body.dateFrom), before: day(c.body.dateTo, true),
+        account: str(c.body.account, 100), limit: Number(c.body.limit) || 8,
+    }));
 });

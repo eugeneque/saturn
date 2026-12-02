@@ -26,6 +26,8 @@ export const config = {
     /** FILES_SIGNED=1: /v1/f/{id} отдаёт файл только с Bearer-токеном, у которого есть доступ, или по подписанной ссылке с сроком. */
     signedFiles: env.FILES_SIGNED === '1',
     webDir: env.WEB_DIR ? resolve(env.WEB_DIR) : '',
+    /** Ключ Brave Search API для веб-поиска Миры. Без него — DuckDuckGo, а если тот не ответил — Википедия. */
+    braveSearchKey: env.BRAVE_SEARCH_KEY ?? '',
 };
 
 /** Установщик macOS — ссылка уходит в письме об одобрении. На сервере его раздаёт Caddy из /opt/saturn/downloads. */

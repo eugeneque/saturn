@@ -63,6 +63,12 @@ export const mail = {
     const m = this.messages.find((x) => x.id === id);
     if (m && !m.seen) { m.seen = true; emit(); }
   },
+  /** Письма, которые Мира нашла поиском (в т.ч. старые с почтового сервера): чтобы их можно было открыть. */
+  remember(list) {
+    let added = false;
+    for (const m of list || []) if (!this.messages.some((x) => x.id === m.id)) { const { excerpt, ...rest } = m; this.messages.push(rest); added = true; }
+    if (added) emit();
+  },
   async move(ids, folder) {
     for (const m of this.messages) if (ids.includes(m.id)) m.folderId = folder;
     emit();

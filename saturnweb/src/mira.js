@@ -221,52 +221,111 @@ async function loadContent(mail, id) {
   return c;
 }
 
-const STOP = new Set('есть было была были будет какие какой какая каких какое когда которые который письма письмо писем почта почте почту ящик ящике сегодня вчера неделю неделе этом этой этот это что-то кратко перескажи расскажи напиши найди покажи сделай нужно надо можно мне меня от про для или где кто как что чем все всех всё ответ ответа ответить важное важные важного входящие входящих входящем папке папки темам теме последние сутки ждут ждёт моего моих мои мой моей моё нашей наши'.split(' '));
-const subjectKey = (s) => oneLine(s).toLowerCase().replace(/^((re|fw|fwd|ответ|пересл)\s*(\[\d+\])?:\s*)+/i, '');
-
-/** Письма, связанные с вопросом и открытым письмом: та же тема или переписка, совпадение слов вопроса. */
-function related(messages, question, current) {
-  const words = [...new Set((question.toLowerCase().match(/[\p{L}\d]{4,}/gu) || []).filter((w) => !STOP.has(w)))];
-  const terms = words.map((w) => w.slice(0, Math.max(4, w.length - 2)));
-  const thread = current ? subjectKey(current.subject) : '';
-  const scored = [];
-  for (const m of messages) {
-    if (current && m.id === current.id) continue;
-    let score = 0;
-    if (thread && thread.length > 3 && subjectKey(m.subject) === thread) score += 6;
-    if (current && m.fromAddr && m.fromAddr === current.fromAddr) score += 2;
-    if (terms.length) {
-      const subj = (m.subject || '').toLowerCase(), from = `${m.fromName} ${m.fromAddr}`.toLowerCase(), snip = (m.snippet || '').toLowerCase();
-      for (const t of terms) score += (subj.includes(t) ? 3 : 0) + (from.includes(t) ? 3 : 0) + (snip.includes(t) ? 1 : 0);
-    }
-    if (score >= 2) scored.push([score, m]);
-  }
-  return { words, terms, hits: scored.sort((a, b) => b[0] - a[0] || b[1].date - a[1].date).slice(0, 5).map((x) => x[1]) };
+// Характер Миры общий для всей платформы — saturnadmin/src/mira/soul.md, отдаётся сервером.
+let soulCache = null;
+const SOUL_FALLBACK = 'Ты — Мира, ИИ-агент Artifact. Общаешься вежливо и в официально-деловом стиле, на «вы». Опираешься только на данные, которые видишь, и ничего не выдумываешь.';
+async function soul() {
+  if (soulCache) return soulCache;
+  try { soulCache = (await api('/v1/w/mira')).soul || SOUL_FALLBACK; } catch { return SOUL_FALLBACK; }
+  return soulCache;
 }
 
-const SYSTEM = () => `Ты — Мира, ИИ-агент почты в приложении Artifact. Ты анализируешь письма пользователя и отвечаешь на его вопросы о них.
-Правила:
-- Отвечай на языке вопроса, по умолчанию по-русски. Коротко и по делу, без вступлений и формальностей.
-- Оформление — Markdown: короткие абзацы, списки «- », **жирный** для главного. Без таблиц и без заголовков крупнее «###».
-- Опирайся только на письма из контекста. Если данных не хватает — так и скажи, не выдумывай отправителей, даты, суммы и сроки.
-- Ссылаясь на конкретное письмо, ставь его метку как в контексте: [[id]], например [[123]]. Метка станет ссылкой на письмо.
-- Если просят ответить на письмо или набросать ответ — дай готовый текст письма.
-- Если в письме есть сроки, суммы, просьбы или вопросы к пользователю — выделяй их.
-Сегодня ${new Date().toLocaleDateString('ru', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}.`;
+const TOOLS = `## Инструменты
+
+Ты работаешь по шагам. На каждом шаге ответь ЛИБО итоговым ответом пользователю, ЛИБО одним вызовом инструмента — одной строкой
+<tool>{"name": "…", "args": {…}}</tool>
+и ничего больше. Результат придёт следующим сообщением, после чего продолжай.
+
+- mail_search — поиск по всей почте пользователя, включая старые письма на почтовом сервере, которых нет в списке ниже.
+  args: from — фамилия, имя или адрес отправителя; dateFrom, dateTo — даты ГГГГ-ММ-ДД включительно (для одного дня укажи обе одинаковыми);
+  text — одно-два ключевых слова из темы или текста в начальной форме («театр», «договор»); limit — до 10. Любое поле можно опустить.
+  Пользователь может писать с опечатками и разговорно — исправляй сам: «енваря» — января, «Иванова» в «от Иванова» — отправитель Иванов.
+  Если сказано «где-то в начале января» — бери диапазон. Если поиск ничего не дал — попробуй ещё раз с другими словами или без одного из условий.
+- mail_read — полный текст письма. args: id.
+- web_search — поиск в интернете. args: query. Только если в письмах не хватает общедоступных сведений: что за компания или сервис,
+  что означает термин, актуальные факты. Никогда не передавай в запрос личные данные из писем.
+- web_read — текст страницы из результатов web_search. args: url.
+
+Не больше 6 вызовов на один вопрос. Если ответ уже есть в контексте — отвечай сразу, без инструментов.
+
+## Итоговый ответ
+
+- Markdown: короткие абзацы, списки «- », **полужирный** для главного. Без таблиц и заголовков крупнее «###».
+- Ссылаясь на письмо, ставь его метку [[id]], например [[123]] — она станет ссылкой на письмо.
+- Сведения из интернета помечай ссылкой на источник: [название](https://…).
+- Если просят ответить на письмо — дай готовый текст письма.`;
+
+const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+const human = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); return m ? `${+m[3]} ${MONTHS[+m[2] - 1]} ${m[1]}` : ''; };
+const host = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; } };
+
+/** Вызов инструмента из ответа модели: <tool>{…}</tool>, допускаем ```json вокруг и лишние пробелы. */
+function toolCall(text) {
+  const m = /<tool>\s*([\s\S]*?)\s*<\/tool>/i.exec(text) || /^\s*```(?:json)?\s*(\{[\s\S]*"name"[\s\S]*\})\s*```\s*$/.exec(text);
+  if (!m) return null;
+  try {
+    const call = JSON.parse(m[1].replace(/^```(?:json)?|```$/g, '').trim());
+    return typeof call?.name === 'string' ? { name: call.name, args: call.args || {} } : null;
+  } catch { return null; }
+}
+
+/** Исполняет инструмент: шаг в дереве хода работы, найденное — источниками под шагом, текст — модели. */
+async function useTool(turn, call, ctx) {
+  const { mail } = ctx;
+  const a = call.args;
+  if (call.name === 'mail_search') {
+    const bits = [a.from && `от «${a.from}»`, a.dateFrom && (a.dateTo && a.dateTo !== a.dateFrom ? `${human(a.dateFrom)} — ${human(a.dateTo)}` : human(a.dateFrom)), a.text && `«${a.text}»`].filter(Boolean);
+    const s = step(turn, `Ищу в почте${bits.length ? ': ' + bits.join(' · ') : ''}`, 'comparing');
+    const r = await api('/v1/w/mail/search', { from: a.from || '', text: a.text || '', dateFrom: a.dateFrom || '', dateTo: a.dateTo || '', limit: Math.min(+a.limit || 8, 10) });
+    mail.remember?.(r.messages);
+    s.sources = r.messages.map((m) => ({ kind: 'mail', m }));
+    s.done(r.messages.length ? `Нашла ${r.messages.length} ${plural(r.messages.length, 'письмо', 'письма', 'писем')}${r.relaxed ? ` (${r.relaxed})` : ''}` : 'Ничего не нашлось');
+    if (r.errors?.length) s.detail += ` · не ответил ${r.errors.map((e) => e.split(':')[0]).join(', ')}`;
+    if (!r.messages.length) return `Писем не найдено${r.errors?.length ? `. Ошибки почтовых серверов: ${r.errors.join('; ')}` : ''}.`;
+    return `${r.relaxed ? `Точных совпадений нет, поиск ослаблен: ${r.relaxed}.\n` : ''}` + r.messages.map((m) => `[[${m.id}]] ${fmtDate(m.date)} · От: ${m.fromName ? `${m.fromName} <${m.fromAddr}>` : m.fromAddr} · Тема: ${oneLine(m.subject)}\n${clip(oneLine(m.excerpt || m.snippet), 900)}`).join('\n\n');
+  }
+  if (call.name === 'mail_read') {
+    const m = mail.messages.find((x) => x.id === +a.id);
+    const s = step(turn, `Читаю письмо «${clip(oneLine(m?.subject) || 'без темы', 48)}»`, 'reading');
+    const c = await loadContent(mail, +a.id);
+    const text = plainText(c);
+    s.done(`${Math.max(1, Math.round(text.length / 1000))} тыс. знаков`);
+    return `[[${a.id}]]${m ? ` Тема: ${oneLine(m.subject)}\nОт: ${m.fromName ? `${m.fromName} <${m.fromAddr}>` : m.fromAddr}\nДата: ${fmtDate(m.date)}` : ''}${c.attachments?.length ? `\nВложения: ${c.attachments.map((x) => x.name).join(', ')}` : ''}\n\n${clip(text, 12000)}`;
+  }
+  if (call.name === 'web_search') {
+    const s = step(turn, `Ищу в интернете: «${clip(String(a.query || ''), 60)}»`, 'comparing');
+    const r = await api('/v1/w/web/search', { query: String(a.query || '') });
+    s.sources = r.results.map((x) => ({ kind: 'web', ...x }));
+    s.done(r.results.length ? `${r.results.length} ${plural(r.results.length, 'результат', 'результата', 'результатов')}` : 'Ничего не нашлось');
+    return r.results.length ? r.results.map((x, i) => `${i + 1}. ${x.title}\n${x.url}\n${x.snippet}`).join('\n\n') : 'Ничего не найдено.';
+  }
+  if (call.name === 'web_read') {
+    const s = step(turn, `Читаю страницу ${host(a.url)}`, 'reading');
+    const r = await api('/v1/w/web/read', { url: String(a.url || '') });
+    s.sources = [{ kind: 'web', title: r.title || host(r.url), url: r.url, snippet: '' }];
+    s.done(`${Math.max(1, Math.round(r.text.length / 1000))} тыс. знаков`);
+    return `${r.title}\n${r.url}\n\n${r.text}`;
+  }
+  return `Неизвестный инструмент «${call.name}». Доступны: mail_search, mail_read, web_search, web_read.`;
+}
 
 // MARK: - Ход работы
 
 function step(turn, label, mood) {
-  const s = { label, state: 'run', detail: '' };
+  const s = { label, state: 'run', detail: '', sources: [] };
   turn.steps.push(s);
   if (mood) setMood(mood);
   emit();
-  return { done(detail = '') { s.state = 'done'; s.detail = detail; emit(); }, fail(detail = '') { s.state = 'fail'; s.detail = detail; emit(); } };
+  return Object.assign(s, {
+    done(detail = '') { s.state = 'done'; if (detail) s.detail = detail; emit(); },
+    fail(detail = '') { s.state = 'fail'; if (detail) s.detail = detail; emit(); },
+  });
 }
 const pause = (ms) => new Promise((r) => setTimeout(r, REDUCED ? 0 : ms));
+const MAX_TOOLS = 6;
 
 async function run(question, ctx) {
-  const turn = { q: question, steps: [], sources: [], answer: '', error: '', started: Date.now(), ended: 0, scope: ctx.current ? 'letter' : 'box' };
+  const turn = { q: question, steps: [], answer: '', error: '', started: Date.now(), ended: 0 };
   agent.turns.push(turn);
   agent.busy = true;
   const token = (agent.ctrl = {});
@@ -276,11 +335,12 @@ async function run(question, ctx) {
     const { mail, list, current, title, accounts } = ctx;
     const multi = accounts.length > 1;
     const boxOf = (m) => accounts.find((a) => a.id === m.accountId)?.email || '';
+    const system = `${await soul()}\n\n${TOOLS}\n\nСегодня ${new Date().toLocaleDateString('ru', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}.`;
 
     let s = step(turn, `Смотрю «${title}»`, 'reading');
     const shown = list.slice(0, 150);
     const unread = list.filter((m) => !m.seen).length;
-    await pause(380);
+    await pause(300);
     s.done(`${list.length} ${plural(list.length, 'письмо', 'письма', 'писем')}${unread ? `, непрочитанных ${unread}` : ''}${list.length > shown.length ? ` · беру последние ${shown.length}` : ''}`);
     if (!alive()) return;
 
@@ -291,44 +351,47 @@ async function run(question, ctx) {
         const c = await loadContent(mail, current.id);
         const text = plainText(c);
         const to = c.to?.length ? `\nКому: ${c.to.map((t) => t.name ? `${t.name} <${t.email}>` : t.email).join(', ')}` : '';
-        const files = c.attachments?.length ? `\nВложения: ${c.attachments.map((a) => a.name).join(', ')}` : '';
+        const files = c.attachments?.length ? `\nВложения: ${c.attachments.map((x) => x.name).join(', ')}` : '';
         letter = `[[${current.id}]] Тема: ${oneLine(current.subject)}\nОт: ${current.fromName ? `${current.fromName} <${current.fromAddr}>` : current.fromAddr}${to}\nДата: ${fmtDate(current.date)}${files}\n\n${clip(text, 14000)}`;
         s.done(`${Math.max(1, Math.round(text.length / 1000))} тыс. знаков${c.attachments?.length ? ` · вложений ${c.attachments.length}` : ''}`);
-      } catch (e) {
+      } catch {
         letter = `[[${current.id}]] Тема: ${oneLine(current.subject)}\nОт: ${current.fromAddr}\n\n${current.snippet || ''}`;
         s.fail('Текст не загрузился — смотрю только начало письма');
       }
       if (!alive()) return;
     }
 
-    const { words, hits } = related(mail.messages, question, current);
-    let extra = '';
-    if (hits.length || (words.length && !current)) {
-      s = step(turn, current ? 'Ищу связанные письма' : `Ищу в почте: ${words.slice(0, 3).map((t) => `«${t}»`).join(', ')}`, 'comparing');
-      await pause(260);
-      turn.sources = hits;
-      emit();
-      const top = hits.slice(0, 3);
-      const texts = await Promise.all(top.map((m) => loadContent(mail, m.id).then(plainText).catch(() => m.snippet || '')));
-      extra = top.map((m, i) => `[[${m.id}]] Тема: ${oneLine(m.subject)}\nОт: ${m.fromName || m.fromAddr} <${m.fromAddr}>\nДата: ${fmtDate(m.date)}\n\n${clip(texts[i], 3500)}`).join('\n\n---\n\n');
-      s.done(hits.length ? `Нашла ${hits.length} ${plural(hits.length, 'письмо', 'письма', 'писем')}` : 'Ничего похожего');
-      if (!alive()) return;
-    }
-
-    s = step(turn, 'Формулирую ответ', 'thinking');
     const index = shown.map((m) => `[[${m.id}]] ${fmtDate(m.date)} · ${m.seen ? '' : 'НЕ ПРОЧИТАНО · '}От: ${m.fromName ? `${m.fromName} <${m.fromAddr}>` : m.fromAddr}${multi ? ` · Ящик: ${boxOf(m)}` : ''} · Тема: ${clip(oneLine(m.subject), 140)} · ${clip(oneLine(m.snippet), 160)}`).join('\n');
     const history = agent.turns.slice(0, -1).filter((t) => t.answer).slice(-4).map((t) => `Пользователь: ${t.q}\nМира: ${clip(t.answer, 2500)}`).join('\n\n');
-    const prompt = [
-      `## Открытый раздел почты: «${title}» — ${list.length} писем${list.length > shown.length ? ` (ниже последние ${shown.length})` : ''}\n${index || '(писем нет)'}`,
+    let prompt = [
+      `## Открытый раздел почты: «${title}» — ${list.length} писем${list.length > shown.length ? ` (ниже последние ${shown.length}; остальные — через mail_search)` : ''}\n${index || '(писем нет)'}`,
       letter && `## Открытое письмо (пользователь смотрит на него сейчас)\n${letter}`,
-      extra && `## Связанные письма (полный текст)\n${extra}`,
       history && `## Предыдущий разговор\n${history}`,
       `## Вопрос пользователя\n${question}`,
     ].filter(Boolean).join('\n\n');
-    const answer = await complete(SYSTEM(), prompt);
-    if (!alive()) return;
-    turn.answer = answer.trim();
-    s.done();
+
+    for (let round = 0; ; round++) {
+      s = step(turn, round ? 'Обдумываю найденное' : 'Формулирую ответ', 'thinking');
+      const reply = (await complete(system, prompt)).trim();
+      if (!alive()) return;
+      const call = round < MAX_TOOLS ? toolCall(reply) : null;
+      if (!call) {
+        turn.answer = reply.replace(/<tool>[\s\S]*?<\/tool>/gi, '').trim() || 'Не удалось сформулировать ответ.';
+        s.done();
+        break;
+      }
+      // Шаг «обдумываю» не нужен в дереве, если за ним сразу инструмент: его заменяет сам вызов.
+      turn.steps.splice(turn.steps.indexOf(s), 1);
+      let result;
+      try { result = await useTool(turn, call, ctx); }
+      catch (e) {
+        const failed = turn.steps[turn.steps.length - 1];
+        if (failed?.state === 'run') failed.fail(e.message);
+        result = `Ошибка инструмента: ${e.message}`;
+      }
+      if (!alive()) return;
+      prompt += `\n\n## Шаг ${round + 1}: вызов инструмента\n<tool>${JSON.stringify(call)}</tool>\n## Результат\n${clip(result, 30000)}`;
+    }
     setMood('happy', 3200);
   } catch (e) {
     if (!alive()) return;
@@ -424,7 +487,7 @@ function ComposerLoader({ active, children }) {
 
 function inline(text, ctx, key = '') {
   const out = [];
-  const re = /\[\[(\d+)\]\]|\*\*([^*]+)\*\*|`([^`]+)`|\*([^*\s][^*]*)\*/g;
+  const re = /\[\[(\d+)\]\]|\*\*([^*]+)\*\*|`([^`]+)`|\*([^*\s][^*]*)\*|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g;
   let last = 0, m, i = 0;
   while ((m = re.exec(text))) {
     if (m.index > last) out.push(text.slice(last, m.index));
@@ -435,6 +498,7 @@ function inline(text, ctx, key = '') {
         <${Icon} name="mail" />${clip(oneLine(msg.subject) || 'без темы', 42)}</button>` : '');
     } else if (m[2]) out.push(html`<b key=${k}>${m[2]}</b>`);
     else if (m[3]) out.push(html`<code key=${k}>${m[3]}</code>`);
+    else if (m[5]) out.push(html`<a key=${k} class="mira-link" href=${m[6]} target="_blank" rel="noopener noreferrer" title=${m[6]}>${m[5]}</a>`);
     else out.push(html`<i key=${k}>${m[4]}</i>`);
     last = re.lastIndex;
   }
@@ -465,25 +529,31 @@ function Answer({ text, ctx }) {
 
 const BRANCH = 'M0.5 0 V8 Q0.5 14 6.5 14 H11.5';
 
-/** BoardUI Task List / Agent Progress: шаги дорисовываются деревом, каждый проявляется из размытия. */
-function Steps({ turn }) {
+/** BoardUI Task List / Agent Progress: шаги дорисовываются деревом, каждый проявляется из размытия;
+ *  под шагом поиска — найденное (BoardUI Web Search): письма открываются в почте, страницы — в новой вкладке. */
+function Steps({ turn, ctx }) {
   const steps = turn.steps.filter((s) => s.state !== 'run');
   if (!steps.length) return null;
   return html`<ol class="mira-steps">${steps.map((s, i) => html`<li key=${i} class=${'mira-step ' + s.state}>
     <span class="mira-guide" aria-hidden="true"><svg width="12" height="15" viewBox="0 0 12 15" fill="none"><path d=${BRANCH} pathLength="1" /></svg>
       ${i < steps.length - 1 ? html`<i></i>` : null}</span>
     <span class="mira-step-ico">${s.state === 'done' ? html`<${Icon} name="check" />` : html`<${Icon} name="x" />`}</span>
-    <span class="mira-step-text"><span>${s.label}</span>${s.detail ? html`<span class="mira-step-detail">${s.detail}</span>` : null}</span>
+    <span class="mira-step-text"><span>${s.label}</span>${s.detail ? html`<span class="mira-step-detail">${s.detail}</span>` : null}
+      <${Sources} items=${s.sources || []} ctx=${ctx} /></span>
   </li>`)}</ol>`;
 }
 
-/** BoardUI Web Search: найденные письма — как источники поиска, по клику открываются. */
 function Sources({ items, ctx }) {
   if (!items.length) return null;
-  return html`<div class="mira-sources">${items.map((m, i) => html`<button key=${m.id} class="mira-source" style=${{ animationDelay: i * 70 + 'ms' }} onClick=${() => ctx.onOpen(m.id)}>
-    <span class="mira-source-av">${initials(m.fromName || m.fromAddr)}</span>
-    <span class="mira-source-text"><span class="ellipsis">${oneLine(m.subject) || 'Без темы'}</span><span class="mira-source-meta ellipsis">${m.fromName || m.fromAddr} · ${relative(m.date)}</span></span>
-  </button>`)}</div>`;
+  return html`<div class="mira-sources">${items.map((x, i) => x.kind === 'mail'
+    ? html`<button key=${'m' + x.m.id} class="mira-source" style=${{ animationDelay: i * 70 + 'ms' }} onClick=${() => ctx.onOpen(x.m.id)}>
+        <span class="mira-source-av">${initials(x.m.fromName || x.m.fromAddr)}</span>
+        <span class="mira-source-text"><span class="ellipsis">${oneLine(x.m.subject) || 'Без темы'}</span><span class="mira-source-meta ellipsis">${x.m.fromName || x.m.fromAddr} · ${new Date(x.m.date).toLocaleDateString('ru', { day: 'numeric', month: 'short', year: 'numeric' })}</span></span>
+      </button>`
+    : html`<a key=${'w' + x.url} class="mira-source" href=${x.url} target="_blank" rel="noopener noreferrer" style=${{ animationDelay: i * 70 + 'ms' }} title=${x.snippet || x.url}>
+        <span class="mira-source-av web">${host(x.url).slice(0, 1).toUpperCase()}</span>
+        <span class="mira-source-text"><span class="ellipsis">${x.title || host(x.url)}</span><span class="mira-source-meta ellipsis">${host(x.url)}</span></span>
+      </a>`)}</div>`;
 }
 
 function Turn({ turn, ctx, last }) {
@@ -493,8 +563,7 @@ function Turn({ turn, ctx, last }) {
     <div class="mira-a">
       <details class="mira-run" open=${!turn.answer || last ? true : undefined}>
         <summary><${Icon} name="list-checks" /> ${turn.ended ? `Ход работы · ${turn.steps.length} ${plural(turn.steps.length, 'шаг', 'шага', 'шагов')} · ${secs}s` : 'Мира работает'}</summary>
-        <${Steps} turn=${turn} />
-        <${Sources} items=${turn.sources} ctx=${ctx} />
+        <${Steps} turn=${turn} ctx=${ctx} />
       </details>
       ${!turn.ended ? html`<${Thinking} label=${turn.steps.find((x) => x.state === 'run')?.label || 'Думаю'} since=${turn.started} />` : null}
       ${turn.answer ? html`<${Answer} text=${turn.answer} ctx=${ctx} />` : null}
@@ -520,7 +589,7 @@ function Panel({ ctx, onClose }) {
   const last = a.turns[a.turns.length - 1];
   const model = defaultModel();
   useEffect(() => { input.current?.focus(); }, []);
-  useEffect(() => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight; }, [a.turns.length, last?.steps.length, last?.answer, last?.sources.length, last?.error]);
+  useEffect(() => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight; }, [a.turns.length, last?.steps.length, last?.steps.at(-1)?.sources.length, last?.answer, last?.error]);
   const send = (q) => {
     q = (q ?? text).trim();
     if (!q || a.busy) return;
@@ -555,7 +624,7 @@ function Panel({ ctx, onClose }) {
     try { localStorage.setItem('saturn.mira.width', String(w)); } catch { /* приватное окно */ }
   };
 
-  return html`<aside ref=${side} class="mira-side" style=${{ '--mira-w': width + 'px' }} data-tone=${a.busy ? 'working' : a.mood} aria-label="Агент Мира">
+  return html`<aside ref=${side} class="mira-side" style=${{ '--mira-w': width + 'px' }} aria-label="Агент Мира">
     <div class="mira-resize" role="separator" aria-orientation="vertical" aria-label="Ширина агента" tabindex="0" title="Потяните, чтобы изменить ширину"
       onPointerDown=${drag} onDblClick=${() => { setWidth(380); try { localStorage.removeItem('saturn.mira.width'); } catch { /* */ } }} onKeyDown=${nudge}></div>
     <header class="mira-head">

@@ -13,6 +13,7 @@ import { clientIp, HttpError, json, readBody, redirect, Router, type Ctx } from 
 import './mailbox.ts';
 import { mcp } from './mcp.ts';
 import './services.ts';
+import './mira.ts';
 import './transcribe.ts';
 import { ws } from './workspace.ts';
 import { origin } from './events.ts';

@@ -37,7 +37,7 @@ Caddy из `/opt/saturn/web` (копия этой папки при каждом
 | База | SQLite профиля | сервер: `saturnadmin/src/workspace.ts`, в браузере — `src/store.js` |
 | Файлы, обложки, аватар | папка профиля | `/v1/w/files` → ссылка `/v1/f/<id>` |
 | Почта (IMAP) | `Mail/` | сервер: `saturnadmin/src/mailbox.ts`; вид — `src/mail.js` |
-| Агент Мира в почте | — (пока только веб) | `src/mira.js`: маскот из oracle-tender в углу почты, по клику — блок «Агент Мира»: вопросы по открытому ящику и письму через подключённую модель (`ai.js`), облик — BoardUI Agent Thinking / Composer Loader / Task List |
+| Агент Мира в почте | — (пока только веб) | `src/mira.js`: маскот в углу почты, по кнопке — колонка «Агент Мира». Характер общий для платформы — `saturnadmin/src/mira/soul.md` (`GET /v1/w/mira`). Мира работает по шагам с инструментами: поиск по всей почте, включая старые письма на IMAP (`/v1/w/mail/search`), чтение письма, поиск в интернете и чтение страниц (`/v1/w/web/*`). Облик — BoardUI Agent Thinking / Composer Loader / Task List / Web Search |
 | Календари (CalDAV) | `Calendar/` | запросы — через сервер (`/v1/w/caldav`), разбор iCalendar и повторы — `src/calendar/` |
 | Даты в тексте | `Automation/DateDetector.swift` | `src/dates.js` |
 | Модели | ключи в Связке ключей | Claude и OpenAI — через сервер, ключи там зашифрованы (`vault.ts`); Ollama — из браузера напрямую (`OLLAMA_ORIGINS`) |
