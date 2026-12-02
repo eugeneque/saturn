@@ -13,6 +13,9 @@
    на остальных — Inter, самый близкий к нему открытый шрифт (OFL, assets/fonts/OFL-Inter.txt). */
 @font-face { font-family: Inter; src: url("../assets/fonts/InterVariable.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
 
+/* Поля и кнопки по умолчанию берут системный шрифт браузера, а с ним и чужие эмодзи — наследуем семейство страницы. */
+:where(button, input, textarea, select) { font-family: inherit; }
+
 :root {
   /* Нейтральная шкала (neutral, как в BoardUI) и поверхности. */
   --background: #F7F7F7;
@@ -95,10 +98,12 @@
   --mask-dash: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8h8' stroke='black' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 6.5l3-3 3 3M5 9.5l3 3 3-3' fill='none' stroke='%23737373' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 
-  /* Типографика: одно семейство, шкала в духе текстовых стилей Apple для macOS. */
-  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", Inter, "Segoe UI", Roboto, sans-serif;
+  /* Типографика: одно семейство, шкала в духе текстовых стилей Apple для macOS.
+     «Apple Emoji» — эмодзи Apple на любой платформе: на устройствах Apple его нет и работает системный
+     Apple Color Emoji, на остальных куски шрифта подключает assets/emoji/emoji.js. */
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", Inter, "Apple Emoji", "Segoe UI", Roboto, sans-serif;
   --serif: var(--sans);
-  --code: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --code: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Apple Emoji", monospace;
   --mono: var(--sans);
   --text-2xs: 10px;
   --text-xs: 11px;
