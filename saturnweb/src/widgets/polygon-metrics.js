@@ -23,11 +23,15 @@ const POLYGON_CSS = `
 .polygon-metric .witem:hover, .polygon-metric button.wbtn { background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .polygon-metric button.wbtn { color: var(--ink); border-radius: 99px; padding: 0 14px; font-weight: 600; }
 .polygon-metric button.wbtn:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); }
-.polygon-metric table.w-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
-.polygon-metric table.w-table th { padding: 0 12px 7px 0; border-bottom: 1px solid var(--line); color: var(--muted);
-  font: 500 11px var(--sans); letter-spacing: 0; text-transform: none; overflow: hidden; text-overflow: ellipsis; }
-.polygon-metric table.w-table td { height: 36px; padding: 0 12px 0 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+.polygon-metric table.w-table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+/* Шапка (BoardUI Table) — серая скруглённая полоса во всю ширину виджета; строки — под ней с тонкими разделителями. */
+.polygon-metric table.w-table th { height: 32px; padding: 0 12px; border: 0; background: var(--secondary); color: var(--muted);
+  font: 500 12px var(--sans); letter-spacing: 0; text-transform: none; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.polygon-metric table.w-table th:first-child { border-radius: var(--radius-md) 0 0 var(--radius-md); }
+.polygon-metric table.w-table th:last-child { border-radius: 0 var(--radius-md) var(--radius-md) 0; }
+.polygon-metric table.w-table td { height: 40px; padding: 0 12px; border-bottom: 1px solid var(--border);
   vertical-align: middle; max-width: none !important; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.polygon-metric table.w-table tbody tr:last-child td { border-bottom: 0; }
 .polygon-metric table.w-table td:first-child { font-weight: 600; font-variant-numeric: tabular-nums; }
 .polygon-metric table.w-table tbody tr.go:hover td, .polygon-metric table.w-table tbody tr.go:focus-visible td { background: color-mix(in srgb, var(--ink) 4%, transparent); }
 .polygon-metric table.w-table tbody tr.go:focus-visible { outline: none; }

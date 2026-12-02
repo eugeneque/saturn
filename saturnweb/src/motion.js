@@ -67,25 +67,38 @@ export function reveal(elements, options = {}) {
 export function installTactileMotion() {
   if (installTactileMotion.done) return;
   installTactileMotion.done = true;
-  // Нажимается всё, что кнопка: и примитивы, и самописные кнопки экранов. Поля и большие области — нет.
-  const selector = 'button, [role="button"], .btn, .side-row, .tree-row, .tab, .chip, .top-search, .crumb.link, .mi';
-  const skip = 'input, textarea, select, [contenteditable], .no-press, .resizer, [draggable="true"]';
+  // Нажимаются кнопки. Строки списков, пункты меню, вкладки и поля — нет: широкая строка, которая «проседает», выглядит как рывок.
+  const selector = 'button, [role="button"], .btn';
+  const skip = 'input, textarea, select, [contenteditable], .no-press, .resizer, [draggable="true"], .side-row, .tree-row, .mi, [role="menuitem"], [role="tab"], .tab, .setp-item, .crumb, .seg button, .seg-btn';
+  // Пружины Motion: вниз — плотная и быстрая, вверх — мягкая, с едва заметным отскоком. Обе прерываемы с текущей точки.
+  const DOWN = { type: 'spring', stiffness: 900, damping: 46, mass: 0.6 };
+  const UP = { type: 'spring', stiffness: 520, damping: 26, mass: 0.7 };
+  const active = new WeakMap();
   let pressed = null;
+  const play = (el, scale, spring, done) => {
+    active.get(el)?.stop();
+    const controls = animate(el, { scale }, spring);
+    active.set(el, controls);
+    controls.finished.then(() => { if (active.get(el) === controls) { active.delete(el); done?.(); } }).catch(() => {});
+  };
   const release = () => {
     if (!pressed) return;
     const el = pressed;
     pressed = null;
-    motion(el, { transform: 'scale(1)' }, MOTION.spring);
+    // По окончании убираем свой масштаб, чтобы не мешать собственным трансформациям элемента (подъём карточки и т.п.).
+    play(el, 1, UP, () => requestAnimationFrame(() => {
+      if (pressed !== el && /^(none|scale\(1\))?$/.test(el.style.transform)) el.style.removeProperty('transform');
+    }));
   };
   document.addEventListener('pointerdown', (event) => {
     if (reducedMotion() || event.button !== 0) return;
     const el = event.target.closest?.(selector);
-    if (!el || el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true' || event.target.closest(skip)) return;
-    // Глубина нажатия — примерно 3px по ширине: маленькая кнопка заметно сжимается, широкая строка — едва.
+    if (!el || el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true' || event.target.closest(skip) || el.matches(skip)) return;
+    // Глубина нажатия — около 2px по ширине: маленькая кнопка заметно сжимается, широкая — едва.
     const width = el.getBoundingClientRect().width || 1;
-    const scale = Math.max(0.94, Math.min(0.99, 1 - 6 / width));
+    const scale = Math.max(0.95, Math.min(0.985, 1 - 4 / width));
     pressed = el;
-    motion(el, { transform: `scale(${scale.toFixed(3)})` }, { duration: 0.08, ease: 'easeOut' });
+    play(el, scale, DOWN);
   }, true);
   document.addEventListener('pointerup', release, true);
   document.addEventListener('pointercancel', release, true);

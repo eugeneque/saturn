@@ -331,8 +331,12 @@ a { color: var(--accent); }
 /* Своя метрика (SQL-виджет) */
 .widget .metric-num { font-family: var(--sans); font-weight: 650; font-size: var(--text-6xl); line-height: 1; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
 .widget table.w-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
-.widget table.w-table th { text-align: left; font: 600 var(--text-2xs) var(--sans); color: var(--muted); padding: 2px 10px 5px 0; border-bottom: 1px solid var(--border); white-space: nowrap; }
-.widget table.w-table td { padding: 4px 10px 4px 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent); vertical-align: top; }
+/* Таблица в виджете (BoardUI Table): шапка — серая скруглённая полоса во всю ширину виджета, строки разделены тонкой линией. */
+.widget table.w-table { border-collapse: separate; border-spacing: 0; }
+.widget table.w-table th { text-align: left; font: 500 var(--text-sm) var(--sans); color: var(--muted); padding: 6px 10px; background: var(--secondary); border: 0; white-space: nowrap; }
+.widget table.w-table th:first-child { border-radius: var(--radius-md) 0 0 var(--radius-md); }
+.widget table.w-table th:last-child { border-radius: 0 var(--radius-md) var(--radius-md) 0; }
+.widget table.w-table td { padding: 6px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 .widget table.w-table tbody tr:last-child td { border-bottom: 0; }
 .widget .w-bars { display: flex; flex-direction: column; gap: 7px; justify-content: center; flex: 1; min-height: 0; }
 .widget .w-bar-row { display: grid; grid-template-columns: minmax(64px, auto) 1fr auto; gap: 8px; align-items: center; font-size: var(--text-sm); }
@@ -2674,7 +2678,7 @@ button.wiki-eyebrow:hover { color: var(--ink); }
 .setp-item.on > .svg-i { color: var(--ink); }
 .setp-empty { padding: 10px; font-size: var(--text-md); color: var(--muted); }
 .setp-main { min-height: 0; margin: 10px 10px 10px 0; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-2xl); background: var(--bg); }
-.setp-inner { max-width: 960px; margin: 0 auto; padding: 56px 40px 80px; animation: ov-rise var(--dur-3) var(--ov-ease); }
+.setp-inner { max-width: 960px; margin: 0 auto; padding: 56px 40px 80px; }
 .setp-title h1 { margin: 0 0 6px; font-size: var(--text-3xl); font-weight: 600; letter-spacing: -.02em; }
 .setp-title p { margin: 0 0 28px; font-size: var(--text-lg); color: var(--muted); }
 .set-card-head { margin: 30px 0 12px; }
@@ -2818,7 +2822,7 @@ code, kbd, pre, samp { font-family: var(--code); }
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px;
   border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); color: var(--foreground);
   font: 500 var(--text-md)/1 var(--sans); white-space: nowrap; box-shadow: var(--shadow-xs); cursor: default;
-  transition: background-color var(--dur-1), border-color var(--dur-1), color var(--dur-1), box-shadow var(--dur-1), opacity var(--dur-1); }
+  transition: background-color var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out), opacity var(--dur-2) var(--ease-out); }
 .btn:hover, .if-btn:hover, .wiki-quick-btn:hover, .cal-connect-btn:hover, .task-pill:hover { background: var(--secondary); border-color: var(--border-strong); }
 .btn:active, .if-btn:active, .wiki-quick-btn:active, .cal-connect-btn:active, .task-pill:active { background: var(--tertiary); border-color: var(--border-active); }
 .btn.primary, .btn.accent, .fs-go, .gate-btn:not(.ghost), .btn.danger.primary, .btn.destructive.primary {
@@ -2827,16 +2831,17 @@ code, kbd, pre, samp { font-family: var(--code); }
   box-shadow: var(--shadow-xs), inset 0 1px 0 rgba(255, 255, 255, .2); }
 .btn.primary::before, .btn.accent::before, .fs-go::before, .gate-btn:not(.ghost)::before {
   content: ""; position: absolute; inset: -1px; z-index: -1; border-radius: inherit; pointer-events: none;
-  background-image: var(--gradient-primary-hover); opacity: 0; transition: opacity var(--dur-1); }
+  background-image: var(--gradient-primary-hover); opacity: 0; transition: opacity var(--dur-2) var(--ease-out); }
 .btn.primary:not(:disabled):hover::before, .btn.accent:not(:disabled):hover::before, .fs-go:not(:disabled):hover::before, .gate-btn:not(.ghost):not(:disabled):hover::before { opacity: 1; }
-.btn.primary:not(:disabled):active, .btn.accent:not(:disabled):active, .fs-go:not(:disabled):active, .gate-btn:not(.ghost):not(:disabled):active { background-image: var(--gradient-primary-active); }
+/* Нажатие — плавное затемнение внутренней тенью (её можно анимировать, а смену градиента — нет). */
+.btn.primary:not(:disabled):active, .btn.accent:not(:disabled):active, .fs-go:not(:disabled):active, .gate-btn:not(.ghost):not(:disabled):active,
+.btn.danger.primary:not(:disabled):active, .btn.destructive.primary:not(:disabled):active { box-shadow: var(--shadow-xs), inset 0 1px 0 rgba(255, 255, 255, .12), inset 0 0 0 100px rgba(0, 0, 0, .1); }
 .btn.primary:active::before, .btn.accent:active::before, .fs-go:active::before, .gate-btn:not(.ghost):active::before { opacity: 0; }
 .btn.danger.primary, .btn.destructive.primary { background-color: var(--red); background-image: var(--gradient-danger); }
 /* Главные кнопки отдельных экранов — тот же градиент. */
 .join-btn.primary, .plan-cta.dark, .ov-send.on { background-color: var(--accent-600); background-image: var(--gradient-primary); color: var(--primary-foreground); border-color: transparent; box-shadow: var(--shadow-xs), inset 0 1px 0 rgba(255, 255, 255, .2); }
 .join-btn.primary:hover, .plan-cta.dark:hover, .ov-send.on:hover { background-image: var(--gradient-primary-hover); opacity: 1; }
 .btn.danger.primary::before, .btn.destructive.primary::before { background-image: var(--gradient-danger-hover); }
-.btn.danger.primary:not(:disabled):active, .btn.destructive.primary:not(:disabled):active { background-image: var(--gradient-danger-active); }
 .btn.primary:disabled, .btn.accent:disabled, .fs-go:disabled, .gate-btn:not(.ghost):disabled {
   opacity: 1; color: var(--faint); background-color: var(--tertiary); background-image: linear-gradient(180deg, var(--secondary), var(--tertiary)); box-shadow: none; }
 .btn.ghost { background: transparent; border-color: transparent; box-shadow: none; }
@@ -3120,8 +3125,8 @@ input[type="date"]:hover::-webkit-calendar-picker-indicator, input[type="datetim
 .mail-item.on { box-shadow: inset 2px 0 var(--accent); }
 .wi-table-wrap, .table-wrap { border: 1px solid var(--border); border-radius: var(--radius-xl); box-shadow: var(--shadow-card); background: var(--card); }
 .wi-table, .table-wrap > table { border-collapse: collapse; }
-.wi-table th, table th { background: var(--secondary); font: 500 var(--text-md) var(--sans); color: var(--muted); padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; }
-.wi-table td, table td { border-color: var(--border); padding: 10px 12px; }
+.wi-table th, .table-wrap th { background: var(--secondary); font: 500 var(--text-md) var(--sans); color: var(--muted); padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; }
+.wi-table td, .table-wrap td { border-color: var(--border); padding: 10px 12px; }
 .wi-table tbody tr:last-child td, .table-wrap tbody tr:last-child td { border-bottom: 0; }
 .wi-table tbody tr, .table-wrap tbody tr { transition: background-color var(--dur-1); }
 .wi-table tbody tr:not(.wi-group-row):hover, .wi-table tbody tr:focus-visible, .table-wrap tbody tr:hover { background: var(--secondary); }

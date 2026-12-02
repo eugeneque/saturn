@@ -2,7 +2,8 @@
 // и их доступ к проектам, проекты с кодами задач, запреты для Artifact MCP (всё пространство, проекты, страницы),
 // удаление проектов и самого пространства. Участник видит то же только для чтения и может выйти.
 // Здесь же — диалог нового проекта (с вариантами кода задач) и удаление папки с предупреждением.
-import { useEffect, useState } from '../vendor/preact-htm.js';
+import { useEffect, useState, useRef } from '../vendor/preact-htm.js';
+import { MOTION, motion } from './motion.js';
 import * as D from './settingsdraft.js';
 import * as S from './store.js';
 import { confirmBox, html, Icon, modal, pickFile, toast, Toggle } from './ui.js';
@@ -336,6 +337,17 @@ function SettingsLayout({ kind, id, icon, title, subtitle, sections, tab, go, on
     return () => removeEventListener('keydown', key);
   });
   const current = sections.find((x) => x.id === tab) || sections[0];
+  // Смена раздела: меню стоит на месте, прокрутка — к началу, содержимое проявляется пружиной Motion.
+  const mainRef = useRef(null);
+  const shownSection = useRef(current.id);
+  useEffect(() => {
+    const main = mainRef.current;
+    if (!main || shownSection.current === current.id) return;
+    shownSection.current = current.id;
+    main.scrollTop = 0;
+    motion([...main.children], { opacity: [0, 1], transform: ['translateY(6px)', 'translateY(0px)'] },
+      { opacity: { duration: MOTION.base, ease: MOTION.ease }, transform: { type: 'spring', stiffness: 380, damping: 34, mass: 0.8 } });
+  }, [current.id]);
   return html`<div class=${'cfg-page ' + kind + '-settings-page'}>
     <header class="cfg-head">
       <button class="icon-btn" title="Назад" aria-label="Назад" onClick=${onBack}><${Icon} name="arrow-left" size=${18} /></button>
@@ -347,7 +359,7 @@ function SettingsLayout({ kind, id, icon, title, subtitle, sections, tab, go, on
       <nav class="cfg-nav" aria-label="Разделы настроек">${sections.map((x) => html`<button key=${x.id} class=${'cfg-nav-item' + (x.id === current.id ? ' on' : '')}
         aria-current=${x.id === current.id ? 'page' : null} onClick=${() => go(x.id)}><${Icon} name=${x.icon} size=${15} /><span class="grow ellipsis">${x.title}</span>
         ${x.keys?.some((k) => draft?.patch && k in draft.patch) ? html`<span class="cfg-dot" title="Есть несохранённые изменения"></span>` : null}</button>`)}</nav>
-      <main class="cfg-main">
+      <main class="cfg-main" ref=${mainRef}>
         <div class="cfg-section-head"><h2>${current.title}</h2>${current.hint ? html`<p class="muted small">${current.hint}</p>` : null}</div>
         <div class="cfg-content">${children(current.id)}</div>
       </main>

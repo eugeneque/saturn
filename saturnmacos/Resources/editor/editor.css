@@ -1393,6 +1393,8 @@ body.wp-growing, body.wp-growing * { cursor: ns-resize !important; user-select: 
 .dg-inbox-head { flex: none; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; }
 .dg-inbox-icon { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; color: #fff; background: linear-gradient(180deg, #4DA0FF, #0A7CFF); }
 .dg-inbox-icon svg { width: 18px; height: 18px; }
+.dg-inbox-icon.logo, .dg-inbox-icon.plain { background: #fff; color: #6E6E73; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.05); }
+.dg-inbox-icon.logo i, .dg-inbox-icon.logo img { display: block; width: 18px; height: 18px; object-fit: contain; }
 .dg-chip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 11px; border-radius: 999px; background: #C9DBFF; color: #17181C; font: 500 13px/1.2 var(--sans); }
 .dg-badge { flex: none; margin-left: auto; padding: 3px 7px; border-radius: 999px; background: #D92D20; color: #fff; font: normal 600 12px/1.1 var(--sans); font-variant-numeric: tabular-nums; }
 .dg-letter { flex: none; min-width: 0; padding: 9px 12px; background: var(--dg-letter); }

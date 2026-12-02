@@ -613,7 +613,8 @@
       return [
         { kind: 'overview', key: 'overview' },
         ...(d.invitations || []).map((c) => ({ ...c, key: 'invitation:' + c.id })),
-        ...(d.mail ? [{ ...d.mail, key: 'mail' }] : []),
+        // По карточке на ящик: подпись, логотип и письма — из одного и того же ящика.
+        ...(d.mails || (d.mail ? [d.mail] : [])).map((c, n) => ({ ...c, key: n ? 'mail:' + (c.accountId || n) : 'mail' })),
         ...(d.notifications || []).map((c) => ({ ...c, key: 'notice:' + c.id })),
         ...(d.weather ? [{ ...d.weather, key: 'weather' }] : []),
       ];
@@ -688,15 +689,26 @@
       const me = window.SaturnDigestUser || {};
       const name = String(me.name || '').trim().split(/\s+/)[0];
       const tasks = this.myTasks().length;
-      const mail = this.data?.mail;
-      const unread = mail ? (mail.unread ?? +(mail.metric || 0)) : 0;
-      const hasMail = !!mail && mail.connected !== false;
+      const mails = this.data?.mails || (this.data?.mail ? [this.data.mail] : []);
+      const unread = mails.reduce((sum, m) => sum + (m.unread ?? +(m.metric || 0)), 0);
+      const hasMail = mails.some((m) => m.connected !== false);
       return `<div class="dg-text dg-overview">
         <p><span class="dg-dim">${esc(greeting)}${name ? ',' : '!'}</span>${name ? ` ${avatar(name, me.photo, 'inline')} <b>${esc(name)}.</b>` : ''}</p>
         <p><span class="dg-dim">У вас</span> ${emoji('✅')} <b>${tasks} ${plural(tasks, 'задача', 'задачи', 'задач')}</b>${hasMail ? ' <span class="dg-dim">и</span>' : '<span class="dg-dim">.</span>'}</p>
         ${hasMail ? `<p>${emoji('📧')} <b>${unread} ${plural(unread, 'новое письмо', 'новых письма', 'новых писем')}</b> <span class="dg-dim">за</span> <b>сегодня.</b></p>` : ''}
         <p class="dg-dim">Хорошего дня!</p>
       </div>`;
+    }
+
+    /** Значок ящика — логотип его почтового сервиса из «Приложений»; без логотипа — нейтральный конверт. */
+    mailIcon(card) {
+      const logo = card.logo;
+      if (!logo?.url) return `<span class="dg-inbox-icon plain" aria-hidden="true">${DG_ICON.mail}</span>`;
+      const url = esc(logo.url);
+      const mark = logo.tint
+        ? `<i style="background:${esc(logo.tint)};-webkit-mask:url('${url}') center/contain no-repeat;mask:url('${url}') center/contain no-repeat"></i>`
+        : `<img src="${url}" alt="">`;
+      return `<span class="dg-inbox-icon logo" title="${esc(logo.title || '')}" aria-hidden="true">${mark}</span>`;
     }
 
     mail(card) {
@@ -707,7 +719,7 @@
       const ok = card.status === 'ok' || card.status === 'empty';
       return `<div class="dg-mail-layout">
         <div class="dg-inbox ${items.length >= 3 ? 'more' : ''}">
-          <div class="dg-inbox-head"><span class="dg-inbox-icon" aria-hidden="true">${DG_ICON.mail}</span>
+          <div class="dg-inbox-head">${this.mailIcon(card)}
             ${card.account ? `<span class="dg-chip">${esc(card.account)}</span>` : `<span class="dg-chip">${connected ? 'Входящие' : 'Почта'}</span>`}
             ${unread ? `<em class="dg-badge" aria-label="${unread} непрочитанных">${badge}</em>` : ''}</div>
           ${items.map((m) => `<div class="dg-letter ${m.seen ? '' : 'unread'}"><div class="dg-letter-top"><b>${esc(m.from || 'Без отправителя')}</b><time>${esc(m.time || '')}</time></div>

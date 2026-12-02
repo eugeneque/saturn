@@ -1,5 +1,6 @@
 // Настройки — окно поверх приложения с разделами, как UI/SettingsView.swift и UI/AISettings.swift.
-import { useState } from '../vendor/preact-htm.js';
+import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
+import { MOTION, motion } from './motion.js';
 import { modelTitle } from './ai.js';
 import { api, upload } from './api.js';
 import { isPro, saveProfile, signOut, useAccount } from './account.js';
@@ -53,6 +54,17 @@ export function SettingsPage({ section }) {
   const current = SECTIONS.find((x) => x[0] === section) || SECTIONS.find((x) => x[0] === 'general');
   const go = (r) => open(r);
   const pick = (id) => open({ type: 'settings', id });
+  // Смена раздела: меню стоит на месте, прокрутка — к началу, содержимое проявляется пружиной Motion.
+  const mainRef = useRef(null);
+  const first = useRef(true);
+  useEffect(() => {
+    const main = mainRef.current;
+    if (!main) return;
+    if (first.current) { first.current = false; return; }
+    main.scrollTop = 0;
+    motion(main.firstElementChild, { opacity: [0, 1], transform: ['translateY(6px)', 'translateY(0px)'] },
+      { opacity: { duration: MOTION.base, ease: MOTION.ease }, transform: { type: 'spring', stiffness: 380, damping: 34, mass: 0.8 } });
+  }, [current[0]]);
   const onTheme = () => dispatchEvent(new Event('saturn:theme'));
   const needle = q.trim().toLowerCase();
   const fits = (it) => !needle || (it[1] + ' ' + it[3] + ' ' + it[4]).toLowerCase().includes(needle);
@@ -124,7 +136,7 @@ export function SettingsPage({ section }) {
           <span class="ellipsis">${k === 'profile' ? user.name || t : t}</span></button>`)}</div>` : null; })}
       ${needle && !SECTIONS.some(fits) ? html`<div class="setp-empty">Ничего не нашлось</div>` : null}
     </nav>
-    <main class="setp-main"><div class="setp-inner" key=${current[0]}>
+    <main class="setp-main" ref=${mainRef}><div class="setp-inner" key=${current[0]}>
       <header class="setp-title"><h1>${current[1]}</h1><p>${current[3]}</p></header>
       ${body[current[0]]()}
     </div></main>

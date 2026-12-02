@@ -1,5 +1,5 @@
 // Главное окно: сайдбар слева (прячется ⌘\), сверху — путь, поиск, «Создать» и пользователь, ниже — содержимое. Аналог UI/AppShell.swift.
-import { useEffect, useState } from '../vendor/preact-htm.js';
+import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
 import { AppsView } from './apps.js';
 import { CalendarView } from './calendar/view.js';
 import { calendars } from './calendar/center.js';
@@ -183,7 +183,13 @@ export function Shell({ onTheme }) {
 
   useEffect(() => { addEventListener('saturn:theme', onTheme); return () => removeEventListener('saturn:theme', onTheme); }, [onTheme]);
   const active = W.activeRoute();
+  // Экран проявляется при переходе на другой экран. Переключение раздела внутри настроек — нет:
+  // меню остаётся на месте, а содержимое раздела анимируют сами страницы настроек.
+  const lastRoute = useRef(null);
   useEffect(() => {
+    const prev = lastRoute.current;
+    lastRoute.current = active;
+    if (prev && prev.type === active.type && isSettingsRoute(active)) return;
     const frame = requestAnimationFrame(() => enter(document.querySelector('.content > *'), 'fade'));
     return () => cancelAnimationFrame(frame);
   }, [active.type, active.id]);
