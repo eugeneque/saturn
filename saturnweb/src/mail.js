@@ -5,6 +5,7 @@ import { api, uid } from './api.js';
 import { fromMarkdown, toJson } from './blocks.js';
 import * as S from './store.js';
 import { confirmBox, ConnectorLogo, EmptyState, html, Icon, menu, modal, Mono, Moment, promptBox, relative, SearchField, Serif, Spinner, toast } from './ui.js';
+import { MiraDock } from './mira.js';
 import { open } from './workspace.js';
 
 export const MAIL_PROVIDERS = {
@@ -331,5 +332,6 @@ export function MailView() {
         <${Reader} m=${current} onMoveMenu=${moveMenu} /></div>`
       : html`<div class="mail-read" style="align-items:center;justify-content:center;text-align:center">
         <${Serif} lead="Выберите" italic="письмо" size=${24} /><div class="muted" style="margin-top:6px">${m.messages.length} писем из ${db.mailAccounts.length} ящ.</div></div>`}
+    <${MiraDock} ctx=${{ mail: m, list, current, title, accounts: db.mailAccounts, onOpen: (id) => { const x = m.messages.find((y) => y.id === id); if (x?.folderId && !(box.type === 'folder' && box.id === x.folderId)) setBox({ type: 'folder', id: x.folderId }); else if (x && !x.folderId && box.type === 'folder') setBox({ type: 'inbox', id: null }); setSelected(id); } }} />
   </div>`;
 }

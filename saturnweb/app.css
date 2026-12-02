@@ -357,7 +357,7 @@ a { color: var(--accent); }
 .chip.on { background: var(--surface); color: var(--ink); border-color: var(--faint); }
 
 /* Почта */
-.mail { display: flex; height: 100%; }
+.mail { display: flex; height: 100%; position: relative; }
 .mail-side { width: 220px; flex: none; border-right: 1px solid var(--line); padding: 14px 10px; overflow-y: auto; }
 .mail-list { width: 360px; flex: none; border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
 .mail-items { flex: 1; overflow-y: auto; }
@@ -3144,4 +3144,176 @@ input[type="date"]:hover::-webkit-calendar-picker-indicator, input[type="datetim
   .content > *, .modal, .modal-back { animation: none !important; }
   .skeleton::after { display: none; }
   .skeleton { animation: skeleton-pulse 2s ease-in-out infinite !important; animation-duration: 2s !important; animation-iteration-count: infinite !important; }
+}
+
+/* MARK: - Мира, ИИ-агент почты (src/mira.js). Маскот — из oracle-tender: пятна внутри капли плывут по кругу
+   с разной скоростью, получается текучий градиент; свечение вокруг — в цвет главного пятна. Блок «Агент Мира» —
+   облик BoardUI: Agent Thinking, Composer Loader, Task List / Agent Progress и Web Search на наших токенах. */
+.mira { position: relative; display: inline-flex; flex: none; cursor: pointer; }
+.mira-hop, .mira-body-wrap { display: block; width: 100%; height: 100%; transform-origin: 50% 100%; }
+.mira-hop.go { animation: mira-hop .6s var(--ease-out); }
+.mira-body-wrap.wiggle { animation: mira-wiggle 1.4s ease-in-out; }
+@keyframes mira-hop { 0% { transform: none; } 25% { transform: translateY(3px) scale(1.12, .86); } 60% { transform: translateY(-14px) scale(.92, 1.1); } 100% { transform: none; } }
+@keyframes mira-wiggle { 25% { transform: rotate(-9deg); } 50% { transform: rotate(7deg); } 75% { transform: rotate(-4deg); } }
+.mira__body { width: 100%; height: 100%; overflow: visible; transform-origin: 50% 85%; animation: mira-float 3.2s ease-in-out infinite;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--mira-glow) 55%, transparent)) drop-shadow(0 4px 14px color-mix(in srgb, var(--mira-glow) 35%, transparent)); transition: filter .5s; }
+.mira[data-busy] .mira__body { animation: mira-pulse 1.4s ease-in-out infinite; }
+.mira[data-mood="happy"] .mira__body { animation: mira-happy 2.6s ease-in-out infinite; }
+.mira[data-mood="error"] .mira__body { animation: mira-shake 2.1s ease-in-out infinite; }
+@keyframes mira-float { 50% { transform: translateY(-1.5px); } }
+@keyframes mira-pulse { 50% { transform: scale(1.05); } }
+@keyframes mira-happy { 0%, 54%, 100% { transform: none; } 15% { transform: translateY(-6px) scale(.95, 1.06); } 32% { transform: scale(1.06, .94); } }
+@keyframes mira-shake { 0%, 24%, 100% { transform: none; } 4% { transform: translateX(-3px); } 8% { transform: translateX(3px); } 12% { transform: translateX(-2px); } 16% { transform: translateX(2px); } }
+.mira-tint, .mira-flow { transition: fill .8s ease; }
+.mira-flow { transform-box: view-box; transform-origin: 50px 50px; }
+.mira-flow--a { animation: mira-orbit 7s linear infinite; }
+.mira-flow--b { animation: mira-orbit 9s linear infinite reverse; }
+.mira-flow--c { animation: mira-orbit 5s linear infinite; }
+.mira[data-busy] .mira-flow--a { animation-duration: 2.6s; }
+.mira[data-busy] .mira-flow--b { animation-duration: 3.4s; }
+.mira[data-busy] .mira-flow--c { animation-duration: 1.9s; }
+@keyframes mira-orbit { to { transform: rotate(360deg); } }
+/* Глаза: слежка за курсором — плавным переходом (пружина в оригинале), моргание — сжатием по вертикали. */
+.mira-look { transition: transform .22s cubic-bezier(.3, 1.4, .5, 1); }
+.mira-eyes { transform-box: fill-box; transform-origin: center; transition: transform 80ms; }
+.mira-eyes.blink { transform: scaleY(.1); }
+.mira-pattern[data-mood="reading"] { animation: mira-eyes-read 2.4s ease-in-out infinite; }
+.mira-pattern[data-mood="comparing"] { animation: mira-eyes-compare 2.4s ease-in-out infinite; }
+.mira-pattern[data-mood="thinking"] { animation: mira-eyes-think 2.4s ease-in-out infinite; }
+@keyframes mira-eyes-read { 0%, 100% { transform: translate(-5px, -2px); } 25% { transform: translate(5px, -2px); } 50% { transform: translate(5px, 2px); } 75% { transform: translate(-5px, 2px); } }
+@keyframes mira-eyes-compare { 0%, 20%, 100% { transform: translateX(-6px); } 45%, 70% { transform: translateX(6px); } }
+@keyframes mira-eyes-think { 0%, 100% { transform: translate(0, -5px); } 25% { transform: translate(-5px, -6px); } 50% { transform: translate(-5px, -4px); } 75% { transform: translate(4px, -6px); } }
+
+/* Мира в углу почты: сидит над краем, при наведении — подсказка-облачко. */
+.mira-dock { position: absolute; right: 22px; bottom: 18px; z-index: 30; display: grid; justify-items: center; padding: 0; border: 0; background: none; cursor: pointer;
+  animation: mira-arrive .5s var(--ease-out) both; }
+.mira-shadow { width: 38px; height: 7px; margin-top: 2px; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, #3b2a8f 28%, transparent), transparent);
+  animation: mira-shadow 3.2s ease-in-out infinite; }
+@keyframes mira-shadow { 50% { transform: scaleX(.9); opacity: .8; } }
+@keyframes mira-arrive { from { opacity: 0; transform: translateY(16px) scale(.8); } }
+.mira-bubble { position: absolute; right: 64px; top: 12px; padding: 7px 11px; border-radius: 12px 12px 4px 12px; background: var(--popover); color: var(--foreground);
+  border: 1px solid var(--border); box-shadow: var(--shadow-dropdown); font: 500 var(--text-sm)/1.2 var(--sans); white-space: nowrap;
+  opacity: 0; transform: translateX(6px) scale(.96); transform-origin: 100% 100%; pointer-events: none; transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out); }
+.mira-dock:hover .mira-bubble, .mira-dock:focus-visible .mira-bubble, .mira-dock.busy .mira-bubble { opacity: 1; transform: none; }
+.mira-dock:focus-visible { outline: none; }
+
+/* Блок «Агент Мира»: карточка с переливающейся кромкой в цветах настроения (как MiraFrame в oracle-tender). */
+@property --mira-angle { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.mira-panel { --m1: #6d5cff; --m2: #c084fc; --m3: #38bdf8; --m4: #f0abfc;
+  position: absolute; right: 16px; bottom: 16px; z-index: 31; width: 400px; height: min(620px, calc(100% - 32px)); display: flex; flex-direction: column;
+  border-radius: var(--radius-2xl); background: var(--card); box-shadow: var(--shadow-lg); isolation: isolate; transform-origin: 100% 100%;
+  animation: mira-open .32s var(--ease-out) both; }
+.mira-panel[data-tone="working"] { --m1: #3b4bff; --m2: #ff3b30; --m3: #ff9f0a; --m4: #fff4d6; }
+.mira-panel[data-tone="happy"] { --m1: #14b8a6; --m2: #5ef6ff; --m3: #8cf27a; --m4: #2ee6d6; }
+.mira-panel[data-tone="error"] { --m1: #be185d; --m2: #fb7185; --m3: #a855f7; --m4: #f43f5e; }
+.mira-panel::before { content: ""; position: absolute; inset: 0; padding: 1px; border-radius: inherit; pointer-events: none; z-index: 2;
+  background: conic-gradient(from var(--mira-angle), var(--m1), var(--m2), var(--m3), var(--m4), var(--m1));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: .45; animation: mira-spin 18s linear infinite; transition: opacity 1.6s ease-out; }
+.mira-panel[data-tone="working"]::before { opacity: .9; animation-duration: 3s; transition-duration: .4s; }
+@keyframes mira-spin { to { --mira-angle: 360deg; } }
+@keyframes mira-open { from { opacity: 0; transform: translateY(10px) scale(.94); filter: blur(4px); } }
+.mira-head { display: flex; align-items: center; gap: 10px; padding: 12px 12px 10px 14px; border-bottom: 1px solid var(--line); }
+.mira-head-text { flex: 1; min-width: 0; }
+.mira-title { font: 650 var(--text-base)/1.2 var(--sans); letter-spacing: -.01em; }
+.mira-context { display: flex; align-items: center; gap: 5px; margin-top: 2px; color: var(--muted); font-size: var(--text-sm); }
+.mira-context .svg-i { flex: none; font-size: 12px; }
+.mira-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 6px; display: flex; flex-direction: column; gap: 18px; overscroll-behavior: contain; }
+.mira-hello { margin: auto 0 4px; display: flex; flex-direction: column; gap: 6px; }
+.mira-hello-title { font: 650 var(--text-xl)/1.2 var(--sans); letter-spacing: -.02em; }
+.mira-hello-text { color: var(--muted); font-size: var(--text-md); line-height: 1.45; }
+.mira-suggest { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 10px; }
+.mira-chip { display: inline-flex; align-items: center; gap: 7px; min-height: 30px; padding: 5px 11px; border: 1px solid var(--border); border-radius: var(--radius-full);
+  background: var(--card); color: var(--foreground); box-shadow: var(--shadow-xs); font: 500 var(--text-sm)/1.25 var(--sans); text-align: left;
+  transition: background-color var(--dur-2), border-color var(--dur-2); }
+.mira-chip:hover { background: var(--secondary); border-color: var(--border-strong); }
+.mira-chip .svg-i { color: #8b7cff; font-size: 13px; }
+.mira-turn { display: flex; flex-direction: column; gap: 10px; animation: mira-unit .42s var(--ease-out) both; }
+.mira-q { align-self: flex-end; max-width: 86%; padding: 8px 12px; border-radius: 14px 14px 4px 14px; background: var(--secondary); font-size: var(--text-md); line-height: 1.4; white-space: pre-wrap; }
+.mira-a { display: flex; flex-direction: column; gap: 8px; }
+.mira-run summary { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font: 500 var(--text-sm)/1.2 var(--sans); cursor: pointer; list-style: none; user-select: none; }
+.mira-run summary::-webkit-details-marker { display: none; }
+.mira-run summary .svg-i { font-size: 13px; }
+.mira-run[open] summary { margin-bottom: 4px; }
+
+/* BoardUI Task List: строки проявляются из размытия, слева дорисовывается дерево-направляющая. */
+.mira-steps { list-style: none; margin: 0; padding: 0 0 0 2px; }
+.mira-step { position: relative; display: flex; gap: 7px; padding: 4px 0 4px 18px; font-size: var(--text-sm); line-height: 20px; animation: mira-unit .42s var(--ease-out) both; }
+@keyframes mira-unit { from { opacity: 0; transform: translateY(4px); filter: blur(6px); } }
+.mira-guide { position: absolute; left: 0; top: 0; bottom: 0; width: 12px; color: var(--border-strong); pointer-events: none; }
+.mira-guide svg { position: absolute; left: 0; top: 0; }
+.mira-guide path { stroke: currentColor; stroke-width: 1; stroke-dasharray: 1; stroke-dashoffset: 1; animation: mira-draw .14s linear .12s forwards; }
+.mira-step:first-child .mira-guide path { animation-delay: 0s; }
+.mira-guide i { position: absolute; left: 0; top: 8px; bottom: 0; width: 1px; background: currentColor; transform-origin: top; animation: mira-trunk .12s linear both; }
+@keyframes mira-draw { to { stroke-dashoffset: 0; } }
+@keyframes mira-trunk { from { transform: scaleY(0); } }
+.mira-step-ico { flex: none; width: 16px; height: 20px; display: grid; place-items: center; color: var(--muted); }
+.mira-step.done .mira-step-ico { color: var(--success, #2fb877); }
+.mira-step.fail .mira-step-ico { color: var(--orange); }
+.mira-step-ico .svg-i { font-size: 13px; }
+.mira-step-text { min-width: 0; display: flex; flex-direction: column; color: var(--foreground); }
+.mira-step-detail { color: var(--muted); font-size: var(--text-xs); line-height: 1.35; }
+
+/* BoardUI Web Search: найденные письма — карточки-источники. */
+.mira-sources { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 0 18px; }
+.mira-source { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--card);
+  text-align: left; font-size: var(--text-sm); animation: mira-unit .42s var(--ease-out) both; transition: background-color var(--dur-2), border-color var(--dur-2); }
+.mira-source:hover { background: var(--secondary); border-color: var(--border-strong); }
+.mira-source-av { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(135deg, #6d5cff, #38bdf8); color: #fff; font: 650 10px/1 var(--sans); }
+.mira-source-text { min-width: 0; display: flex; flex-direction: column; }
+.mira-source-meta { color: var(--muted); font-size: var(--text-xs); }
+
+/* BoardUI Agent Thinking: сетка 3×3 с волной, мерцающая подпись и секундомер. */
+.mira-thinking { display: flex; align-items: center; gap: 10px; color: var(--muted); font: 500 var(--text-md)/1.3 var(--sans); animation: mira-unit .42s var(--ease-out) both; }
+.mira-dots { display: grid; grid-template-columns: repeat(3, 4px); gap: 2px; flex: none; color: #6d5cff; }
+.mira-dots i { width: 4px; height: 4px; border-radius: 1px; background: currentColor; transition: opacity .22s ease; }
+.mira-timer { font: 500 var(--text-xs)/1 var(--code); color: var(--faint); font-variant-numeric: tabular-nums; }
+.mira-shimmer { background: linear-gradient(90deg, currentColor 0%, currentColor 40%, color-mix(in srgb, currentColor 30%, transparent) 50%, currentColor 60%, currentColor 100%) 0 0 / 250% 100%;
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: mira-shimmer 1.8s linear infinite; }
+@keyframes mira-shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+
+.mira-answer { font-size: var(--text-md); line-height: 1.55; animation: mira-unit .42s var(--ease-out) both; overflow-wrap: anywhere; }
+.mira-answer p, .mira-answer ul, .mira-answer ol, .mira-answer h4 { margin: 0 0 8px; }
+.mira-answer ul, .mira-answer ol { padding-left: 20px; }
+.mira-answer li { margin: 2px 0; }
+.mira-answer h4 { font: 650 var(--text-md)/1.3 var(--sans); }
+.mira-answer hr { border: 0; border-top: 1px solid var(--line); margin: 10px 0; }
+.mira-answer code { font: 500 .92em var(--code); padding: 1px 4px; border-radius: 4px; background: var(--secondary); }
+.mira-ref { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; margin: 0 1px; padding: 0 7px; height: 20px; vertical-align: 1px; border: 0; border-radius: var(--radius-full);
+  background: var(--accent-soft); color: var(--accent); font: 500 var(--text-xs)/20px var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mira-ref:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.mira-ref .svg-i { font-size: 11px; flex: none; }
+.mira-error { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 10px; border-radius: var(--radius-lg); background: color-mix(in srgb, var(--red) 9%, transparent);
+  color: var(--foreground); font-size: var(--text-sm); line-height: 1.4; }
+.mira-error > .svg-i { color: var(--red); }
+.mira-actions { display: flex; gap: 2px; margin-top: -4px; }
+
+/* BoardUI Composer Loader: поле-пилюля, по кромке которой, пока агент работает, бежит переливающаяся полоса света. */
+.mira-foot { padding: 8px 12px 10px; }
+.mira-composer { position: relative; border-radius: 22px; background: var(--card); box-shadow: var(--shadow-xs), inset 0 0 0 1px var(--border); transition: box-shadow var(--dur-2); }
+.mira-composer:focus-within { box-shadow: var(--shadow-xs), inset 0 0 0 1px var(--border-strong), 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
+.mira-cl { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .45s ease; }
+.mira-composer.active .mira-cl { opacity: 1; }
+.mira-cl svg { display: block; opacity: .75; }
+.mira-cl rect { animation: mira-dash 4.5s linear infinite; }
+@keyframes mira-dash { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -100; } }
+.mira-composer-in { position: relative; display: flex; align-items: flex-end; gap: 6px; padding: 5px 5px 5px 14px; }
+.mira-input { flex: 1; min-width: 0; min-height: 34px; max-height: 140px; padding: 7px 0; border: 0; outline: 0; resize: none; background: transparent; color: var(--foreground);
+  font: 400 var(--text-md)/20px var(--sans); }
+.mira-send { flex: none; width: 34px; height: 34px; border-radius: 50%; border: 0; display: grid; place-items: center; color: #fff;
+  background: linear-gradient(135deg, #6d5cff, #3b82f6); box-shadow: 0 1px 2px rgba(30, 20, 120, .25), inset 0 1px 0 rgba(255, 255, 255, .25); transition: opacity var(--dur-2), transform var(--dur-1); }
+.mira-send:disabled { opacity: .35; }
+.mira-send:not(:disabled):active { transform: scale(.94); }
+.mira-send.stop { background: var(--foreground); }
+.mira-send.stop span { width: 10px; height: 10px; border-radius: 2px; background: var(--card); }
+.mira-note { margin-top: 6px; text-align: center; color: var(--faint); font-size: var(--text-2xs, 10.5px); }
+
+@media (max-width: 720px) {
+  .mira-panel { left: 8px; right: 8px; bottom: 8px; width: auto; height: calc(100% - 16px); }
+  .mira-dock { right: 14px; bottom: 12px; }
+  .mira-bubble { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mira *, .mira-dock, .mira-panel, .mira-panel::before, .mira-turn, .mira-step, .mira-source, .mira-answer, .mira-thinking, .mira-shimmer, .mira-guide *, .mira-cl rect { animation: none !important; }
+  .mira-guide path { stroke-dashoffset: 0; }
 }
