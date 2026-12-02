@@ -3,9 +3,10 @@
  * Подключается веб-оболочкой (@import в saturnweb/app.css) и веб-редактором (editor/index.html).
  * Пока только веб: копия редактора в saturnmacos/Resources/editor на эти токены ещё не переведена.
  *
- * Принципы: облик shadcn/ui (нейтральная шкала zinc, смысловые токены, производные радиусы, тонкие рамки вместо
- * теней) и поведение Apple HIG (один акцент для главного действия, системные цвета статусов, короткая
- * прерываемая анимация, материалы только у плавающих элементов управления, уважение «Уменьшить движение»).
+ * Принципы: облик BoardUI (boardui.com: нейтральная шкала neutral, поля-заливки с кольцом вместо рамки, градиент
+ * акцента у главных кнопок и выбранных контролов, тонкие рамки и мягкие тени) на нашем синем и поведение Apple HIG
+ * (один акцент для главного действия, системные цвета статусов, короткая прерываемая анимация, уважение
+ * «Уменьшить движение»).
  * Вне этого файла литеральные цвета, радиусы, размеры шрифта и кривые не пишем — см. test/design-tokens.test.ts.
  */
 /* Шрифт Apple — San Francisco: на устройствах Apple берётся системный SF (встраивать его лицензия не разрешает),
@@ -13,22 +14,26 @@
 @font-face { font-family: Inter; src: url("../assets/fonts/InterVariable.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
 
 :root {
-  /* Нейтральная шкала (zinc) и поверхности. */
-  --background: #F5F5F7;
-  --foreground: #18181B;
+  /* Нейтральная шкала (neutral, как в BoardUI) и поверхности. */
+  --background: #F7F7F7;
+  --foreground: #0A0A0A;
   --card: #FFFFFF;
   --card-foreground: var(--foreground);
   --popover: #FFFFFF;
   --popover-foreground: var(--foreground);
-  --secondary: #F4F4F5;
-  --secondary-foreground: #27272A;
-  --muted-foreground: #71717A;
-  --faint: #A1A1AA;
-  --border: #E4E4E7;
-  --input: #E4E4E7;
+  --secondary: #F7F7F7;
+  --secondary-foreground: #262626;
+  --tertiary: #EBEBEB;
+  --tertiary-hover: #D4D4D4;
+  --muted-foreground: #737373;
+  --faint: #A3A3A3;
+  --border: #EBEBEB;
+  --border-strong: #D4D4D4;
+  --border-active: #A3A3A3;
+  --input: #EBEBEB;
   --sidebar: #FAFAFA;
-  --selected: #EBEBEE;
-  --overlay: rgba(9, 9, 11, .4);
+  --selected: #EBEBEB;
+  --overlay: rgba(0, 0, 0, .5);
 
   /* Один акцент — системный синий Apple; главное действие окрашено им, всё остальное нейтрально. */
   --accent: #007AFF;
@@ -37,6 +42,28 @@
   --primary-foreground: var(--accent-foreground);
   --ring: var(--accent);
   --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+
+  /* Шкала акцента из нашего синего (как accent-50…700 в BoardUI): светлые ступени — на поверхности темы,
+     поэтому в тёмной теме они сами становятся тёмными оттенками. */
+  --accent-50: color-mix(in oklab, var(--accent) 6%, var(--card));
+  --accent-100: color-mix(in oklab, var(--accent) 12%, var(--card));
+  --accent-200: color-mix(in oklab, var(--accent) 22%, var(--card));
+  --accent-300: color-mix(in oklab, var(--accent) 40%, var(--card));
+  --accent-400: color-mix(in oklab, var(--accent) 80%, white);
+  --accent-500: var(--accent);
+  --accent-600: color-mix(in oklab, var(--accent) 84%, black);
+  --accent-700: color-mix(in oklab, var(--accent) 70%, black);
+
+  /* Градиенты BoardUI (сверху светлее): главная кнопка, выбранные чекбокс, радио, свитч, заливка слайдера. */
+  --gradient-primary: linear-gradient(180deg, var(--accent-500) 0%, var(--accent-600) 100%);
+  --gradient-primary-hover: linear-gradient(180deg, var(--accent-400) 0%, var(--accent-500) 100%);
+  --gradient-primary-active: linear-gradient(180deg, var(--accent-600) 0%, var(--accent-700) 100%);
+  --gradient-primary-x: linear-gradient(90deg, var(--accent-500) 0%, var(--accent-600) 100%);
+  --gradient-danger: linear-gradient(180deg, var(--red) 0%, color-mix(in oklab, var(--red) 84%, black) 100%);
+  --gradient-danger-hover: linear-gradient(180deg, color-mix(in oklab, var(--red) 80%, white) 0%, var(--red) 100%);
+  --gradient-danger-active: linear-gradient(180deg, color-mix(in oklab, var(--red) 84%, black) 0%, color-mix(in oklab, var(--red) 70%, black) 100%);
+  /* Ручка свитча и слайдера: белая в обеих темах, с лёгким градиентом. */
+  --knob: linear-gradient(180deg, #FFFFFF 44%, #F5F5F5 100%);
 
   /* Системные цвета Apple — только для смысла: статусы, приоритеты, метки. */
   --red: #FF3B30; --orange: #FF9500; --yellow: #FFCC00; --green: #34C759; --mint: #00C7BE; --teal: #30B0C7;
@@ -58,6 +85,16 @@
   --radius-4xl: calc(var(--radius) * 2.6);
   --radius-full: 999px;
 
+  /* BoardUI: скругления крупных плавающих поверхностей. */
+  --radius-menu: 14px;
+  --radius-popover: 20px;
+  --radius-modal: 24px;
+
+  /* Значки контролов (маски: цвет задаёт background). Стрелка селекта — картинкой: у <select> нет псевдоэлементов. */
+  --mask-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --mask-dash: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8h8' stroke='black' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 6.5l3-3 3 3M5 9.5l3 3 3-3' fill='none' stroke='%23737373' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+
   /* Типографика: одно семейство, шкала в духе текстовых стилей Apple для macOS. */
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", Inter, "Segoe UI", Roboto, sans-serif;
   --serif: var(--sans);
@@ -77,7 +114,15 @@
   --text-6xl: 52px;
 
   /* Глубина: рамка-кольцо для контента, тень — только для того, что парит над ним. */
-  --shadow-xs: 0 1px 2px rgba(9, 9, 11, .05);
+  --shadow-2xs: 0 1px 0 rgba(0, 0, 0, .05);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, .05);
+  --shadow-card: 0 1px 1px rgba(0, 0, 0, .05);
+  /* Меню, поповеры, подсказки (BoardUI shadow-dropdown) — мягкая тень под тонкой рамкой. */
+  --shadow-dropdown: 0 1px 1px rgba(0, 0, 0, .04), 0 4px 4px rgba(0, 0, 0, .02), 0 12px 32px rgba(0, 0, 0, .06);
+  /* Выбранный контрол на градиенте: блик сверху и кромка акцента. */
+  --shadow-selected: inset 0 2px 0 rgba(255, 255, 255, .25), inset 0 0 0 1px var(--accent-500);
+  --shadow-selected-sm: inset 0 1px 0 rgba(255, 255, 255, .25), inset 0 0 0 1px var(--accent-500);
+  --shadow-knob: 0 3px 3px rgba(0, 0, 0, .03), 0 .75px 0 rgba(0, 0, 0, .05), 0 0 0 .5px rgba(0, 0, 0, .06);
   --shadow-sm: 0 1px 2px rgba(9, 9, 11, .04), 0 4px 14px rgba(9, 9, 11, .05);
   --shadow: 0 4px 12px rgba(9, 9, 11, .06), 0 18px 44px rgba(9, 9, 11, .13);
   --shadow-lg: 0 8px 20px rgba(9, 9, 11, .08), 0 32px 72px rgba(9, 9, 11, .2);
@@ -119,31 +164,41 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --background: #0E0E10; --foreground: #FAFAFA; --card: #18181B; --popover: #1C1C1F;
-    --secondary: #27272A; --secondary-foreground: #FAFAFA; --muted-foreground: #A1A1AA; --faint: #71717A;
-    --border: #2A2A2F; --input: #34343A; --sidebar: #121214; --selected: #2C2C31; --overlay: rgba(0, 0, 0, .56);
+    --background: #0E0E0E; --foreground: #FAFAFA; --card: #171717; --popover: #1C1C1C;
+    --secondary: #212121; --secondary-foreground: #FAFAFA; --tertiary: #262626; --tertiary-hover: #333333;
+    --muted-foreground: #A3A3A3; --faint: #737373;
+    --border: #2A2A2A; --border-strong: #404040; --border-active: #525252; --input: #333333;
+    --sidebar: #121212; --selected: #2A2A2A; --overlay: rgba(0, 0, 0, .64);
     --accent: #0A84FF;
     --red: #FF453A; --orange: #FF9F0A; --yellow: #FFD60A; --green: #30D158; --mint: #63E6E2; --teal: #40C8E0;
     --cyan: #64D2FF; --blue: #0A84FF; --indigo: #5E5CE6; --purple: #BF5AF2; --pink: #FF375F; --brown: #AC8E68; --gray: #98989D;
     --shadow-xs: 0 1px 2px rgba(0, 0, 0, .3);
+    --shadow-card: 0 1px 1px rgba(0, 0, 0, .14); --shadow-2xs: 0 1px 0 rgba(0, 0, 0, .2);
+    --shadow-dropdown: 0 1px 1px rgba(0, 0, 0, .14), 0 4px 4px rgba(0, 0, 0, .1), 0 16px 40px rgba(0, 0, 0, .36);
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 16px rgba(0, 0, 0, .28);
     --shadow: 0 4px 14px rgba(0, 0, 0, .3), 0 24px 56px rgba(0, 0, 0, .5);
     --shadow-lg: 0 8px 24px rgba(0, 0, 0, .36), 0 36px 80px rgba(0, 0, 0, .6);
     --glass-border: color-mix(in srgb, var(--foreground) 10%, transparent);
+    --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 6.5l3-3 3 3M5 9.5l3 3 3-3' fill='none' stroke='%23A3A3A3' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --background: #0E0E10; --foreground: #FAFAFA; --card: #18181B; --popover: #1C1C1F;
-  --secondary: #27272A; --secondary-foreground: #FAFAFA; --muted-foreground: #A1A1AA; --faint: #71717A;
-  --border: #2A2A2F; --input: #34343A; --sidebar: #121214; --selected: #2C2C31; --overlay: rgba(0, 0, 0, .56);
+  --background: #0E0E0E; --foreground: #FAFAFA; --card: #171717; --popover: #1C1C1C;
+  --secondary: #212121; --secondary-foreground: #FAFAFA; --tertiary: #262626; --tertiary-hover: #333333;
+  --muted-foreground: #A3A3A3; --faint: #737373;
+  --border: #2A2A2A; --border-strong: #404040; --border-active: #525252; --input: #333333;
+  --sidebar: #121212; --selected: #2A2A2A; --overlay: rgba(0, 0, 0, .64);
   --accent: #0A84FF;
   --red: #FF453A; --orange: #FF9F0A; --yellow: #FFD60A; --green: #30D158; --mint: #63E6E2; --teal: #40C8E0;
   --cyan: #64D2FF; --blue: #0A84FF; --indigo: #5E5CE6; --purple: #BF5AF2; --pink: #FF375F; --brown: #AC8E68; --gray: #98989D;
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, .3);
+  --shadow-card: 0 1px 1px rgba(0, 0, 0, .14); --shadow-2xs: 0 1px 0 rgba(0, 0, 0, .2);
+  --shadow-dropdown: 0 1px 1px rgba(0, 0, 0, .14), 0 4px 4px rgba(0, 0, 0, .1), 0 16px 40px rgba(0, 0, 0, .36);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 16px rgba(0, 0, 0, .28);
   --shadow: 0 4px 14px rgba(0, 0, 0, .3), 0 24px 56px rgba(0, 0, 0, .5);
   --shadow-lg: 0 8px 24px rgba(0, 0, 0, .36), 0 36px 80px rgba(0, 0, 0, .6);
   --glass-border: color-mix(in srgb, var(--foreground) 10%, transparent);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 6.5l3-3 3 3M5 9.5l3 3 3-3' fill='none' stroke='%23A3A3A3' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   color-scheme: dark;
 }

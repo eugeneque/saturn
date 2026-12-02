@@ -674,7 +674,7 @@ function TrashDialog({ project, close }) {
   };
   const daysLeft = (x) => Math.max(0, Math.ceil((x.expiresAt - Date.now()) / DAY));
   const total = (items || []).filter((x) => x.kind === tab).length;
-  return html`<div class="modal-head"><div style="font-weight:600;font-size:15px">Корзина · ${project.name}</div>
+  return html`<div class="modal-head"><div class="modal-title">Корзина · ${project.name}</div>
       <p class="muted small" style="margin:4px 0 10px">Удалённые задачи и страницы этого проекта хранятся 30 дней: задачи — с историей и комментариями, страницы — с содержимым.</p>
       <input class="input" type="search" placeholder="Поиск по задачам и страницам" aria-label="Поиск в корзине" value=${query} onInput=${(e) => setQuery(e.target.value)} autofocus />
       <div class="tp-tabs trash-tabs" role="tablist" aria-label="Что удалено">
@@ -858,7 +858,7 @@ function DateRangePicker() {
       ${days.map((d) => {
         const t = dayStart(d);
         const inRange = (fromT != null && t === fromT) || (untilT != null && t === untilT) || (fromT != null && untilT != null && t > fromT && t < untilT);
-        return html`<button key=${t} class=${'range-day' + (d.getMonth() !== month.getMonth() ? ' outside' : '') + (t === dayStart(Date.now()) ? ' today' : '') + (inRange ? ' in' : '')}
+        return html`<button key=${t} class=${'range-day' + (d.getMonth() !== month.getMonth() ? ' outside' : '') + (t === dayStart(Date.now()) ? ' today' : '') + (inRange ? ' in' : '') + (t === fromT ? ' start' : '') + (t === (untilT ?? fromT) ? ' end' : '')}
           onClick=${() => pick(t)}>${d.getDate()}</button>`;
       })}
     </div>

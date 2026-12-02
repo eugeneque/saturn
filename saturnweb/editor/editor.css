@@ -1692,3 +1692,78 @@ button:focus-visible, [role="button"]:focus-visible, input:focus-visible, textar
 #editor .wg-task code, #editor .wg-due { font-variant-numeric: tabular-nums; }
 /* Готовая сетка без рамки: виджеты лежат прямо на странице; «Изменить» появляется при наведении. */
 #editor .wp:not(.editing) { padding: 0; border-color: transparent; }
+
+/* ═════════ BoardUI: те же примитивы, что в оболочке (app.css, слой Artifact Design System) ═════════
+   Меню — белая панель в тонкой рамке с мягкой тенью; поля — заливка с кольцом; главные кнопки, выбранные
+   чекбоксы — градиент акцента с бликом; таблицы — серая шапка, тонкие разделители; теги — скругление 6px. */
+:root { --menu-shadow: var(--shadow-dropdown); --btn-on: var(--secondary); --pill-shadow: var(--shadow-xs); }
+
+/* Меню, контекстные меню, поповеры. */
+.sp-pop, .fbar-pop, .lmenu, #editor .ce-popover__container { border-radius: var(--radius-menu) !important; }
+#editor .ce-popover { --border-radius: var(--radius-menu); }
+.sp-item, .fbar-pop .fbar-item, #editor .ce-popover-item { border-radius: var(--radius-lg) !important; }
+.sp-sep { border-top-color: var(--border); }
+#editor .cdx-search-field, .sp-search input, .sp-inline-input, .sp-prompt input, .cg input, .db-datepop input {
+  background: var(--tertiary) !important; border: 1px solid transparent !important; border-radius: var(--radius-lg) !important; transition: box-shadow var(--dur-1); }
+.sp-search input:hover, .sp-inline-input:hover, .sp-prompt input:hover, .cg input:hover, .db-datepop input:hover { box-shadow: inset 0 0 0 2px var(--border-strong); }
+.sp-search input:focus, .sp-inline-input:focus, .sp-prompt input:focus, .cg input:focus, .db-datepop input:focus { box-shadow: inset 0 0 0 2px var(--border-active) !important; outline: none; }
+.fbar-link input { background: var(--tertiary); border-color: transparent; border-radius: var(--radius-lg); }
+.fbar-link input:focus { box-shadow: inset 0 0 0 2px var(--border-active); }
+
+/* Подсказка (BoardUI Tooltip): светлая плашка в рамке с хвостиком. */
+.fbar-tip { background: var(--popover); color: var(--foreground); border: 1px solid var(--border); box-shadow: var(--shadow-dropdown); font-weight: 500; }
+.fbar-tip::after { display: none; }
+.fbar-tip kbd { background: var(--secondary); color: var(--muted); box-shadow: inset 0 0 0 1px var(--border); border-radius: var(--radius-xs); }
+
+/* Главные кнопки — градиент акцента; наведение — светлее, нажатие — темнее. */
+.cg-submit, .db-new, .pv-btn, .sd-actions .sd-primary, .scm-btn.primary, .fbar.docked .tb-save.primary {
+  background: var(--accent-600) var(--gradient-primary); color: var(--accent-foreground); border-color: transparent; filter: none;
+  box-shadow: var(--shadow-xs), inset 0 1px 0 rgba(255, 255, 255, .2); }
+.cg-submit:hover, .db-new:hover, .sd-actions .sd-primary:hover, .scm-btn.primary:hover, .fbar.docked .tb-save.primary:hover {
+  background: var(--accent-500) var(--gradient-primary-hover); filter: none; }
+.cg-submit:active, .db-new:active, .scm-btn.primary:active, .fbar.docked .tb-save.primary:active { background-image: var(--gradient-primary-active); }
+.db-new, .cg-submit { border-radius: var(--radius-md); }
+
+/* Чекбоксы: нативные, чек-лист, пункты меню, ячейки базы (BoardUI Checkbox). */
+input[type="checkbox"] {
+  appearance: none; -webkit-appearance: none; flex: none; display: inline-grid; place-content: center; width: 16px; height: 16px; margin: 0;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-xs); background: var(--card); box-shadow: var(--shadow-xs); vertical-align: -3px;
+  transition: background-color var(--dur-1), border-color var(--dur-1), box-shadow var(--dur-1); }
+input[type="checkbox"]::before { content: ""; width: 12px; height: 12px; background: var(--accent-foreground); -webkit-mask: var(--mask-check) center / contain no-repeat; mask: var(--mask-check) center / contain no-repeat; transform: scale(0); transition: transform var(--dur-2) var(--spring); }
+input[type="checkbox"]:hover:not(:checked) { border-color: var(--border-active); }
+input[type="checkbox"]:checked { border-color: transparent; background: var(--accent-600) var(--gradient-primary); box-shadow: var(--shadow-selected); }
+input[type="checkbox"]:checked::before { transform: scale(1); }
+input[type="checkbox"]:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+#editor .cdx-list__checkbox-check { border: 1px solid var(--border-strong); border-radius: var(--radius-xs); background: var(--card); box-shadow: var(--shadow-xs); }
+#editor .cdx-list__checkbox--checked .cdx-list__checkbox-check, #editor .cdx-list__item--checked .cdx-list__checkbox-check { background: var(--accent-600) var(--gradient-primary); border-color: transparent; box-shadow: var(--shadow-selected); }
+#editor .cdx-list__checkbox--checked:hover .cdx-list__checkbox-check { background-image: var(--gradient-primary-hover); }
+#editor .cdx-list__checkbox-check::before { background-color: var(--accent); }
+.sp-checkbox { border-color: var(--border-strong); background: var(--card); box-shadow: var(--shadow-xs); }
+.sp-item[aria-checked="true"] .sp-checkbox { background: var(--accent-600) var(--gradient-primary); border-color: transparent; box-shadow: var(--shadow-selected); }
+.db-check { box-shadow: inset 0 0 0 1px var(--border-strong), var(--shadow-xs); background: var(--card); }
+.db-check:hover { box-shadow: inset 0 0 0 1px var(--border-active), var(--shadow-xs); }
+.db-check.on { background: var(--accent-600) var(--gradient-primary); box-shadow: var(--shadow-selected); }
+.pv-todo.on i { background: var(--accent-600) var(--gradient-primary); border-color: transparent; }
+
+/* База данных — таблица BoardUI: серая шапка с рамками сверху и снизу, приглушённые подписи, наведение строки — заливка. */
+.db-hcell, .db-hadd { background: var(--secondary); border-top: 1px solid var(--border); font-weight: 500; }
+.db-hcell { color: var(--muted); }
+.db-hcell:hover { background: var(--tertiary); }
+.db-row:hover { background: var(--secondary); }
+.db-val.t-select:hover, .db-val.t-multi:hover, .db-val.t-date:hover { background: var(--tertiary); }
+.db-ink { background: var(--accent-600); }
+.db-tab.on { color: var(--foreground); }
+.db-search.open { background: var(--tertiary); border-radius: var(--radius-lg); }
+.db-col { background: var(--secondary); border-radius: var(--radius-xl); }
+.db-card { background: var(--card); border-radius: var(--radius-lg); box-shadow: 0 0 0 1px var(--border), var(--shadow-card); }
+.db-card:hover { box-shadow: 0 0 0 1px var(--border-strong), var(--shadow-sm); }
+/* Теги и цветные метки (BoardUI Chip): скругление 6px, мягкая заливка, текст того же тона. */
+.db-tag { height: 22px; padding: 0 6px; border-radius: var(--radius-sm); font-weight: 500; }
+.db-opt { border-radius: var(--radius-lg); }
+
+/* Таблица в тексте: серая шапка, приглушённые подписи, тонкие линии. */
+#editor .tc-table--heading .tc-row:first-child,
+#editor .tc-table--heading .tc-row:first-child .tc-cell { background: var(--secondary); color: var(--secondary-foreground); font-weight: 500; }
+#editor .tc-table { --color-border: var(--border); }
+#editor .sat-merged-table .tc-row:nth-child(odd):not(:first-child) .tc-cell { background: var(--card); }
+#editor .sat-merged-table .tc-row:not(:first-child):hover .tc-cell { background: var(--secondary); }

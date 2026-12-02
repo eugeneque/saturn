@@ -94,7 +94,7 @@ export function saveFilterDialog({ view = null, title = 'Сохранить фи
         const finish = (v) => { done = true; close(); resolve(v); };
         const submit = (e) => { e.preventDefault(); if (name.trim()) finish({ name: name.trim(), description: description.trim(), isDefault }); };
         return html`<form onSubmit=${submit}>
-          <div class="modal-head"><div style="font-weight:600;font-size:15px">${title}</div></div>
+          <div class="modal-head"><div class="modal-title">${title}</div></div>
           <div class="modal-body col" style="gap:10px">
             <input class="input" placeholder="Название, например «Мои открытые ошибки»" value=${name} onInput=${(e) => setName(e.target.value)} autofocus />
             <textarea class="input" rows="3" placeholder="Описание (необязательно)" value=${description} onInput=${(e) => setDescription(e.target.value)}></textarea>

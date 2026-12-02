@@ -84,7 +84,7 @@ function NewSpaceDialog({ close, onCreated }) {
     close(); onCreated?.(id);
   };
   return html`<form onSubmit=${(e) => { e.preventDefault(); submit(); }}>
-    <div class="modal-head"><div style="font-weight:600;font-size:15px">Новое пространство</div></div>
+    <div class="modal-head"><div class="modal-title">Новое пространство</div></div>
     <div class="modal-body">
       <div class="space-icon-pick">${SPACE_ICONS.map((i) => html`<button type="button" key=${i} class=${'space-icon' + (icon === i ? ' on' : '')} onClick=${() => setIcon(i)}>${i}</button>`)}</div>
       <input class="input" value=${name} onInput=${(e) => setName(e.target.value)} placeholder=${type === 'team' ? 'Например, «Команда продукта»' : 'Например, «Личное»'} autofocus />

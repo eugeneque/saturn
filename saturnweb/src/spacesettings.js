@@ -83,7 +83,7 @@ function NewProject({ spaceId, close, onCreated }) {
     if (from) toast('Проект создан из шаблона: типы, поля, правила и версии скопированы');
   };
   return html`<form onSubmit=${submit}>
-    <div class="modal-head"><div style="font-weight:600;font-size:15px">Новый проект</div>
+    <div class="modal-head"><div class="modal-title">Новый проект</div>
       <div class="muted" style="font-size:12.5px;margin-top:4px">Проект — своя структура папок и страниц, а у его задач — уникальные ключи.</div></div>
     <div class="modal-body col" style="gap:14px">
       <label class="col" style="gap:6px"><span class="drawer-label">Название</span>

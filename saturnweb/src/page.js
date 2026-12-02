@@ -427,7 +427,7 @@ export function PageView({ id, bare }) {
         } catch (e) { setError(e.message); } finally { setBusy(false); }
       };
       const url = link ? new URL(`public.html#${link}`, document.baseURI).href : '';
-      return html`<div class="modal-head"><div style="font-weight:600;font-size:15px">Поделиться страницей</div>
+      return html`<div class="modal-head"><div class="modal-title">Поделиться страницей</div>
         <div class="muted small ellipsis grow" style="max-width:340px">${S.title(p)}</div>
         <button class="icon-btn" onClick=${close} aria-label="Закрыть" title="Закрыть"><${Icon} name="x" size=${16} /></button></div>
       <div class="modal-body" style="display:flex;flex-direction:column;gap:16px">

@@ -237,11 +237,11 @@ export function confirmBox(title, message, { ok = 'Удалить', danger = tru
   return new Promise((resolve) => {
     let done = false;
     const close = modal((c) => html`
-      <div class="modal-head"><div style="font-weight:600;font-size:15px">${title}</div></div>
+      <div class="modal-head"><div class="modal-title">${title}</div></div>
       <div class="modal-body muted">${message}</div>
       <div class="modal-foot">
         <button class="btn" onClick=${() => { done = true; c(); resolve(false); }}>Отмена</button>
-        <button class=${'btn ' + (danger ? 'primary' : 'primary')} style=${danger ? { background: 'var(--danger)', color: '#fff' } : null}
+        <button class=${'btn primary' + (danger ? ' destructive' : '')}
           onClick=${() => { done = true; c(); resolve(true); }} autofocus>${ok}</button>
       </div>`, { onClose: () => { if (!done) resolve(false); } });
     return close;
@@ -249,7 +249,7 @@ export function confirmBox(title, message, { ok = 'Удалить', danger = tru
 }
 
 export function alertBox(title, message) {
-  modal((c) => html`<div class="modal-head"><div style="font-weight:600;font-size:15px">${title}</div></div>
+  modal((c) => html`<div class="modal-head"><div class="modal-title">${title}</div></div>
     <div class="modal-body muted" style="white-space:pre-wrap">${message}</div>
     <div class="modal-foot"><button class="btn primary" onClick=${c}>Понятно</button></div>`);
 }
@@ -260,7 +260,7 @@ export function promptBox(title, value = '', { ok = 'Сохранить', placeh
     modal((c) => {
       const submit = (e) => { e.preventDefault(); done = true; c(); resolve(e.target.elements.v.value.trim()); };
       return html`<form onSubmit=${submit}>
-        <div class="modal-head"><div style="font-weight:600;font-size:15px">${title}</div></div>
+        <div class="modal-head"><div class="modal-title">${title}</div></div>
         <div class="modal-body"><input class="input" name="v" value=${value} placeholder=${placeholder} autofocus onFocus=${(e) => e.target.select()} /></div>
         <div class="modal-foot"><button type="button" class="btn" onClick=${() => { done = true; c(); resolve(null); }}>Отмена</button><button class="btn primary">${ok}</button></div>
       </form>`;

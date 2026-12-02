@@ -135,7 +135,7 @@ function WikiDialog({ close, place, w }) {
     open({ type: 'wiki', id: created.id });
   };
   return html`<form onSubmit=${submit}>
-    <div class="modal-head"><div style="font-weight:600;font-size:15px">${w ? 'Настройки вики' : 'Новая вики'}</div></div>
+    <div class="modal-head"><div class="modal-title">${w ? 'Настройки вики' : 'Новая вики'}</div></div>
     <div class="modal-body" style="display:flex;flex-direction:column;gap:10px">
       <div class="space-icon-pick">${ICONS.map((i) => html`<button type="button" key=${i} class=${'space-icon' + (icon === i ? ' on' : '')} onClick=${() => setIcon(i)}>${i}</button>`)}</div>
       <input class="input" value=${name} onInput=${(e) => setName(e.target.value)} placeholder="Например, «Справочный центр»" autofocus maxlength="120" />
