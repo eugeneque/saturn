@@ -22,7 +22,8 @@ import './integration.ts';
 import { openApiSpec } from './openapi.ts';
 
 const ASSETS: Record<string, [string, string]> = {
-    'admin.css': ['text/css; charset=utf-8', readFileSync(new URL('../public/admin.css', import.meta.url), 'utf8')],
+    // Токены дизайн-системы — копия saturnweb/editor/tokens.css (равенство проверяет test/design-tokens.test.ts).
+    'admin.css': ['text/css; charset=utf-8', readFileSync(new URL('../public/tokens.css', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('../public/admin.css', import.meta.url), 'utf8')],
     'admin.js': ['text/javascript; charset=utf-8', readFileSync(new URL('../public/admin.js', import.meta.url), 'utf8')],
 };
 

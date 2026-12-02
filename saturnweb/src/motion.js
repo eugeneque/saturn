@@ -2,12 +2,15 @@ import { animate, stagger } from '../vendor/motion.js';
 
 export const motionQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: true };
 export const reducedMotion = () => typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Те же значения, что --dur-1/2/3, --ease-out и --spring в editor/tokens.css. */
 export const MOTION = {
   fast: 0.12,
   base: 0.2,
   slow: 0.32,
   ease: [0.22, 1, 0.36, 1],
   spring: { type: 'spring', stiffness: 480, damping: 34, mass: 0.7 },
+  /** Появление плавающих слоёв — пружина с лёгким «дыханием», как у меню и поповеров macOS. */
+  pop: { type: 'spring', stiffness: 520, damping: 32, mass: 0.6 },
 };
 
 const running = new WeakMap();
@@ -38,8 +41,10 @@ export function enter(el, kind = 'pop', delay = 0) {
   const frames = kind === 'fade' ? { opacity: [0, 1] }
     : kind === 'rise' ? { opacity: [0, 1], transform: ['translateY(10px)', 'translateY(0)'] }
     : kind === 'scale' ? { opacity: [0, 1], transform: ['scale(.96)', 'scale(1)'] }
-    : { opacity: [0, 1], transform: ['translateY(-5px) scale(.985)', 'translateY(0) scale(1)'] };
-  return motion(el, frames, { duration: kind === 'fade' ? MOTION.fast : MOTION.base, delay });
+    : { opacity: [0, 1], transform: ['translateY(-4px) scale(.96)', 'translateY(0) scale(1)'] };
+  if (kind === 'fade') return motion(el, frames, { duration: MOTION.fast, delay });
+  // Прозрачность — коротким затуханием, форма — пружиной: слой «выдыхается» из точки вызова и не мигает.
+  return motion(el, frames, { duration: MOTION.base, delay, opacity: { duration: MOTION.fast, ease: MOTION.ease }, transform: { ...MOTION.pop } });
 }
 
 export async function exit(el, kind = 'pop') {
@@ -62,7 +67,9 @@ export function reveal(elements, options = {}) {
 export function installTactileMotion() {
   if (installTactileMotion.done) return;
   installTactileMotion.done = true;
-  const selector = '.btn, .icon-btn, .side-row, .tab, .seg button, .chip, .top-search, .crumb.link';
+  // Нажимается всё, что кнопка: и примитивы, и самописные кнопки экранов. Поля и большие области — нет.
+  const selector = 'button, [role="button"], .btn, .side-row, .tree-row, .tab, .chip, .top-search, .crumb.link, .mi';
+  const skip = 'input, textarea, select, [contenteditable], .no-press, .resizer, [draggable="true"]';
   let pressed = null;
   const release = () => {
     if (!pressed) return;
@@ -73,9 +80,12 @@ export function installTactileMotion() {
   document.addEventListener('pointerdown', (event) => {
     if (reducedMotion() || event.button !== 0) return;
     const el = event.target.closest?.(selector);
-    if (!el || el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true') return;
+    if (!el || el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true' || event.target.closest(skip)) return;
+    // Глубина нажатия — примерно 3px по ширине: маленькая кнопка заметно сжимается, широкая строка — едва.
+    const width = el.getBoundingClientRect().width || 1;
+    const scale = Math.max(0.94, Math.min(0.99, 1 - 6 / width));
     pressed = el;
-    motion(el, { transform: 'scale(.975)' }, { duration: 0.08, ease: 'easeOut' });
+    motion(el, { transform: `scale(${scale.toFixed(3)})` }, { duration: 0.08, ease: 'easeOut' });
   }, true);
   document.addEventListener('pointerup', release, true);
   document.addEventListener('pointercancel', release, true);

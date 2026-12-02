@@ -1,4 +1,4 @@
-:root { color-scheme: dark; --ink: #f2f0ff; --muted: rgba(242,240,255,.58); --card: rgba(255,255,255,.07); --accent: #4DA8FF; }
+:root { color-scheme: dark; --ink: #f2f0ff; --muted: rgba(242,240,255,.58); --card: rgba(255,255,255,.07); --accent: #0A84FF; }
 * { box-sizing: border-box; margin: 0; }
 html, body { background: transparent; overflow: hidden; height: 100%; user-select: none; font: 12px/1.35 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; color: var(--ink); }
 #shell { position: absolute; top: 0; left: 50%; transform: translateX(-50%); background: #000; border-radius: 0 0 20px 20px; width: 100%; overflow: hidden;

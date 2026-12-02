@@ -22,9 +22,9 @@ const dayStart = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return 
 export const dueDate = (n) => dayStart(Date.now()) + n * DAY + 12 * 3600000;
 
 const PRIORITY = {
-  low: { title: 'Низкий', color: '#4DA8FF' },
-  medium: { title: 'Средний', color: '#E0A21B' },
-  high: { title: 'Высокий', color: '#FF6B5C' },
+  low: { title: 'Низкий', color: 'var(--cyan)' },
+  medium: { title: 'Средний', color: 'var(--orange)' },
+  high: { title: 'Высокий', color: 'var(--red)' },
 };
 const PRIORITY_ORDER = ['high', 'medium', 'low'];
 /** Значок приоритета: высокий — галочка вверх, средний — «равно», низкий — галочка вниз (как в Jira). */
@@ -39,9 +39,9 @@ function dueInfo(t) {
   if (!t.due) return { key: 'nodate' };
   const diff = Math.round((dayStart(t.due) - dayStart(Date.now())) / DAY);
   const date = new Date(t.due).toLocaleDateString('ru', { day: 'numeric', month: 'short' });
-  if (diff < 0) return { key: 'overdue', label: date, color: '#FF453A', overdue: true };
+  if (diff < 0) return { key: 'overdue', label: date, color: 'var(--red)', overdue: true };
   if (diff === 0) return { key: 'today', label: 'Сегодня', color: 'var(--accent)' };
-  if (diff === 1) return { key: 'tomorrow', label: 'Завтра', color: '#8F80FF' };
+  if (diff === 1) return { key: 'tomorrow', label: 'Завтра', color: 'var(--indigo)' };
   return { key: 'week', label: date, color: 'var(--muted)' };
 }
 
@@ -164,7 +164,7 @@ function TaskCalendar({ tasks, onOpen }) {
 
 // MARK: - Участники и теги
 
-const AVATAR_COLORS = ['#1F8A8A', '#4DA8FF', '#8F80FF', '#D9751B', '#C94F7C', '#5B8C5A'];
+const AVATAR_COLORS = ['var(--teal)', 'var(--cyan)', 'var(--indigo)', 'var(--orange)', '#C94F7C', '#5B8C5A'];
 const avatarColor = (id) => {
   let h = 0;
   for (const c of String(id || '')) h = (h * 31 + c.charCodeAt(0)) >>> 0;
@@ -177,7 +177,7 @@ export const MemberAvatar = ({ user, size = 22 }) => user
   ? html`<span class="avatar" style=${{ width: size + 'px', height: size + 'px', background: avatarColor(user.id), fontSize: Math.round(size * 0.42) + 'px' }} title=${user.name || user.email}>${initialsOf(user)}</span>`
   : html`<span class="avatar none" style=${{ width: size + 'px', height: size + 'px' }} title="Исполнитель не назначен"><${Icon} name="user" size=${Math.round(size * 0.6)} /></span>`;
 
-const TAG_COLORS = ['#1F8A8A', '#8F80FF', '#D9751B', '#4D7CDB', '#C94F7C'];
+const TAG_COLORS = ['var(--teal)', 'var(--indigo)', 'var(--orange)', 'var(--blue)', '#C94F7C'];
 const tagColor = (tag) => {
   let h = 0;
   for (const c of String(tag)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
@@ -1006,7 +1006,7 @@ function IssueRow({ t, members, selected, onOpen }) {
       </span>` : assignee ? html`<${MemberAvatar} user=${assignee} size=${26} />` : null}
     </span>
     <span class="ir-sub">
-      ${pri ? html`<span class="ir-pri" style=${{ color: pri.color }}><${PriorityIcon} p=${t.priority} size=${14} />${pri.title}</span>` : null}
+      ${pri ? html`<span class="ir-pri"><${PriorityIcon} p=${t.priority} size=${14} />${pri.title}</span>` : null}
       <span class="ir-st"><span class="board-dot" style=${{ background: status.color }}></span>${W.statusTitle(statusOf(t), W.typeOf(t), p)}</span>
       ${t.due ? html`<span class=${'ir-due' + (due.overdue ? ' overdue' : '')} style=${{ color: due.color }}><${Icon} name="calendar" size=${11} />${due.label}</span>` : null}
       ${subs.length && assignee ? html`<${MemberAvatar} user=${assignee} size=${18} />` : null}
@@ -1147,9 +1147,9 @@ function IssueDetail({ t, space, readOnly, onConvert, onOpen, onDeleted }) {
           <div class="tp-props is-props">
             <${W.WorkProps} t=${t} space=${space} project=${project} readOnly=${ro} patch=${patch} afterType=${html`
               <${Prop} icon="flag" label="Приоритет">
-                ${ro ? (pri ? html`<span class="ir-pri" style=${{ color: pri.color }}><${PriorityIcon} p=${t.priority} size=${14} />${pri.title}</span>` : html`<span class="faint">Не задан</span>`)
+                ${ro ? (pri ? html`<span class="ir-pri"><${PriorityIcon} p=${t.priority} size=${14} />${pri.title}</span>` : html`<span class="faint">Не задан</span>`)
                   : html`<${PropBtn} onClick=${(e) => pickPriority(e.currentTarget, t.priority, (x) => patch({ priority: x }))}>
-                      ${pri ? html`<span class="ir-pri" style=${{ color: pri.color }}><${PriorityIcon} p=${t.priority} size=${14} />${pri.title}</span>` : html`<span class="faint">Не задан</span>`}</${PropBtn}>`}
+                      ${pri ? html`<span class="ir-pri"><${PriorityIcon} p=${t.priority} size=${14} />${pri.title}</span>` : html`<span class="faint">Не задан</span>`}</${PropBtn}>`}
               <//>
               <${Prop} icon="tag" label="Теги">
                 ${ro && !(t.tags || []).length ? html`<span class="faint">Нет</span>` : html`<${TagsEditor} t=${t} patch=${patch} readOnly=${ro} />`}

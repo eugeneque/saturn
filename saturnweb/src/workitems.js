@@ -11,40 +11,40 @@ import * as D from './settingsdraft.js';
 // MARK: - Справочники
 
 export const TYPES = {
-  epic: { title: 'Сборник', plural: 'Сборники', icon: 'zap', color: '#8F80FF' },
-  story: { title: 'История', plural: 'Истории', icon: 'bookmark', color: '#30A46C' },
-  task: { title: 'Задача', plural: 'Задачи', icon: 'square-check', color: '#1F8A8A' },
-  defect: { title: 'Ошибка', plural: 'Ошибки', icon: 'bug', color: '#FF6B5C' },
-  subtask: { title: 'Подзадача', plural: 'Подзадачи', icon: 'blocks', color: '#4DA8FF' },
-  requirement: { title: 'Требование', plural: 'Требования', icon: 'scroll', color: '#4D7CDB' },
-  clarification: { title: 'Запрос уточнения', plural: 'Запросы уточнения', icon: 'message-circle-question', color: '#8F80FF' },
-  testrun: { title: 'Тест-прогон', plural: 'Тест-прогоны', icon: 'badge-check', color: '#30A46C' },
-  release: { title: 'Релиз', plural: 'Релизы', icon: 'package-open', color: '#D9751B' },
+  epic: { title: 'Сборник', plural: 'Сборники', icon: 'zap', color: 'var(--indigo)' },
+  story: { title: 'История', plural: 'Истории', icon: 'bookmark', color: 'var(--green)' },
+  task: { title: 'Задача', plural: 'Задачи', icon: 'square-check', color: 'var(--teal)' },
+  defect: { title: 'Ошибка', plural: 'Ошибки', icon: 'bug', color: 'var(--red)' },
+  subtask: { title: 'Подзадача', plural: 'Подзадачи', icon: 'blocks', color: 'var(--cyan)' },
+  requirement: { title: 'Требование', plural: 'Требования', icon: 'scroll', color: 'var(--blue)' },
+  clarification: { title: 'Запрос уточнения', plural: 'Запросы уточнения', icon: 'message-circle-question', color: 'var(--indigo)' },
+  testrun: { title: 'Тест-прогон', plural: 'Тест-прогоны', icon: 'badge-check', color: 'var(--green)' },
+  release: { title: 'Релиз', plural: 'Релизы', icon: 'package-open', color: 'var(--orange)' },
 };
 export const TYPE_IDS = Object.keys(TYPES);
 
 /** Все статусы: категория (очередь, в работе, готово, закрыто) задаёт колонку доски и флаг done. */
 export const STATUS = {
   todo: { title: 'К выполнению', color: 'var(--muted)', cat: 'queue' },
-  progress: { title: 'В работе', color: '#E0A21B', cat: 'active' },
-  done: { title: 'Выполнено', color: '#30D158', cat: 'done' },
-  error: { title: 'Ошибки', color: '#FF6B5C', cat: 'active' },
-  failed: { title: 'Не выполнено', color: '#8E8E93', cat: 'closed' },
-  rejected: { title: 'Отклонено', color: '#8E8E93', cat: 'closed' },
+  progress: { title: 'В работе', color: 'var(--orange)', cat: 'active' },
+  done: { title: 'Выполнено', color: 'var(--green)', cat: 'done' },
+  error: { title: 'Ошибки', color: 'var(--red)', cat: 'active' },
+  failed: { title: 'Не выполнено', color: 'var(--gray)', cat: 'closed' },
+  rejected: { title: 'Отклонено', color: 'var(--gray)', cat: 'closed' },
   draft: { title: 'Черновик', color: 'var(--muted)', cat: 'queue' },
-  review: { title: 'На согласовании', color: '#8F80FF', cat: 'active' },
-  approved: { title: 'Утверждено', color: '#4DA8FF', cat: 'active' },
-  implemented: { title: 'Реализовано', color: '#E0A21B', cat: 'active' },
-  verified: { title: 'Проверено', color: '#30D158', cat: 'done' },
+  review: { title: 'На согласовании', color: 'var(--indigo)', cat: 'active' },
+  approved: { title: 'Утверждено', color: 'var(--cyan)', cat: 'active' },
+  implemented: { title: 'Реализовано', color: 'var(--orange)', cat: 'active' },
+  verified: { title: 'Проверено', color: 'var(--green)', cat: 'done' },
   open: { title: 'Открыт', color: 'var(--muted)', cat: 'queue' },
-  answered: { title: 'Ответ дан', color: '#4DA8FF', cat: 'active' },
-  closed: { title: 'Закрыт', color: '#30D158', cat: 'done' },
+  answered: { title: 'Ответ дан', color: 'var(--cyan)', cat: 'active' },
+  closed: { title: 'Закрыт', color: 'var(--green)', cat: 'done' },
   new: { title: 'Новый', color: 'var(--muted)', cat: 'queue' },
-  fixed: { title: 'Исправлен', color: '#4DA8FF', cat: 'active' },
+  fixed: { title: 'Исправлен', color: 'var(--cyan)', cat: 'active' },
   planned: { title: 'Запланирован', color: 'var(--muted)', cat: 'queue' },
-  running: { title: 'Выполняется', color: '#E0A21B', cat: 'active' },
-  passed: { title: 'Пройден', color: '#30D158', cat: 'done' },
-  released: { title: 'Выпущен', color: '#30D158', cat: 'done' },
+  running: { title: 'Выполняется', color: 'var(--orange)', cat: 'active' },
+  passed: { title: 'Пройден', color: 'var(--green)', cat: 'done' },
+  released: { title: 'Выпущен', color: 'var(--green)', cat: 'done' },
 };
 /** У тест-прогона «Ошибки» читается как «Провален». */
 const STATUS_BY_TYPE = { testrun: { error: 'Провален' } };
@@ -52,7 +52,7 @@ export const CATEGORIES = { queue: 'Очередь', active: 'В работе', 
 const CAT_ICON = { queue: 'rotate-cw', active: 'play', done: 'circle-check', closed: 'x' };
 /** Значки собственных типов (тот же набор проверяет сервер). */
 export const TYPE_ICONS = ['square-check', 'bug', 'blocks', 'circle-check', 'flag', 'star', 'zap', 'bookmark', 'code', 'cpu', 'database', 'shield', 'puzzle', 'sparkles', 'triangle-alert', 'scroll', 'package-open', 'user', 'timer', 'layers', 'palette', 'list-checks', 'wand-sparkles'];
-export const COLORS = ['#1F8A8A', '#4D7CDB', '#8F80FF', '#FF6B5C', '#30A46C', '#D9751B', '#E0A21B', '#4DA8FF', '#D6409F', '#8E8E93'];
+export const COLORS = ['var(--teal)', 'var(--blue)', 'var(--indigo)', 'var(--red)', 'var(--green)', 'var(--orange)', 'var(--orange)', 'var(--cyan)', '#D6409F', 'var(--gray)'];
 
 /** Проект задачи и поиск собственных типов и статусов: сначала в проекте, затем во всех проектах (id уникальны). */
 const projOf = (t) => (t?.projectId ? S.folder(t.projectId) : null);
@@ -65,7 +65,7 @@ const customStatus = (s, p) => (STATUS[s] || !s ? null : findIn('statuses', s, p
 export function typeMeta(id, p) {
   if (TYPES[id]) return TYPES[id];
   const c = customType(p, id);
-  return c ? { title: c.name, plural: c.name, icon: c.icon, color: c.color, custom: true } : { title: 'Тип удалён', plural: 'Тип удалён', icon: 'circle', color: '#8E8E93' };
+  return c ? { title: c.name, plural: c.name, icon: c.icon, color: c.color, custom: true } : { title: 'Тип удалён', plural: 'Тип удалён', icon: 'circle', color: 'var(--gray)' };
 }
 /** Описание статуса: название, цвет и категория. */
 export function statusMeta(s, p) {

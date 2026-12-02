@@ -457,7 +457,7 @@ function WorkflowEditor({ p, wf, onSave, close, embedded = false }) {
           <defs>
             <marker id="wf-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor" /></marker>
             <marker id="wf-arrow-on" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--accent)" /></marker>
-            <marker id="wf-arrow-rule" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#D9751B" /></marker>
+            <marker id="wf-arrow-rule" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill: var(--orange)" /></marker>
           </defs>
           ${edges.map(({ from, to }) => {
             const back = list(draft.transitions[to]).includes(from);
@@ -597,7 +597,7 @@ function WorkflowEditor({ p, wf, onSave, close, embedded = false }) {
             <span class="wf-rule-ic"><${Icon} name=${t.pr.icon} size=${14} /></span><span class="col wf-node-text"><b class="ellipsis">${t.pr.title}</b><span class="faint small ellipsis">${t.pr.hint}</span></span></button></div>`)}
       </div>
     </div>
-    ${ghost ? html`<div class="wf-ghost" style=${{ left: ghost.x / viewScale() + 'px', top: ghost.y / viewScale() + 'px', '--tc': ghost.item.m?.color || '#D9751B' }}>
+    ${ghost ? html`<div class="wf-ghost" style=${{ left: ghost.x / viewScale() + 'px', top: ghost.y / viewScale() + 'px', '--tc': ghost.item.m?.color || 'var(--orange)' }}>
       <span class="wf-node-bar"></span><b class="ellipsis">${ghost.item.m?.title || ghost.item.pr.title}</b></div>` : null}
   </div>`;
 }

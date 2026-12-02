@@ -1,0 +1,146 @@
+/*
+ * Artifact Design Tokens — единственный источник цвета, формы, типографики и движения.
+ * Подключается веб-оболочкой (@import в saturnweb/app.css), редактором (editor/index.html) и админкой.
+ * Три одинаковые копии: saturnweb/editor/tokens.css, saturnmacos/Resources/editor/tokens.css и
+ * saturnadmin/public/tokens.css — правьте все (равенство проверяет saturnadmin/test/design-tokens.test.ts).
+ *
+ * Принципы: облик shadcn/ui (нейтральная шкала zinc, смысловые токены, производные радиусы, тонкие рамки вместо
+ * теней) и поведение Apple HIG (один акцент для главного действия, системные цвета статусов, короткая
+ * прерываемая анимация, материалы только у плавающих элементов управления, уважение «Уменьшить движение»).
+ * Вне этого файла литеральные цвета, радиусы, размеры шрифта и кривые не пишем — см. test/design-tokens.test.ts.
+ */
+:root {
+  /* Нейтральная шкала (zinc) и поверхности. */
+  --background: #F5F5F7;
+  --foreground: #18181B;
+  --card: #FFFFFF;
+  --card-foreground: var(--foreground);
+  --popover: #FFFFFF;
+  --popover-foreground: var(--foreground);
+  --secondary: #F4F4F5;
+  --secondary-foreground: #27272A;
+  --muted-foreground: #71717A;
+  --faint: #A1A1AA;
+  --border: #E4E4E7;
+  --input: #E4E4E7;
+  --sidebar: #FAFAFA;
+  --selected: #EBEBEE;
+  --overlay: rgba(9, 9, 11, .4);
+
+  /* Один акцент — системный синий Apple; главное действие окрашено им, всё остальное нейтрально. */
+  --accent: #007AFF;
+  --accent-foreground: #FFFFFF;
+  --primary: var(--accent);
+  --primary-foreground: var(--accent-foreground);
+  --ring: var(--accent);
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+
+  /* Системные цвета Apple — только для смысла: статусы, приоритеты, метки. */
+  --red: #FF3B30; --orange: #FF9500; --yellow: #FFCC00; --green: #34C759; --mint: #00C7BE; --teal: #30B0C7;
+  --cyan: #32ADE6; --blue: #007AFF; --indigo: #5856D6; --purple: #AF52DE; --pink: #FF2D55; --brown: #A2845E; --gray: #8E8E93;
+  --destructive: var(--red);
+  --success: var(--green);
+  --warning: var(--orange);
+  --info: var(--blue);
+
+  /* Форма: одна база, остальное — производные (как --radius в shadcn). Вложенное скругление = внешнее − отступ. */
+  --radius: 10px;
+  --radius-xs: 4px;
+  --radius-sm: calc(var(--radius) * .6);
+  --radius-md: calc(var(--radius) * .8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-full: 999px;
+
+  /* Типографика: одно семейство, шкала в духе текстовых стилей Apple для macOS. */
+  --sans: Onest, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  --serif: var(--sans);
+  --code: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --mono: var(--sans);
+  --text-2xs: 10px;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-base: 14px;
+  --text-lg: 15px;
+  --text-xl: 17px;
+  --text-2xl: 20px;
+  --text-3xl: 24px;
+  --text-4xl: 30px;
+  --text-5xl: 38px;
+  --text-6xl: 52px;
+
+  /* Глубина: рамка-кольцо для контента, тень — только для того, что парит над ним. */
+  --shadow-xs: 0 1px 2px rgba(9, 9, 11, .05);
+  --shadow-sm: 0 1px 2px rgba(9, 9, 11, .04), 0 4px 14px rgba(9, 9, 11, .05);
+  --shadow: 0 4px 12px rgba(9, 9, 11, .06), 0 18px 44px rgba(9, 9, 11, .13);
+  --shadow-lg: 0 8px 20px rgba(9, 9, 11, .08), 0 32px 72px rgba(9, 9, 11, .2);
+
+  /* Материал (Apple): полупрозрачный слой с размытием — только у плавающих элементов управления. */
+  --glass: color-mix(in srgb, var(--card) 76%, transparent);
+  --glass-strong: color-mix(in srgb, var(--card) 88%, transparent);
+  --glass-filter: saturate(180%) blur(20px);
+  --glass-border: color-mix(in srgb, var(--foreground) 8%, transparent);
+
+  /* Движение: коротко, по делу, прерываемо. Пружина — для появления плавающих слоёв. */
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --dur-4: 480ms;
+  --ease-out: cubic-bezier(.22, 1, .36, 1);
+  --ease-in-out: cubic-bezier(.65, 0, .35, 1);
+  --spring: cubic-bezier(.34, 1.36, .64, 1);
+  --press-scale: .97;
+
+  /* Старые имена — синонимы новых, чтобы весь код говорил на одном словаре. */
+  --bg: var(--background);
+  --surface: var(--card);
+  --widget: var(--card);
+  --paper: var(--background);
+  --ink: var(--foreground);
+  --muted: var(--muted-foreground);
+  --line: var(--border);
+  --hover: var(--secondary);
+  --danger: var(--destructive);
+  --card-r: var(--radius-xl);
+  --ctl-r: var(--radius-md);
+  --ease: var(--ease-out);
+  --duration-fast: var(--dur-1);
+  --duration-base: var(--dur-2);
+  --space: #0B0C10;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --background: #0E0E10; --foreground: #FAFAFA; --card: #18181B; --popover: #1C1C1F;
+    --secondary: #27272A; --secondary-foreground: #FAFAFA; --muted-foreground: #A1A1AA; --faint: #71717A;
+    --border: #2A2A2F; --input: #34343A; --sidebar: #121214; --selected: #2C2C31; --overlay: rgba(0, 0, 0, .56);
+    --accent: #0A84FF;
+    --red: #FF453A; --orange: #FF9F0A; --yellow: #FFD60A; --green: #30D158; --mint: #63E6E2; --teal: #40C8E0;
+    --cyan: #64D2FF; --blue: #0A84FF; --indigo: #5E5CE6; --purple: #BF5AF2; --pink: #FF375F; --brown: #AC8E68; --gray: #98989D;
+    --shadow-xs: 0 1px 2px rgba(0, 0, 0, .3);
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 16px rgba(0, 0, 0, .28);
+    --shadow: 0 4px 14px rgba(0, 0, 0, .3), 0 24px 56px rgba(0, 0, 0, .5);
+    --shadow-lg: 0 8px 24px rgba(0, 0, 0, .36), 0 36px 80px rgba(0, 0, 0, .6);
+    --glass-border: color-mix(in srgb, var(--foreground) 10%, transparent);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --background: #0E0E10; --foreground: #FAFAFA; --card: #18181B; --popover: #1C1C1F;
+  --secondary: #27272A; --secondary-foreground: #FAFAFA; --muted-foreground: #A1A1AA; --faint: #71717A;
+  --border: #2A2A2F; --input: #34343A; --sidebar: #121214; --selected: #2C2C31; --overlay: rgba(0, 0, 0, .56);
+  --accent: #0A84FF;
+  --red: #FF453A; --orange: #FF9F0A; --yellow: #FFD60A; --green: #30D158; --mint: #63E6E2; --teal: #40C8E0;
+  --cyan: #64D2FF; --blue: #0A84FF; --indigo: #5E5CE6; --purple: #BF5AF2; --pink: #FF375F; --brown: #AC8E68; --gray: #98989D;
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, .3);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 16px rgba(0, 0, 0, .28);
+  --shadow: 0 4px 14px rgba(0, 0, 0, .3), 0 24px 56px rgba(0, 0, 0, .5);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, .36), 0 36px 80px rgba(0, 0, 0, .6);
+  --glass-border: color-mix(in srgb, var(--foreground) 10%, transparent);
+  color-scheme: dark;
+}

@@ -3,7 +3,7 @@
   --dsc-soft: color-mix(in srgb, var(--accent) 10%, transparent);
   --dsc-line: color-mix(in srgb, var(--ink) 12%, transparent);
   margin: 56px 0 0; padding-top: 28px; border-top: 1px solid var(--line);
-  font: 14.5px/1.55 var(--sans); color: var(--ink);
+  font: var(--text-lg)/1.55 var(--sans); color: var(--ink);
 }
 .dsc[hidden] { display: none; }
 .dsc button { font: inherit; color: inherit; }
@@ -12,28 +12,28 @@
 /* Поле ввода */
 .dsc-new { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 30px; }
 .dsc-box {
-  flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--bg);
-  padding: 12px 12px 8px 16px; transition: border-color .15s, box-shadow .15s;
+  flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-xl); background: var(--bg);
+  padding: 12px 12px 8px 16px; transition: border-color var(--dur-1), box-shadow var(--dur-1);
   box-shadow: 0 1px 2px rgba(16,18,27,.03);
 }
 .dsc-box:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
 .dsc-box textarea {
   all: unset; display: block; width: 100%; min-height: 24px; resize: none; white-space: pre-wrap; overflow-wrap: anywhere;
-  font: 14.5px/1.55 var(--sans); color: var(--ink); cursor: text;
+  font: var(--text-lg)/1.55 var(--sans); color: var(--ink); cursor: text;
 }
 .dsc-box[data-kind="new"] textarea { min-height: 48px; }
 .dsc-box textarea::placeholder { color: var(--faint); }
 .dsc-tools { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
 .dsc-tool {
-  all: unset; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; color: var(--muted); cursor: pointer;
+  all: unset; width: 30px; height: 30px; display: grid; place-items: center; border-radius: var(--radius-md); color: var(--muted); cursor: pointer;
 }
 .dsc-tool:hover { background: var(--hover); color: var(--ink); }
 .dsc-tool svg { width: 19px; height: 19px; }
-.dsc-hint { margin-left: auto; font-size: 11.5px; color: var(--faint); opacity: 0; transition: opacity .15s; }
+.dsc-hint { margin-left: auto; font-size: var(--text-sm); color: var(--faint); opacity: 0; transition: opacity var(--dur-1); }
 .dsc-box:focus-within .dsc-hint { opacity: 1; }
 .dsc-post, .dsc-cancel {
-  all: unset; height: 32px; padding: 0 16px; border-radius: 999px; font: 600 13.5px/32px var(--sans) !important; cursor: pointer;
-  transition: transform .12s, filter .12s, opacity .12s, background .12s;
+  all: unset; height: 32px; padding: 0 16px; border-radius: var(--radius-full); font: 600 var(--text-base)/32px var(--sans) !important; cursor: pointer;
+  transition: transform var(--dur-1), filter var(--dur-1), opacity var(--dur-1), background var(--dur-1);
 }
 .dsc-post {
   color: #fff !important; background: var(--accent);
@@ -48,25 +48,25 @@
 
 /* Заголовок списка */
 .dsc-head { display: flex; align-items: center; gap: 10px; margin-bottom: 22px; }
-.dsc-head h2 { margin: 0; font: 600 21px/1.2 var(--sans); letter-spacing: -.01em; }
+.dsc-head h2 { margin: 0; font: 600 var(--text-2xl)/1.2 var(--sans); letter-spacing: -.01em; }
 .dsc-count {
-  min-width: 26px; height: 24px; padding: 0 9px; border-radius: 999px; display: inline-grid; place-items: center;
-  background: var(--accent); color: #fff; font: 600 12.5px/1 var(--sans);
+  min-width: 26px; height: 24px; padding: 0 9px; border-radius: var(--radius-full); display: inline-grid; place-items: center;
+  background: var(--accent); color: #fff; font: 600 var(--text-md)/1 var(--sans);
 }
 .dsc-grow { flex: 1; }
 .dsc-sort {
-  all: unset; display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border-radius: 10px;
-  border: 1px solid var(--line); font: 500 13px/1 var(--sans) !important; cursor: pointer; color: var(--ink);
+  all: unset; display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border-radius: var(--radius-lg);
+  border: 1px solid var(--line); font: 500 var(--text-md)/1 var(--sans) !important; cursor: pointer; color: var(--ink);
 }
 .dsc-sort:hover { background: var(--hover); }
 .dsc-sort svg { width: 15px; height: 15px; }
 .dsc-sort svg:first-child { color: var(--accent); }
 .dsc-sort svg:last-child { color: var(--muted); width: 13px; height: 13px; }
-.dsc-empty { color: var(--muted); font-size: 13.5px; padding: 6px 0 12px; }
+.dsc-empty { color: var(--muted); font-size: var(--text-base); padding: 6px 0 12px; }
 
 /* Комментарий */
 .dsc-list { display: flex; flex-direction: column; gap: 26px; }
-.dsc-row { display: grid; grid-template-columns: auto 1fr; gap: 0 14px; position: relative; border-radius: 12px; transition: background .4s; }
+.dsc-row { display: grid; grid-template-columns: auto 1fr; gap: 0 14px; position: relative; border-radius: var(--radius-xl); transition: background var(--dur-3); }
 .dsc-row.flash { background: var(--dsc-soft); box-shadow: 0 0 0 8px var(--dsc-soft); }
 .dsc-col { position: relative; }
 .dsc-av {
@@ -77,12 +77,12 @@
 .dsc-av-empty { background: var(--hover); }
 .dsc-main { min-width: 0; }
 .dsc-meta { display: flex; align-items: baseline; gap: 10px; min-height: 22px; flex-wrap: wrap; }
-.dsc-name { font-weight: 600; font-size: 15px; }
-.dsc-meta time, .dsc-edited { font-size: 12.5px; color: var(--muted); }
-.dsc-edited { font-style: italic; }
+.dsc-name { font-weight: 600; font-size: var(--text-lg); }
+.dsc-meta time, .dsc-edited { font-size: var(--text-md); color: var(--muted); }
+.dsc-edited { color: var(--faint); }
 .dsc-more {
-  all: unset; align-self: center; width: 26px; height: 22px; display: grid; place-items: center; border-radius: 6px; color: var(--faint);
-  cursor: pointer; opacity: 0; transition: opacity .12s;
+  all: unset; align-self: center; width: 26px; height: 22px; display: grid; place-items: center; border-radius: var(--radius-sm); color: var(--faint);
+  cursor: pointer; opacity: 0; transition: opacity var(--dur-1);
 }
 .dsc-more svg { width: 16px; height: 16px; }
 .dsc-row:hover > .dsc-main > .dsc-meta .dsc-more, .dsc-more:focus-visible { opacity: 1; }
@@ -91,22 +91,22 @@
 .dsc-text a { color: var(--accent); text-decoration: none; }
 .dsc-text a:hover { text-decoration: underline; }
 .dsc-to { color: var(--accent); font-weight: 500; }
-.dsc-deleted .dsc-text { font-style: italic; margin-top: 8px; }
+.dsc-deleted .dsc-text { color: var(--muted); margin-top: 8px; }
 
 /* Реакции и действия */
 .dsc-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .dsc-chip {
-  all: unset; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px 0 7px; border-radius: 999px; cursor: pointer;
-  border: 1px solid var(--line); background: var(--bg); font: 600 12.5px/1 var(--sans) !important; color: var(--muted);
-  transition: transform .1s, background .12s, border-color .12s;
+  all: unset; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px 0 7px; border-radius: var(--radius-full); cursor: pointer;
+  border: 1px solid var(--line); background: var(--bg); font: 600 var(--text-md)/1 var(--sans) !important; color: var(--muted);
+  transition: transform var(--dur-1), background var(--dur-1), border-color var(--dur-1);
 }
 .dsc-chip:hover { border-color: color-mix(in srgb, var(--ink) 22%, var(--line)); }
 .dsc-chip:active { transform: scale(.94); }
 .dsc-chip.mine { background: var(--dsc-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent); }
-.dsc-emo { font-size: 15px; line-height: 1; }
+.dsc-emo { font-size: var(--text-lg); line-height: 1; }
 .dsc-act {
-  all: unset; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 8px; cursor: pointer;
-  font: 600 13px/1 var(--sans) !important; color: var(--muted);
+  all: unset; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: var(--radius-md); cursor: pointer;
+  font: 600 var(--text-md)/1 var(--sans) !important; color: var(--muted);
 }
 .dsc-act svg { width: 16px; height: 16px; }
 .dsc-act:hover { background: var(--hover); color: var(--ink); }
@@ -116,7 +116,7 @@
 .dsc-toggle:hover { color: var(--accent); background: var(--dsc-soft); }
 .dsc-toggle svg { width: 13px; height: 13px; }
 .dsc-reply-box { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; }
-.dsc-reply-box .dsc-box { padding: 9px 10px 6px 13px; border-radius: 12px; }
+.dsc-reply-box .dsc-box { padding: 9px 10px 6px 13px; border-radius: var(--radius-xl); }
 .dsc-row .dsc-box[data-kind="edit"] { margin-top: 6px; }
 
 /* Ветка: линия от аватара автора к ответам, как в обсуждениях */
@@ -127,18 +127,18 @@
 }
 .dsc-reply::before {
   content: ""; position: absolute; left: -33.5px; top: 0; width: 26px; height: 36px;
-  border-left: 1.5px solid var(--dsc-line); border-bottom: 1.5px solid var(--dsc-line); border-bottom-left-radius: 14px;
+  border-left: 1.5px solid var(--dsc-line); border-bottom: 1.5px solid var(--dsc-line); border-bottom-left-radius: var(--radius-xl);
 }
 .dsc-reply:not(:last-child)::after {
   content: ""; position: absolute; left: -33.5px; top: 0; bottom: 0; border-left: 1.5px solid var(--dsc-line);
 }
 
 /* Быстрые реакции */
-.dsc-quick-pop { min-width: 0 !important; padding: 5px !important; border-radius: 999px !important; overflow: visible !important; }
+.dsc-quick-pop { min-width: 0 !important; padding: 5px !important; border-radius: var(--radius-full) !important; overflow: visible !important; }
 .dsc-quick { display: flex; gap: 2px; }
 .dsc-quick button {
-  all: unset; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; cursor: pointer; font-size: 20px;
-  transition: transform .12s, background .12s;
+  all: unset; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; cursor: pointer; font-size: var(--text-2xl);
+  transition: transform var(--dur-1), background var(--dur-1);
 }
 .dsc-quick button:hover { background: var(--hover); transform: scale(1.18); }
 .dsc-quick .dsc-quick-more { color: var(--muted); }
@@ -147,8 +147,8 @@
 
 .dsc-toast {
   position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 10px); opacity: 0; z-index: 400;
-  background: var(--ink); color: var(--bg); font: 500 13px/1.3 var(--sans); padding: 9px 14px; border-radius: 10px;
-  box-shadow: 0 10px 30px rgba(0,0,0,.2); transition: opacity .2s, transform .2s; pointer-events: none;
+  background: var(--ink); color: var(--bg); font: 500 var(--text-md)/1.3 var(--sans); padding: 9px 14px; border-radius: var(--radius-lg);
+  box-shadow: 0 10px 30px rgba(0,0,0,.2); transition: opacity var(--dur-2), transform var(--dur-2); pointer-events: none;
 }
 .dsc-toast.on { opacity: 1; transform: translate(-50%, 0); }
 
@@ -160,12 +160,12 @@
 }
 
 
-.dsc-box { border-radius: 12px; background: var(--widget); box-shadow: 0 1px 2px rgba(9,9,11,.04); }
-.dsc-post, .dsc-cancel, .dsc-sort, .dsc-tool, .dsc-chip { transition: transform .12s cubic-bezier(.22,1,.36,1), background-color .12s, border-color .12s, color .12s, box-shadow .12s; }
-.dsc-post { border-radius: 8px; }
-.dsc-sort { border-radius: 8px; background: var(--widget); }
+.dsc-box { border-radius: var(--radius-xl); background: var(--widget); box-shadow: 0 1px 2px rgba(9,9,11,.04); }
+.dsc-post, .dsc-cancel, .dsc-sort, .dsc-tool, .dsc-chip { transition: transform var(--dur-1) var(--ease-out), background-color var(--dur-1), border-color var(--dur-1), color var(--dur-1), box-shadow var(--dur-1); }
+.dsc-post { border-radius: var(--radius-md); }
+.dsc-sort { border-radius: var(--radius-md); background: var(--widget); }
 .dsc-chip { background: var(--widget); }
-.dsc-row { animation: dsc-enter .22s cubic-bezier(.22,1,.36,1); }
+.dsc-row { animation: dsc-enter var(--dur-2) var(--ease-out); }
 @keyframes dsc-enter { from { opacity: 0; transform: translateY(6px); } }
 .dsc button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .dsc-row { animation: none; } }

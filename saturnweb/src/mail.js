@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from '../vendor/preact-htm.js';
 import { api, uid } from './api.js';
 import { fromMarkdown, toJson } from './blocks.js';
 import * as S from './store.js';
-import { confirmBox, ConnectorLogo, html, Icon, menu, modal, Mono, Moment, promptBox, relative, SearchField, Serif, Spinner, toast } from './ui.js';
+import { confirmBox, ConnectorLogo, EmptyState, html, Icon, menu, modal, Mono, Moment, promptBox, relative, SearchField, Serif, Spinner, toast } from './ui.js';
 import { open } from './workspace.js';
 
 export const MAIL_PROVIDERS = {
@@ -35,7 +35,7 @@ export function guessProvider(email) {
   return 'custom';
 }
 
-export const TAGS = { red: ['Красный', '#FF5F57'], orange: ['Оранжевый', '#FF9F0A'], yellow: ['Жёлтый', '#FFCC00'], green: ['Зелёный', '#34C759'], blue: ['Синий', '#0A84FF'], purple: ['Фиолетовый', '#BF5AF2'], gray: ['Серый', '#8E8E93'] };
+export const TAGS = { red: ['Красный', 'var(--red)'], orange: ['Оранжевый', 'var(--orange)'], yellow: ['Жёлтый', 'var(--yellow)'], green: ['Зелёный', 'var(--green)'], blue: ['Синий', 'var(--blue)'], purple: ['Фиолетовый', 'var(--purple)'], gray: ['Серый', 'var(--gray)'] };
 
 // MARK: - Состояние
 
@@ -263,10 +263,9 @@ export function MailView() {
   const current = m.messages.find((x) => x.id === selected);
 
   if (!db.mailAccounts.length) {
-    return html`<${Moment} style="height:100%"><div style="height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:24px">
-      <${Mono}>Почта<//><${Serif} lead="Вся почта —" italic="в одном месте." size=${36} />
-      <div style="color:rgba(255,255,255,.62);max-width:420px">Подключите несколько адресов: письма из всех ящиков соберутся в единый список.</div>
-      <button class="gate-btn" style="width:220px" onClick=${() => addMailSheet()}>Подключить почту</button></div><//>`;
+    return html`<div class="scroll" style="display:grid;place-items:center"><${EmptyState} icon="mail" title="Вся почта в одном месте"
+      action=${html`<button class="btn primary lg" onClick=${() => addMailSheet()}>Подключить почту</button>`}>
+      Подключите несколько адресов — письма из всех ящиков соберутся в единый список.<//></div>`;
   }
 
   const moveMenu = (e, msg) => menu(e.currentTarget || e, [
@@ -300,7 +299,7 @@ export function MailView() {
       <${Mono} style=${{ padding: '16px 9px 6px' }}>Ящики<//>
       ${db.mailAccounts.map((a) => row(box.type === 'inbox' && box.id === a.id,
         a.icon ? html`<span>${a.icon}</span>` : MAIL_PROVIDERS[a.provider]?.logo ? html`<${ConnectorLogo} name=${MAIL_PROVIDERS[a.provider].logo} size=${14} />` : html`<${Icon} name="mail" />`,
-        html`${boxLabel(a)} ${a.color ? html`<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${TAGS[a.color]?.[1]}"></span>` : ''} ${a.error ? html`<${Icon} name="triangle-alert" style=${{ color: '#FF9F0A' }} />` : ''}`,
+        html`${boxLabel(a)} ${a.color ? html`<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${TAGS[a.color]?.[1]}"></span>` : ''} ${a.error ? html`<${Icon} name="triangle-alert" style=${{ color: 'var(--orange)' }} />` : ''}`,
         unreadIn((x) => !x.folderId && x.accountId === a.id), () => setBox({ type: 'inbox', id: a.id }), { onContextMenu: (e) => accountMenu(e, a) }))}
       <div class="row" style="padding:16px 0 6px 9px"><${Mono} style=${{ flex: 1 }}>Папки<//>
         <button class="icon-btn" title="Новая папка" onClick=${async () => { const n = await promptBox('Новая папка', '', { ok: 'Создать' }); if (n) S.put('mailFolder', { id: uid(), name: n, sort: db.mailFolders.length, created: Date.now() }); }}><${Icon} name="plus" /></button></div>

@@ -82,7 +82,7 @@ function QuickNote({ size }) {
 function Spaces({ size }) {
   const db = S.useData();
   return html`<${Head} icon="layout-grid" title="Пространства" /><div class="w-body" style=${{ display: 'grid', gridTemplateColumns: `repeat(${size === 1 ? 1 : size === 2 ? 2 : 4}, 1fr)`, gap: '6px', alignContent: 'start' }}>
-    ${db.spaces.slice(0, size === 1 ? 4 : size === 2 ? 6 : 8).map((s) => html`<button class="witem" style="margin:0;background:rgba(255,255,255,.05)" onClick=${() => open({ type: 'space', id: s.id })}>
+    ${db.spaces.slice(0, size === 1 ? 4 : size === 2 ? 6 : 8).map((s) => html`<button class="witem" style="margin:0;background:color-mix(in srgb, currentColor 10%, transparent)" onClick=${() => open({ type: 'space', id: s.id })}>
       <span>${s.icon || '🗂️'}</span><span class="grow ellipsis">${s.name}</span><span class="acc" style="font:10.5px var(--mono)">${db.pages.filter((p) => p.spaceId === s.id).length}</span></button>`)}</div>`;
 }
 
@@ -101,7 +101,7 @@ function Stats({ size }) {
       <div style=${{ display: 'grid', gridTemplateColumns: size === 1 ? '1fr 1fr' : 'repeat(4,1fr)', gap: '8px' }}>
         ${items.map(([t, n]) => html`<div><div class="acc" style="font:600 20px var(--sans)">${typeof n === 'number' ? n.toLocaleString('ru') : n}</div><div class="dim" style="font-size:11px">${t}</div></div>`)}</div>
       ${size > 1 ? html`<div style="display:grid;grid-template-columns:repeat(28,1fr);gap:3px;margin-top:auto">${heat.map((n, i) => html`
-        <div title=${new Date(days[i]).toLocaleDateString('ru')} style=${{ aspectRatio: '1', borderRadius: '3px', background: n ? 'var(--a)' : 'rgba(255,255,255,.07)', opacity: n ? 0.3 + 0.7 * n / max : 1 }}></div>`)}</div>` : null}
+        <div title=${new Date(days[i]).toLocaleDateString('ru')} style=${{ aspectRatio: '1', borderRadius: '3px', background: n ? 'var(--a)' : 'color-mix(in srgb, currentColor 10%, transparent)', opacity: n ? 0.3 + 0.7 * n / max : 1 }}></div>`)}</div>` : null}
     </div>`;
 }
 
@@ -133,7 +133,7 @@ function DailyNote({ size }) {
   return html`<${Head} icon="book-open" title="Ежедневная заметка" />
     <div class="w-body col" style="justify-content:space-between">
       <div><div class="big" style="font-size:28px">${now.getDate()}</div><div class="dim small">${now.toLocaleDateString('ru', { month: 'long', weekday: 'long' })}</div></div>
-      <div><div style="height:4px;border-radius:2px;background:rgba(255,255,255,.08)"><div class="barx-fill" style=${{ width: part * 100 + '%', height: '100%', borderRadius: '2px', background: 'var(--a)' }}></div></div>
+      <div><div style="height:4px;border-radius:2px;background:color-mix(in srgb, currentColor 10%, transparent)"><div class="barx-fill" style=${{ width: part * 100 + '%', height: '100%', borderRadius: '2px', background: 'var(--a)' }}></div></div>
         <div class="row" style="justify-content:space-between;margin-top:8px"><span class="faint" style="font:9px var(--mono)">${size > 1 ? 'План, мысли и итог' : ''}</span>
         <button class="wbtn" onClick=${openDailyNote}>${exists ? 'Открыть' : 'Начать'} →</button></div></div>
     </div>`;
@@ -221,7 +221,7 @@ function dueChip(t) {
   const now = Date.now(), dayStart = new Date(now); dayStart.setHours(0, 0, 0, 0);
   const d = new Date(t.due); d.setHours(0, 0, 0, 0);
   const diff = Math.round((d - dayStart) / 86400000);
-  const color = diff < 0 ? '#FF453A' : diff === 0 ? 'var(--accent)' : diff === 1 ? '#8F80FF' : 'var(--muted)';
+  const color = diff < 0 ? 'var(--red)' : diff === 0 ? 'var(--accent)' : diff === 1 ? 'var(--indigo)' : 'var(--muted)';
   const label = diff < 0 ? d.toLocaleDateString('ru', { day: 'numeric', month: 'short' })
     : diff === 0 ? 'Сегодня' : diff === 1 ? 'Завтра' : d.toLocaleDateString('ru', { day: 'numeric', month: 'short' });
   return html`<span class="task-chip" style=${{ '--tc': color }}><${Icon} name="calendar" size=${10} /> ${label}</span>`;
@@ -292,7 +292,7 @@ function Focus({ size }) {
   const p = st.total ? 1 - left / st.total : 0;
   const R = 34, C = 2 * Math.PI * R;
   return html`<${Head} icon="timer" title="Фокус" /><div class="w-body row" style="gap:14px">
-    <svg width="84" height="84" viewBox="0 0 84 84" style="flex:none"><circle cx="42" cy="42" r=${R} fill="none" stroke="rgba(255,255,255,.08)" stroke-width="6" />
+    <svg width="84" height="84" viewBox="0 0 84 84" style="flex:none"><circle cx="42" cy="42" r=${R} fill="none" stroke="color-mix(in srgb, currentColor 10%, transparent)" stroke-width="6" />
       <circle cx="42" cy="42" r=${R} fill="none" stroke="var(--a)" stroke-width="6" stroke-linecap="round" stroke-dasharray=${C} stroke-dashoffset=${C * (1 - (left ? p : 0))} transform="rotate(-90 42 42)" />
       <text x="42" y="47" text-anchor="middle" fill="currentColor" style="font:600 15px var(--mono)">${left ? `${mm}:${String(ss).padStart(2, '0')}` : '—'}</text></svg>
     <div class="col" style="gap:6px">${left ? html`
@@ -376,7 +376,7 @@ function Rates({ size }) {
   const row = (label, sym, value, prev, d = 2, unit = '₽') => {
     const diff = value - prev, up = diff >= 0;
     return html`<div class="row" style="font-size:13px"><span class="acc" style="width:18px;font-weight:700">${sym}</span><span class="grow dim">${label}</span>
-      <b>${fmt(value, d)} ${unit}</b>${size > 1 ? html`<span style=${{ width: '64px', textAlign: 'right', fontSize: '11.5px', color: up ? '#30D158' : '#FF453A' }}>${up ? '▲' : '▼'} ${fmt(Math.abs(diff), d)}</span>` : null}</div>`;
+      <b>${fmt(value, d)} ${unit}</b>${size > 1 ? html`<span style=${{ width: '64px', textAlign: 'right', fontSize: '11.5px', color: up ? 'var(--green)' : 'var(--red)' }}>${up ? '▲' : '▼'} ${fmt(Math.abs(diff), d)}</span>` : null}</div>`;
   };
   return html`<${Head} icon="russian-ruble" title="Курсы ЦБ">${v ? html`<span class="faint" style="font-size:10.5px">${new Date(v.date).toLocaleDateString('ru', { day: 'numeric', month: 'short' })}</span>` : null}<//>
     <div class="w-body col" style="gap:6px">${!v ? html`<div class="dim small">${r.error ? 'Курсы недоступны' : 'Загружаю…'}</div>` : html`
@@ -424,7 +424,7 @@ export function useSqlQuery(sql, debounce = 120) {
   return result?.sql === sql ? result : { res: null, err: null };
 }
 
-const PRIORITY_ICON = { high: ['chevron-up', '#FF6B5C'], medium: ['equal', '#E0A21B'], low: ['chevron-down', '#4DA8FF'] };
+const PRIORITY_ICON = { high: ['chevron-up', 'var(--red)'], medium: ['equal', 'var(--orange)'], low: ['chevron-down', 'var(--cyan)'] };
 /** Ячейка задачи: у типа и приоритета — значок и подпись, как в списке задач. */
 const taskCell = (col, v, task) => {
   if (col === 'type' && task) {
@@ -523,7 +523,7 @@ function SystemW({ size }) {
   const s = system.use().value;
   const gb = (b) => (b / 1024 ** 3).toFixed(b > 10 * 1024 ** 3 ? 0 : 1);
   const bar = (label, value, text) => html`<div><div class="row" style="font-size:12px"><span class="grow dim">${label}</span><b>${text}</b></div>
-    <div style="height:5px;border-radius:3px;background:rgba(255,255,255,.08);margin-top:4px"><div class="barx-fill" style=${{ width: Math.round(value * 100) + '%', height: '100%', borderRadius: '3px', background: value > 0.85 ? '#FF453A' : 'var(--a)' }}></div></div></div>`;
+    <div style="height:5px;border-radius:3px;background:color-mix(in srgb, currentColor 10%, transparent);margin-top:4px"><div class="barx-fill" style=${{ width: Math.round(value * 100) + '%', height: '100%', borderRadius: '3px', background: value > 0.85 ? 'var(--red)' : 'var(--a)' }}></div></div></div>`;
   if (!s) return html`<${Head} icon="cpu" title="Система" /><div class="w-body dim small">…</div>`;
   const rows = [
     s.battery && bar(s.battery.charging ? 'Батарея · заряжается' : 'Батарея', s.battery.level, Math.round(s.battery.level * 100) + '%'),

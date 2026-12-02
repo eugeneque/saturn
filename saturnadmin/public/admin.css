@@ -1,37 +1,9 @@
+/* Токены — в tokens.css (копия общего файла дизайн-системы, сервер отдаёт его вместе с этим файлом). */
 :root {
-    --bg: #f6f6f4;
-    --card: #ffffff;
-    --text: #1d1d1f;
-    --muted: #8a8a8e;
-    --line: #e6e6e3;
-    --accent: #5b5bd6;
-    --accent-soft: #ececfb;
-    --ok: #2f855a;
-    --ok-soft: #e6f4ea;
-    --bad: #c53030;
-    --bad-soft: #fdecec;
-    --wait: #b7791f;
-    --wait-soft: #fdf3e1;
-    --radius: 12px;
-    color-scheme: light;
-}
-@media (prefers-color-scheme: dark) {
-    :root {
-        --bg: #141416;
-        --card: #1d1d20;
-        --text: #ececee;
-        --muted: #8d8d93;
-        --line: #2c2c31;
-        --accent: #8b8bf0;
-        --accent-soft: #2a2a45;
-        --ok: #68d391;
-        --ok-soft: #1d3326;
-        --bad: #fc8181;
-        --bad-soft: #3a1f1f;
-        --wait: #f6c26b;
-        --wait-soft: #3a2f1a;
-        color-scheme: dark;
-    }
+    --text: var(--foreground);
+    --ok: var(--green); --ok-soft: color-mix(in srgb, var(--green) 14%, transparent);
+    --bad: var(--red); --bad-soft: color-mix(in srgb, var(--red) 12%, transparent);
+    --wait: var(--orange); --wait-soft: color-mix(in srgb, var(--orange) 14%, transparent);
 }
 
 * { box-sizing: border-box; }
@@ -39,14 +11,14 @@ body {
     margin: 0;
     background: var(--bg);
     color: var(--text);
-    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    font: var(--text-base)/1.5 var(--sans);
     -webkit-font-smoothing: antialiased;
 }
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
-h1 { font-size: 24px; letter-spacing: -0.02em; margin: 2px 0; }
-h2 { font-size: 15px; margin: 0 0 12px; }
-code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+h1 { font-size: var(--text-3xl); letter-spacing: -0.02em; margin: 2px 0; }
+h2 { font-size: var(--text-lg); margin: 0 0 12px; }
+code { font: var(--text-sm) var(--code); }
 hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .muted { color: var(--muted); }
 .nowrap { white-space: nowrap; }
@@ -60,15 +32,15 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 }
 .brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text); }
 .brand:hover { text-decoration: none; }
-.brand.big { font-size: 18px; margin-bottom: 16px; }
+.brand.big { font-size: var(--text-xl); margin-bottom: 16px; }
 .dot { width: 12px; height: 12px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), #e58ac9); }
 .top nav { display: flex; gap: 4px; flex: 1; }
 .top nav a, .tabs a {
-    color: var(--muted); padding: 6px 12px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px;
+    color: var(--muted); padding: 6px 12px; border-radius: var(--radius-md); display: inline-flex; align-items: center; gap: 6px;
 }
 .top nav a:hover, .tabs a:hover { background: var(--bg); text-decoration: none; color: var(--text); }
 .top nav a.active, .tabs a.active { background: var(--accent-soft); color: var(--accent); }
-.badge { background: var(--accent); color: #fff; border-radius: 10px; padding: 0 7px; font-size: 11px; line-height: 18px; }
+.badge { background: var(--accent); color: #fff; border-radius: var(--radius-lg); padding: 0 7px; font-size: var(--text-xs); line-height: 18px; }
 .who { display: flex; align-items: center; gap: 12px; }
 
 main { max-width: 1200px; margin: 0 auto; padding: 28px 24px 60px; }
@@ -86,7 +58,7 @@ main.narrow { max-width: 420px; padding-top: 12vh; }
 .grid .wide { grid-column: 1 / -1; }
 .add { margin-top: 20px; }
 .add summary { cursor: pointer; font-weight: 500; }
-.big-status { font-size: 20px; font-weight: 600; margin: 0 0 16px; }
+.big-status { font-size: var(--text-2xl); font-weight: 600; margin: 0 0 16px; }
 blockquote { margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--line); color: var(--muted); white-space: pre-wrap; }
 dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0 0 16px; }
 dt { color: var(--muted); }
@@ -98,7 +70,7 @@ ul.plain li { padding: 6px 0; border-bottom: 1px solid var(--line); }
 .table-wrap { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); overflow-x: auto; }
 .card .table-wrap { border: 0; border-radius: 0; margin: 16px -20px -20px; border-top: 1px solid var(--line); }
 table { width: 100%; border-collapse: collapse; }
-th { text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { text-align: left; font-weight: 500; color: var(--muted); font-size: var(--text-sm); padding: 10px 14px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 td { padding: 12px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
 tr:last-child td { border-bottom: 0; }
 table.compact td { padding: 8px 14px; }
@@ -106,7 +78,7 @@ tr.dim td { opacity: 0.55; }
 td.comment { max-width: 320px; white-space: pre-wrap; }
 td.actions { white-space: nowrap; text-align: right; }
 
-.chip { display: inline-block; padding: 1px 9px; border-radius: 10px; font-size: 12px; background: var(--bg); color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
+.chip { display: inline-block; padding: 1px 9px; border-radius: var(--radius-lg); font-size: var(--text-sm); background: var(--bg); color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
 .chip-accent { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 .chip-approved { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
 .chip-rejected { background: var(--bad-soft); color: var(--bad); border-color: transparent; }
@@ -117,14 +89,14 @@ td.actions { white-space: nowrap; text-align: right; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 form.inline { display: inline-flex; gap: 6px; align-items: center; margin-left: 6px; }
-label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; }
+label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: var(--text-sm); }
 input, select, textarea, button {
     font: inherit; color: var(--text); background: var(--card);
-    border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px;
+    border: 1px solid var(--line); border-radius: var(--radius-md); padding: 7px 10px;
 }
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
-label input, label textarea { color: var(--text); font-size: 14px; }
-label.check { flex-direction: row; align-items: center; gap: 6px; font-size: 13px; color: var(--text); }
+label input, label textarea { color: var(--text); font-size: var(--text-base); }
+label.check { flex-direction: row; align-items: center; gap: 6px; font-size: var(--text-md); color: var(--text); }
 textarea { resize: vertical; }
 button { cursor: pointer; background: var(--bg); }
 button:hover { border-color: var(--muted); }
@@ -147,57 +119,50 @@ button.link.danger { color: var(--bad); }
 /* База данных */
 a.button {
     display: inline-block; font: inherit; color: var(--text); background: var(--bg);
-    border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px;
+    border: 1px solid var(--line); border-radius: var(--radius-md); padding: 7px 10px;
 }
 a.button:hover { text-decoration: none; border-color: var(--muted); }
 a.button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-.mono { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
-table.db td { white-space: nowrap; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.mono { font: var(--text-sm)/1.5 var(--code); }
+table.db td { white-space: nowrap; font: var(--text-sm) ui-monospace, SFMono-Regular, Menlo, monospace; }
 table.db td:first-child { font: inherit; }
 table.db th a { color: var(--muted); }
 table.db th a.sorted { color: var(--accent); }
 .db-field { display: flex; flex-direction: column; gap: 4px; }
 .db-field input, .db-field textarea { width: 100%; }
-.db-label { font-size: 13px; }
-.db-label .muted { font-size: 12px; }
-.db-field .row { min-height: 0; font-size: 12px; }
+.db-label { font-size: var(--text-md); }
+.db-label .muted { font-size: var(--text-sm); }
+.db-field .row { min-height: 0; font-size: var(--text-sm); }
 .db-delete { margin-top: 16px; }
 .pager { justify-content: center; margin-top: 16px; gap: 16px; }
-h1 code { font-size: 22px; }
+h1 code { font-size: var(--text-3xl); }
 
 
-/* Artifact UI 2026: общий с приложением shadcn-контракт. */
-:root {
-    --bg: #F7F7F8; --card: #FFFFFF; --text: #18181B; --muted: #71717A; --line: #E4E4E7;
-    --accent: #5B5BD6; --accent-soft: #EEEEFF; --radius: 12px; --ease: cubic-bezier(.22,1,.36,1);
-}
-@media (prefers-color-scheme: dark) {
-    :root { --bg: #101012; --card: #18181B; --text: #FAFAFA; --muted: #A1A1AA; --line: #2D2D32; --accent: #8B8BF0; --accent-soft: #292842; }
-}
+/* Artifact Design System: те же примитивы, что в приложении. */
 body { letter-spacing: -.006em; }
 .top { height: 58px; border-color: var(--line); }
-.top nav a, .tabs a { transition: background-color .12s, color .12s; }
+.top nav a, .tabs a { transition: background-color var(--dur-1), color var(--dur-1); }
 .card, .table-wrap, .empty { box-shadow: 0 1px 2px rgba(9,9,11,.04); }
-input, select, textarea, button, a.button { border-radius: 8px; transition: background-color .12s, border-color .12s, color .12s, box-shadow .12s, transform .12s var(--ease); }
+input, select, textarea, button, a.button { border-radius: var(--radius-md); transition: background-color var(--dur-1), border-color var(--dur-1), color var(--dur-1), box-shadow var(--dur-1), transform var(--dur-1) var(--ease); }
 button, a.button { box-shadow: 0 1px 2px rgba(9,9,11,.04); }
 button:active, a.button:active { transform: scale(.975); }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 input:focus, select:focus, textarea:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent); }
-.chip { border-radius: 999px; }
+.chip { border-radius: var(--radius-full); }
 th { background: color-mix(in srgb, var(--bg) 65%, var(--card)); }
-tbody tr { transition: background-color .12s; }
+tbody tr { transition: background-color var(--dur-1); }
 tbody tr:hover { background: color-mix(in srgb, var(--bg) 60%, var(--card)); }
-.flash { animation: admin-enter .2s var(--ease); }
-.card { animation: admin-enter .24s var(--ease); }
+.flash { animation: admin-enter var(--dur-2) var(--ease); }
+.card { animation: admin-enter var(--dur-2) var(--ease); }
 @keyframes admin-enter { from { opacity: 0; transform: translateY(5px); } }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
     .card, .flash { animation: none; }
 }
 
-.confirm-dialog { width: min(420px, calc(100% - 32px)); padding: 22px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); color: var(--text); box-shadow: 0 24px 64px rgba(9,9,11,.28); animation: admin-dialog .2s var(--ease); }
+.confirm-dialog { width: min(420px, calc(100% - 32px)); padding: 22px; border: 1px solid var(--line); border-radius: var(--radius-2xl); background: var(--card); color: var(--text); box-shadow: 0 24px 64px rgba(9,9,11,.28); animation: admin-dialog var(--dur-2) var(--ease); }
 .confirm-dialog::backdrop { background: rgba(9,9,11,.42); backdrop-filter: blur(3px); }
-.confirm-dialog h2 { margin: 0 0 8px; font-size: 17px; }
+.confirm-dialog h2 { margin: 0 0 8px; font-size: var(--text-xl); }
 .confirm-dialog p { margin: 0; color: var(--muted); white-space: pre-wrap; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
 button.danger-solid { background: var(--bad); border-color: var(--bad); color: #fff; }

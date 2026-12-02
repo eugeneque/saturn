@@ -4,8 +4,17 @@
 сервера (`https://139-100-236-186.sslip.io/app/`). Вход — та же закрытая бета и тот же аккаунт.
 
 Без сборки: ES-модули, [Preact + htm](https://github.com/developit/htm) одним файлом в `vendor/`, значки Lucide
-(`src/icons.js`). Дизайн-система повторяет семантику shadcn/ui в `app.css` и `src/ui.js`; движение — локальный Motion 14.14.0
-(`src/motion.js`, `vendor/motion.global.js`), с отключением при `prefers-reduced-motion`. Данные живут на сервере `saturnadmin` (`/v1/w/*`), а не в браузере — поэтому одна база видна
+(`src/icons.js`). Движение — локальный Motion 14.14.0 (`src/motion.js`, `vendor/motion.global.js`), с отключением при
+`prefers-reduced-motion`.
+
+**Дизайн-система.** Облик shadcn/ui (нейтральная шкала zinc, смысловые токены, производные радиусы, тонкие рамки) и
+поведение Apple HIG (один акцент — системный синий — только для главного действия, системные цвета статусов, короткая
+прерываемая анимация с пружиной, материал-стекло только у плавающих слоёв). Все значения — в `editor/tokens.css`
+(цвета, `--radius-*`, `--text-*`, `--dur-*`, `--ease-out`/`--spring`, тени, материал); оболочка подключает его через
+`@import` в `app.css`, редактор — в `editor/index.html`. Копии файла лежат в `saturnmacos/Resources/editor/` и
+`saturnadmin/public/` и должны совпадать. Примитивы — в слое «Artifact Design System» в конце `app.css` и в `src/ui.js`
+(`Button`, `Card`, `Badge`, `EmptyState`…). Один шрифт — Onest; `var(--code)` — только для кода. Литеральные радиусы,
+кривые, размеры шрифта, serif и курсив в интерфейсе запрещает `saturnadmin/test/design-tokens.test.ts`. Данные живут на сервере `saturnadmin` (`/v1/w/*`), а не в браузере — поэтому одна база видна
 с любого компьютера.
 
 ## Запуск локально
