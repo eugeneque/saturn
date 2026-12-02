@@ -96,6 +96,8 @@ ssh deploy@139.100.236.186 'cd /opt/saturn/app/deploy && docker compose logs -f 
 | `POST /v1/auth/verify` `{email, code, device?, platform?, appVersion?, osVersion?}` | Код → `{token, user, beta, plan, license}` |
 | `GET /v1/me` | `{user, beta, plan, license}` — звать при старте и раз в день. Если доступ закрыли, сеанс жив, но `beta` ≠ `approved` — приложение показывает экран входа. Заголовки `X-Saturn-Platform`, `X-Saturn-Version`, `X-Saturn-OS` по желанию |
 | `POST /v1/me/profile` `{name?, nickname}` | Онбординг: имя и ник (3–24 символа `a-z0-9_.`, уникален; 409 `nickname_taken`) → как `/v1/me` |
+| `GET /v1/me/sessions` | Сеансы аккаунта для «Настройки → Аккаунт → Устройства»: `{sessions: [{id, device, platform, createdAt, lastUsedAt, current}]}` |
+| `POST /v1/me/sessions/revoke` `{id}` или `{others: true}` | Выйти на другом устройстве или на всех, кроме текущего → `{ok, revoked}`; сервисным токенам недоступно |
 | `POST /v1/beta/apply` `{platform?, comment?}` | Записаться на тест → `{status}`. Без токена (лендинг): `{email, name, occupation?, comment?, contact?, platform?, consent: true, website: ""}` → `{ok}`; `website` — ловушка для ботов |
 | `POST /v1/auth/logout` | Завершить сеанс |
 | `GET /v1/license/public-key` | `{alg: "Ed25519", key}` — 32 байта в base64, вшиваются в приложение |

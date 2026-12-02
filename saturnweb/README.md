@@ -37,6 +37,7 @@ Caddy из `/opt/saturn/web` (копия этой папки при каждом
 | База | SQLite профиля | сервер: `saturnadmin/src/workspace.ts`, в браузере — `src/store.js` |
 | Файлы, обложки, аватар | папка профиля | `/v1/w/files` → ссылка `/v1/f/<id>` |
 | Почта (IMAP) | `Mail/` | сервер: `saturnadmin/src/mailbox.ts`; вид — `src/mail.js` |
+| Настройки | `UI/SettingsView.swift` | `src/settings.js`: раскладка как у настроек Notion на нашем дизайн-ките. «Аккаунт» — профиль, безопасность и устройства (сеансы с сервера, выход на других устройствах); «Пространства» — таблица с фильтрами, поиском и основным пространством; «Сайдбар» — готовые и свои пресеты разделов (`sidebar.presets`) с редактором и предпросмотром |
 | Агент Мира в почте | — (пока только веб) | `src/mira.js`: маскот в углу почты, по кнопке — колонка «Агент Мира». Характер общий для платформы — `saturnadmin/src/mira/soul.md` (`GET /v1/w/mira`). Мира работает по шагам с инструментами: поиск по всей почте, включая старые письма на IMAP (`/v1/w/mail/search`), чтение письма, поиск в интернете и чтение страниц (`/v1/w/web/*`). Облик — BoardUI Agent Thinking / Composer Loader / Task List / Web Search |
 | Календари (CalDAV) | `Calendar/` | запросы — через сервер (`/v1/w/caldav`), разбор iCalendar и повторы — `src/calendar/` |
 | Даты в тексте | `Automation/DateDetector.swift` | `src/dates.js` |

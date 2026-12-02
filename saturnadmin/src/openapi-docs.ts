@@ -112,6 +112,8 @@ export const DOCS: Record<string, OpDoc> = {
     'POST /v1/auth/logout': { tag: 'Вход и профиль', summary: 'Завершить текущий сеанс', response: ok },
     'GET /v1/me': { tag: 'Вход и профиль', summary: 'Профиль, статус беты, план и свежая лицензия', description: 'Клиенты вызывают раз в день и при старте.', response: ref('Me') },
     'POST /v1/me/profile': { tag: 'Вход и профиль', summary: 'Сохранить имя и никнейм (онбординг)', body: obj({ name: str('до 100 символов'), nickname: str('до 40 символов') }), response: ref('Me') },
+    'GET /v1/me/sessions': { tag: 'Вход и профиль', summary: 'Сеансы аккаунта по устройствам', description: 'Устройство, платформа, время входа и последней активности; current — сеанс этого запроса.' },
+    'POST /v1/me/sessions/revoke': { tag: 'Вход и профиль', summary: 'Завершить сеанс на другом устройстве', body: obj({ id: str('id из списка сеансов'), others: { type: 'boolean', description: 'true — завершить все, кроме текущего' } }) },
     'GET /v1/license/public-key': { tag: 'Вход и профиль', public: true, summary: 'Публичный ключ для проверки лицензии', response: obj({ alg: { const: 'Ed25519' }, key: str() }) },
     'POST /v1/beta/apply': { tag: 'Вход и профиль', public: true, summary: 'Заявка на участие в бете',
         description: 'С токеном — из приложения. Без токена — анкета с сайта (нужно `consent`). Лимит: 5 в час с IP. Поле `website` — ловушка для ботов, его оставлять пустым.',

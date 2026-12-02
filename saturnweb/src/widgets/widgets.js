@@ -286,7 +286,7 @@ function Focus({ size }) {
   const set = (s) => { Object.assign(focus, s); store.set('saturn.focus', focus); setSt({ ...focus }); };
   const left = st.paused || Math.max(0, st.end - Date.now());
   const running = st.end > Date.now() && !st.paused;
-  useEffect(() => { if (st.end && !st.paused && left === 0) { set({ end: 0 }); toast('Фокус-сессия закончилась'); try { new Notification('Artifact', { body: 'Фокус-сессия закончилась' }); } catch { /* без уведомлений */ } } });
+  useEffect(() => { if (st.end && !st.paused && left === 0) { set({ end: 0 }); toast('Фокус-сессия закончилась'); try { if (S.setting('notify.focus') !== '0') new Notification('Artifact', { body: 'Фокус-сессия закончилась' }); } catch { /* без уведомлений */ } } });
   const start = (min) => { set({ end: Date.now() + min * 60_000, total: min * 60_000, paused: 0 }); if (window.Notification?.permission === 'default') Notification.requestPermission(); };
   const mm = Math.floor(left / 60000), ss = Math.floor(left / 1000) % 60;
   const p = st.total ? 1 - left / st.total : 0;

@@ -51,6 +51,11 @@ function fold(group) {
   save('sidebar.folded', f);
 }
 
+/** Для страницы настроек «Сайдбар»: пресеты и предпросмотр работают с тем же списком скрытого. */
+export { GROUPS as SIDEBAR_GROUPS, ITEMS as SIDEBAR_ITEMS };
+export const sidebarHidden = hidden;
+export const setSidebarHidden = (ids) => save('sidebar.hidden', new Set(ids));
+
 /** Открыть «Настроить сайдбар» откуда угодно (ссылка в «Что нового?»). */
 export const customizeSidebar = () => dispatchEvent(new Event('saturn:customize-sidebar'));
 
@@ -70,6 +75,7 @@ function Customizer() {
       <span class="grow faint" style="font-size:11.5px">Обзор и настройки всегда на месте</span>
       <button class="btn small" disabled=${!h.size} onClick=${() => save('sidebar.hidden', new Set())}>Показать всё</button>
     </div>
+    <button class="link-btn" style="margin-top:8px" onClick=${() => open({ type: 'settings', id: 'sidebar' })}>Пресеты и предпросмотр…</button>
   </div>`;
 }
 

@@ -1,10 +1,11 @@
-import { bearer, createLoginLink, createSession, deleteSession, findSession, issueCode, takeLoginLink, verifyCode } from './auth.ts';
+import { bearer, createLoginLink, createSession, deleteSession, findSession, issueCode, takeLoginLink, tokenHash, verifyCode } from './auth.ts';
+import { run } from './db.ts';
 import { config, isAdminEmail } from './config.ts';
 import { email, HttpError, json, limit, Router, str, type Ctx } from './http.ts';
 import { issueLicense, publicKeyRaw } from './license.ts';
 import { loginMail, sendMail } from './mail.ts';
 import { checkServiceAccess, findServiceToken, SERVICE_PREFIX, type ServiceToken } from './service-tokens.ts';
-import { applyBeta, betaRequest, ensureUser, getUser, planStatus, setProfile, touchUser, userByEmail, type User } from './store.ts';
+import { applyBeta, betaRequest, ensureUser, getUser, planStatus, setProfile, touchUser, userByEmail, userSessions, type User } from './store.ts';
 
 /**
  * API для приложений (macOS, iOS, Android, Windows) и сайта. Авторизация — `Authorization: Bearer <token>`,
@@ -142,6 +143,32 @@ api.on('POST', '/v1/me/profile', (c) => {
     const { user } = appUser(c);
     requireAccess(user);
     json(c.res, 200, me(setProfile(user.id, { name: str(c.body.name, 100), nickname: str(c.body.nickname, 40) })));
+});
+
+/** Сеансы аккаунта — «Устройства» в настройках. id — начало хэша токена: сам токен сервер не хранит. */
+const sessionId = (hash: string) => hash.slice(0, 16);
+api.on('GET', '/v1/me/sessions', (c) => {
+    const { user, token, service } = appUser(c);
+    if (service) throw new HttpError(403, 'Сервисному токену сеансы недоступны');
+    const mine = tokenHash(token);
+    json(c.res, 200, {
+        sessions: userSessions(user.id).map((s) => ({
+            id: sessionId(s.token_hash), device: s.device, platform: s.platform,
+            createdAt: s.created_at, lastUsedAt: s.last_used_at, current: s.token_hash === mine,
+        })),
+    });
+});
+
+/** Завершить сеанс на другом устройстве: `{id}` из списка или `{others: true}` — все, кроме текущего. */
+api.on('POST', '/v1/me/sessions/revoke', (c) => {
+    const { user, token, service } = appUser(c);
+    if (service) throw new HttpError(403, 'Сервисному токену сеансы недоступны');
+    const mine = tokenHash(token);
+    const targets = userSessions(user.id).filter((s) => s.token_hash !== mine &&
+        (c.body.others === true || sessionId(s.token_hash) === str(c.body.id, 32)));
+    if (!targets.length && c.body.others !== true) throw new HttpError(404, 'Сеанс уже завершён');
+    for (const s of targets) run("DELETE FROM sessions WHERE token_hash = ? AND kind = 'app' AND subject = ?", s.token_hash, user.id);
+    json(c.res, 200, { ok: true, revoked: targets.length });
 });
 
 const yes = (v: unknown) => v === true || v === 'on' || v === '1' || v === 'true';
