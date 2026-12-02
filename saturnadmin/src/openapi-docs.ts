@@ -218,6 +218,7 @@ export const DOCS: Record<string, OpDoc> = {
     'POST /v1/w/secrets/reveal': { tag: 'Секреты', summary: 'Получить секрет (только приложения Artifact)', description: 'Доступно клиентам macos, ios, android, windows.', response: obj({}) },
     'POST /v1/w/ai/validate': { tag: 'ИИ', summary: 'Проверить подключение модели', response: ok },
     'POST /v1/w/ai/complete': { tag: 'ИИ', summary: 'Запрос к языковой модели' },
+    'POST /v1/w/ai/models': { tag: 'ИИ', summary: 'Модели провайдера, совместимого с OpenAI', description: 'Сервер запрашивает GET {baseURL}/models с ключом пользователя. Адрес — только https и только публичный хост.' },
     'POST /v1/w/ai/transcribe': { tag: 'ИИ', summary: 'Поставить запись встречи на транскрибацию', response: obj({ job: str('id задачи') }) },
     'GET /v1/w/ai/transcribe/:id': { tag: 'ИИ', summary: 'Статус и результат транскрибации' },
     'GET /v1/w/unfurl': { tag: 'Интеграции', summary: 'Предпросмотр ссылки (заголовок, описание, картинка)', query: [{ name: 'url', description: 'Адрес, до 2000 символов', required: true }] },
@@ -362,7 +363,8 @@ typed('GET /v1/w/unfurl', { query: [{ name: 'url', description: 'Адрес ст
 
 // ───── Типизированные тела запросов ─────
 typed('POST /v1/w/ai/transcribe', { body: obj({ file: str('id загруженной записи (/v1/w/files)'), lang: str('Язык, по умолчанию ru'), prompt: str('Подсказка с терминами, до 600 символов'), diarize: bool('Разделить по говорящим') }, ['file']) });
-typed('POST /v1/w/ai/validate', { body: obj({ provider: str('Провайдер модели'), key: str('Ключ API') }, ['provider', 'key']), response: ok });
+typed('POST /v1/w/ai/validate', { body: obj({ provider: str('Провайдер модели: anthropic, openai или custom'), key: str('Ключ API'), baseURL: str('Для custom — адрес API, совместимого с OpenAI, например https://routerai.ru/api/v1'), model: str('Для custom — модель для пробного запроса на один токен') }, ['provider', 'key']), response: ok });
+typed('POST /v1/w/ai/models', { body: obj({ baseURL: str('Адрес API, совместимого с OpenAI'), key: str('Ключ API') }, ['baseURL', 'key']), response: obj({ models: arr(str(), 'Идентификаторы моделей') }, ['models']), errors: { 400: 'Адрес недоступен', 502: 'Провайдер не ответил или ключ не подошёл' } });
 typed('POST /v1/w/caldav', { body: obj({ method: { enum: ['PROPFIND', 'REPORT', 'PUT', 'DELETE', 'GET'] }, url: str('Адрес на сервере календаря'), account: str('id подключённого календаря; без него — username и password из запроса'),
     username: str(), password: str(), depth: str('Заголовок Depth'), body: str('XML-тело запроса'), contentType: str() }, ['method', 'url']) });
 typed('POST /v1/w/ics', { body: obj({ account: str('id подключённого календаря'), url: str('Секретная ссылка iCal (https или webcal) — при подключении нового календаря') }) });

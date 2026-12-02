@@ -6,11 +6,12 @@ import { db, setting } from './store.js';
 export const PROVIDERS = {
   anthropic: { title: 'Claude', subtitle: 'Anthropic API · ключ из console.anthropic.com', models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'], needsKey: true },
   openai: { title: 'OpenAI', subtitle: 'OpenAI API · ключ из platform.openai.com', models: [], needsKey: true },
+  custom: { title: 'другой провайдер', subtitle: 'Любой API, совместимый с OpenAI: RouterAI, OpenRouter, DeepSeek и другие', models: [], needsKey: true },
   ollama: { title: 'Ollama', subtitle: 'Локальные модели · данные не покидают компьютер', models: [], needsKey: false },
 };
 
 const NAMES = { 'claude-opus-5-5': 'Claude Opus 5.5', 'claude-sonnet-5-5': 'Claude Sonnet 5.5', 'claude-haiku-5-5': 'Claude Haiku 5.5' };
-export const modelTitle = (m) => NAMES[m?.model] || m?.model || 'Модель';
+export const modelTitle = (m) => NAMES[m?.model] || (m?.provider === 'custom' && m.name ? `${m.model} · ${m.name}` : m?.model) || 'Модель';
 
 export function defaultModel() {
   const id = setting('ai.default');

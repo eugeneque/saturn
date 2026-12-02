@@ -17,6 +17,8 @@ const CONNECTORS = [
     { developer: 'Anthropic', website: 'https://claude.com', popular: true }),
   C('openai', 'OpenAI', 'openai', { model: 'openai' }, 'models', 'Обработка страниц моделями OpenAI по вашему ключу API',
     ['Используйте любую модель из вашего аккаунта OpenAI', 'Пересказывайте, редактируйте и разбирайте страницы на задачи'], { developer: 'OpenAI', website: 'https://openai.com' }),
+  C('ai-custom', 'Другой провайдер ИИ', null, { model: 'custom' }, 'models', 'Любой API, совместимый с OpenAI: RouterAI, OpenRouter, DeepSeek',
+    ['Подключите агрегатор вроде RouterAI и выберите модель — Qwen, DeepSeek, Llama и другие', 'Нужны адрес API и ключ; список моделей Artifact загрузит сам', 'Запросы идут через сервер Artifact, ключ хранится там зашифрованным']),
   C('ollama', 'Ollama', 'ollama', { model: 'ollama' }, 'models', 'Локальные модели — текст не уходит в облако',
     ['Llama, Qwen, Mistral и другие модели на вашем компьютере', 'Браузер обращается к Ollama напрямую — запустите её с OLLAMA_ORIGINS, разрешающим этот сайт'], { developer: 'Ollama', website: 'https://ollama.com' }),
   ...Object.entries(MAIL_PROVIDERS).filter(([k]) => k !== 'custom').map(([k, p]) => C('mail-' + k, p.title, p.logo, { mail: k }, 'mail', `Письма ${p.title} в едином списке Artifact`,
@@ -39,7 +41,7 @@ const CONNECTORS = [
 const CATS = { models: ['Модели ИИ', 'sparkles'], mail: ['Почта', 'mail'], calendars: ['Календари', 'calendar'], importing: ['Импорт', 'download'], upcoming: ['Скоро', 'clock'] };
 
 const Logo = ({ c, size = 40 }) => html`<span class="logo" style=${{ width: size + 'px', height: size + 'px' }}>
-  ${c.logo ? html`<${ConnectorLogo} name=${c.logo} size=${size * 0.6} />` : html`<${Icon} name=${c.kind.mail ? 'server' : 'calendar'} size=${size * 0.45} />`}</span>`;
+  ${c.logo ? html`<${ConnectorLogo} name=${c.logo} size=${size * 0.6} />` : html`<${Icon} name=${c.kind.model ? 'sparkles' : c.kind.mail ? 'server' : 'calendar'} size=${size * 0.45} />`}</span>`;
 
 function connected(c) {
   if (c.kind.model) return S.db.models.filter((m) => m.provider === c.kind.model);
@@ -50,6 +52,13 @@ function connected(c) {
 
 // MARK: - Модели
 
+/** Готовые адреса для провайдеров, совместимых с OpenAI. */
+const AI_PRESETS = {
+  routerai: { name: 'RouterAI', url: 'https://routerai.ru/api/v1', model: 'qwen/qwen4-max' },
+  openrouter: { name: 'OpenRouter', url: 'https://openrouter.ai/api/v1' },
+  deepseek: { name: 'DeepSeek', url: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+};
+
 function AddModel({ provider, close }) {
   const p = PROVIDERS[provider];
   const [model, setModel] = useState(p.models[0] || '');
@@ -58,15 +67,25 @@ function AddModel({ provider, close }) {
   const [found, setFound] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [name, setName] = useState('');
+  const [loading, setLoading] = useState(false);
+  const custom = provider === 'custom';
+  const preset = (k) => { const x = AI_PRESETS[k]; setName(x.name); setBaseURL(x.url); setFound([]); if (x.model && !model) setModel(x.model); };
+  async function loadModels() {
+    setLoading(true); setError('');
+    try { const l = (await api('/v1/w/ai/models', { baseURL: baseURL.trim(), key: key.trim() })).models; setFound(l); if (!l.length) setError('Провайдер не вернул список моделей — впишите идентификатор вручную.'); }
+    catch (err) { setError(err.message); }
+    setLoading(false);
+  }
   useEffect(() => { if (provider === 'ollama') ollamaModels(baseURL).then((l) => { setFound(l); if (!model && l[0]) setModel(l[0]); }); }, [baseURL]);
   async function save(e) {
     e.preventDefault();
     setBusy(true); setError('');
     try {
       if (provider === 'ollama') { if (!(await ollamaModels(baseURL)).length) throw new Error('Ollama не ответила. Запустите её с OLLAMA_ORIGINS="' + location.origin + '"'); }
-      else await api('/v1/w/ai/validate', { provider, key: key.trim() });
+      else await api('/v1/w/ai/validate', { provider, key: key.trim(), baseURL: baseURL.trim(), model: model.trim() });
       const id = uid();
-      await S.put('model', { id, provider, model: model.trim(), baseURL: baseURL.trim(), created: Date.now() });
+      await S.put('model', { id, provider, model: model.trim(), baseURL: baseURL.trim(), ...(custom ? { name: name.trim() || new URL(baseURL.trim()).hostname } : {}), created: Date.now() });
       if (p.needsKey) await S.setSecret(`model/${id}`, key.trim());
       if (!S.setting('ai.default')) S.setSetting('ai.default', id);
       close();
@@ -76,15 +95,23 @@ function AddModel({ provider, close }) {
   return html`<form onSubmit=${save}>
     <div class="modal-head"><${Mono}>Модель<//><${Serif} lead="Подключить" italic=${p.title} size=${28} style=${{ marginTop: '6px' }} /><div class="muted small" style="margin-top:4px">${p.subtitle}</div></div>
     <div class="modal-body col" style="gap:14px">
-      <div><label class="label">Модель</label><input class="input" list="models" value=${model} onInput=${(e) => setModel(e.target.value)} placeholder=${provider === 'openai' ? 'gpt-…' : 'qwen3:4b'} />
+      ${custom ? html`<div class="row" style="flex-wrap:wrap;gap:6px">${Object.entries(AI_PRESETS).map(([k, x]) => html`<button type="button" class=${'pick' + (baseURL === x.url ? ' on' : '')} style="height:32px" onClick=${() => preset(k)}>${x.name}</button>`)}</div>
+        <div class="row"><div style="width:150px"><label class="label">Название</label><input class="input" value=${name} onInput=${(e) => setName(e.target.value)} placeholder="RouterAI" /></div>
+          <div class="grow"><label class="label">Адрес API</label><input class="input" value=${baseURL} onInput=${(e) => { setBaseURL(e.target.value); setFound([]); }} placeholder="https://routerai.ru/api/v1" /></div></div>
+        <div><label class="label">Ключ API</label><input class="input" type="password" value=${key} onInput=${(e) => setKey(e.target.value)} placeholder="sk-…" />
+          <div class="hint">Подойдёт любой сервис с API как у OpenAI (/models и /chat/completions). При подключении Artifact сделает пробный запрос на один токен. Ключ хранится на сервере Artifact зашифрованным; в браузер он не возвращается.</div></div>` : null}
+      <div><label class="label">Модель</label>
+        <div class="row"><input class="input grow" list="models" value=${model} onInput=${(e) => setModel(e.target.value)} placeholder=${custom ? 'например qwen/qwen3-max' : provider === 'openai' ? 'gpt-…' : 'qwen3:4b'} />
+          ${custom ? html`<button type="button" class="btn" disabled=${loading || !baseURL.trim() || !key.trim()} onClick=${loadModels}>${loading ? html`<${Spinner} />` : html`<${Icon} name="refresh-cw" />`} Загрузить список</button>` : null}</div>
+        ${custom && found.length ? html`<div class="hint">Моделей: ${found.length}${found.some((m) => /qwen/i.test(m)) ? ` · Qwen: ${found.filter((m) => /qwen/i.test(m)).slice(0, 4).join(', ')}${found.filter((m) => /qwen/i.test(m)).length > 4 ? '…' : ''}` : ''} — начните вводить название, чтобы найти нужную.</div>` : null}
         <datalist id="models">${[...p.models, ...found].map((m) => html`<option value=${m}>${modelTitle({ model: m })}</option>`)}</datalist></div>
-      ${p.needsKey ? html`<div><label class="label">Ключ API</label><input class="input" type="password" value=${key} onInput=${(e) => setKey(e.target.value)} placeholder="sk-…" />
+      ${custom ? null : p.needsKey ? html`<div><label class="label">Ключ API</label><input class="input" type="password" value=${key} onInput=${(e) => setKey(e.target.value)} placeholder="sk-…" />
         <div class="hint">Ключ проверяется и хранится на сервере Artifact зашифрованным; в браузер он не возвращается.</div></div>`
         : html`<div><label class="label">Адрес Ollama</label><input class="input" value=${baseURL} onInput=${(e) => setBaseURL(e.target.value)} placeholder="http://localhost:11434" />
         <div class="hint">${found.length ? `Найдено моделей: ${found.length}` : `Не отвечает. Запустите: OLLAMA_ORIGINS="${location.origin}" ollama serve`}</div></div>`}
       ${error ? html`<div class="error-text">${error}</div>` : null}
     </div>
-    <div class="modal-foot"><button type="button" class="btn" onClick=${close}>Отмена</button><button class="btn primary" disabled=${busy || !model.trim() || (p.needsKey && !key.trim())}>${busy ? 'Проверяю…' : 'Подключить'}</button></div>
+    <div class="modal-foot"><button type="button" class="btn" onClick=${close}>Отмена</button><button class="btn primary" disabled=${busy || !model.trim() || (p.needsKey && !key.trim()) || (custom && !baseURL.trim())}>${busy ? 'Проверяю…' : 'Подключить'}</button></div>
   </form>`;
 }
 
@@ -139,7 +166,7 @@ function Card({ c, close }) {
       <div><button class="btn primary" disabled=${c.kind.upcoming || c.disabled} onClick=${action}>${c.kind.upcoming || c.disabled ? 'Скоро' : c.kind.importing ? 'Выбрать папку…' : list.length ? 'Подключить ещё' : 'Подключить'}</button></div>
       ${list.length ? html`<div><div class="set-title">Подключено</div><div class="set-group">${list.map((x) => html`<div class="set-row">
         <div class="grow"><div>${x.email || modelTitle(x)}${provider && (S.setting('ai.default') === x.id) ? html` <span class="badge">по умолчанию</span>` : ''}</div>
-          <div>${x.error ? html`<span class="error-text">${x.error}</span>` : x.lastSync ? 'Обновлено ' + relative(x.lastSync) : provider ? PROVIDERS[provider].title : ''}</div></div>
+          <div>${x.error ? html`<span class="error-text">${x.error}</span>` : x.lastSync ? 'Обновлено ' + relative(x.lastSync) : provider ? (x.name || PROVIDERS[provider].title) : ''}</div></div>
         ${provider && S.setting('ai.default') !== x.id ? html`<button class="btn small" onClick=${() => S.setSetting('ai.default', x.id)}>По умолчанию</button>` : null}
         ${c.kind.mail ? html`<button class="btn small" onClick=${() => editMailSheet(x.id)}>Настроить</button><button class="btn small" onClick=${() => mail.sync(x.id)}>Обновить</button>` : null}
         ${c.kind.calendar ? html`<button class="btn small" onClick=${() => calendars.sync(x.id)}>${calendars.syncing.has(x.id) ? html`<${Spinner} />` : 'Обновить'}</button>` : null}

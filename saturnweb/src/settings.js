@@ -21,7 +21,7 @@ const GROUPS = [
     ['ai', 'Автоматизация и ИИ', 'wand-sparkles', 'Что Artifact делает сам: даты, задачи, разбор встреч.', 'даты задачи встречи модель календарь ии'],
   ] },
   { title: 'Подключения', items: [
-    ['models', 'Модели', 'cpu', 'Языковые модели для автоматики и встреч.', 'claude openai ollama модель ключ'],
+    ['models', 'Модели', 'cpu', 'Языковые модели для автоматики и встреч.', 'claude openai ollama routerai qwen openrouter модель ключ'],
     ['mail', 'Почта', 'mail', 'Подключённые ящики и проверка почты.', 'ящик imap письма'],
     ['mcp', 'Агенты и MCP', 'waypoints', 'Доступ внешних агентов к вашим страницам.', 'mcp агенты токен запись'],
   ] },
@@ -105,7 +105,7 @@ export function SettingsPage({ section }) {
       ${calendars.targets.length ? html`<${Row} title="Календарь по умолчанию"><select class="select" style="width:auto;max-width:300px" value=${S.setting('cal.target') || ''} onChange=${(e) => S.setSetting('cal.target', e.target.value)}>
         ${calendars.targets.map((t) => html`<option value=${t.id}>${t.title}</option>`)}</select><//>` : null}
     </div>`,
-    models: () => html`<div class="set-group">${S.db.models.map((m) => html`<${Row} title=${modelTitle(m)} detail=${{ anthropic: 'Claude', openai: 'OpenAI', ollama: 'Ollama' }[m.provider]}>
+    models: () => html`<div class="set-group">${S.db.models.map((m) => html`<${Row} title=${modelTitle(m)} detail=${{ anthropic: 'Claude', openai: 'OpenAI', ollama: 'Ollama', custom: m.name || 'Другой провайдер' }[m.provider]}>
       ${S.setting('ai.default') === m.id ? html`<span class="badge">по умолчанию</span>` : html`<button class="btn small" onClick=${() => S.setSetting('ai.default', m.id)}>По умолчанию</button>`}<//>`)}
       <${Row} title=${S.db.models.length ? 'Ещё модель' : 'Модели не подключены'} detail="Claude, OpenAI или локальная Ollama"><button class="btn" onClick=${() => go({ type: 'apps' })}>Открыть «Приложения»</button><//></div>`,
     mail: () => html`<div class="set-group">${S.db.mailAccounts.map((x) => html`<${Row} title=${x.email} detail=${x.error || (x.lastSync ? 'Обновлено ' + relative(x.lastSync) : '')}>
