@@ -88,36 +88,50 @@ export async function stopRecording() {
   emit();
 }
 
-/** Ставит расшифровку на сервере и ждёт её, показывая прогресс в сайдбаре. */
-async function transcribe(fileId, label, prompt, diarize) {
-  const { job } = await api('/v1/w/ai/transcribe', { file: fileId, lang: 'ru', prompt: prompt || undefined, diarize: !!diarize });
+/** Ставит расшифровку обеих дорожек одной задачей и ждёт её, показывая прогресс в сайдбаре.
+ *  Сервер сам выбирает облако (RouterAI) или свой Whisper, делит собеседников по голосам и убирает эхо. */
+async function transcribe(tracks, prompt) {
+  const { job } = await api('/v1/w/ai/transcribe', { tracks, lang: 'ru', prompt: prompt || undefined });
   for (;;) {
     await new Promise((r) => setTimeout(r, 1500));
     const r = await api(`/v1/w/ai/transcribe/${job}`);
-    if (r.state === 'done') return r.segments;
+    if (r.state === 'done') return r;
     if (r.state === 'error') throw new Error(r.error);
-    recorder.note = r.state === 'queued' ? `${label}: в очереди${r.ahead ? ` (${r.ahead})` : ''}…`
-      : r.state === 'preparing' ? `${label}: готовлю модель…` : r.state === 'voices' ? 'Различаю голоса…' : `${label}: ${Math.round(r.progress * 100)}%`;
+    recorder.note = r.state === 'queued' ? `Расшифровка в очереди${r.ahead ? ` (${r.ahead})` : ''}…`
+      : r.state === 'preparing' ? 'Готовлю запись…' : r.state === 'voices' ? 'Различаю голоса…' : `Расшифровываю${r.engine === 'cloud' ? ' в облаке' : ''}: ${Math.round(r.progress * 100)}%`;
     emit();
   }
 }
 
+/** Подсказка распознавателю: имена и термины встречи — так фамилии и названия пишутся правильно. */
+function hint(event) {
+  const names = [S.me?.()?.name, ...(event?.attendees || [])].filter(Boolean).map((a) => String(a).replace(/<[^>]*>|\S+@\S+/g, '').trim()).filter(Boolean);
+  const parts = [];
+  if (event?.title) parts.push(`Встреча: ${event.title}.`);
+  if (names.length) parts.push(`Участники: ${[...new Set(names)].join(', ')}.`);
+  return parts.join(' ').slice(0, 600);
+}
+
 async function process(tracks, started, ended) {
   const audio = [];
-  const phrases = [];
+  let phrases = [];
   let note = null;
   const event = calendars.events.find((e) => !e.allDay && e.start <= started + 10 * 60_000 && e.end >= started);
+  const jobs = [];
   for (const t of tracks) {
     const blob = new Blob(t.chunks, { type: t.type });
     const name = t.speaker === 'me' ? 'me.webm' : 'others.webm';
     let file;
     try { file = await upload(new File([blob], name, { type: t.type })); audio.push({ speaker: t.speaker, url: file.url, name }); } catch (e) { note = `Аудио не сохранилось: ${e.message}`; continue; }
-    if (!blob.size) continue;
+    if (blob.size) jobs.push({ file: file.id, speaker: t.speaker });
+  }
+  // Только микрофон — встреча в одной комнате: делим и его по голосам.
+  if (jobs.length === 1 && jobs[0].speaker === 'me') jobs[0].diarize = true;
+  if (jobs.length) {
     try {
-      // Собеседники — одна дорожка на всех: сервер делит её по голосам, чтобы модель понимала, кто что сказал.
-      const segments = await transcribe(file.id, t.speaker === 'me' ? 'Расшифровываю микрофон' : 'Расшифровываю собеседников', undefined, t.speaker !== 'me');
-      phrases.push(...segments.map((s) => ({ start: s.start, end: s.end, speaker: t.speaker, text: s.text.trim(),
-        ...(s.voice != null ? { voice: s.voice } : {}) })).filter((p) => p.text));
+      const r = await transcribe(jobs, hint(event));
+      phrases = (r.phrases || []).map((p) => ({ start: p.start, end: p.end, speaker: p.speaker, text: String(p.text || '').trim(), ...(p.voice != null ? { voice: p.voice } : {}) })).filter((p) => p.text);
+      if (r.note) note = r.note;
     } catch (e) { note = `Расшифровка не удалась: ${e.message}`; }
   }
   phrases.sort((a, b) => a.start - b.start);
@@ -200,9 +214,9 @@ export async function summarize(meetingId) {
   let phrases = m.phrases;
   // Голоса → имена (если голоса разделены и человек сам их ещё не подписал).
   if (phrases.some((p) => p.voice != null) && !phrases.some((p) => p.name)) {
-    const names = await voiceNames(phrases, m);
-    if (Object.keys(names).length) {
-      phrases = phrases.map((p) => p.voice != null && names[p.voice] ? { ...p, name: names[p.voice] } : p);
+    const reviewed = await reviewSpeakers(phrases, m);
+    if (reviewed !== phrases) {
+      phrases = reviewed;
       await S.put('meeting', { ...m, phrases });
       await replaceSection(m.pageId, 'Расшифровка', transcriptBlocks(phrases, null, m.audio || []));
     }
@@ -247,33 +261,85 @@ export async function summarize(meetingId) {
   await S.flushPages();
 }
 
-/** Имена голосов: «Собеседник 2» → «Елена», только если это явно видно из разговора (как MeetingSummarizer.names в macOS).
- *  Одному голосу модель дала разные имена, имя не звучит во встрече — не берём. */
-async function voiceNames(phrases, m) {
+/** Реплики подряд одного говорящего — одна реплика разговора; у каждой номер для модели. */
+function turnsOf(phrases) {
+  const turns = [];
+  phrases.forEach((p, i) => {
+    const last = turns.at(-1);
+    if (last && label(phrases[last.idx.at(-1)]) === label(p)) { last.idx.push(i); last.text += ' ' + p.text; } else turns.push({ idx: [i], text: p.text, start: p.start, voice: p.voice, speaker: p.speaker });
+  });
+  return turns;
+}
+
+/**
+ * Кто есть кто — по смыслу разговора (как MeetingSummarizer.names в macOS, но шире). Голос по звуку иногда
+ * ошибается: дробит одного человека на два голоса или отдаёт короткую реплику соседу. Модель видит реплики
+ * с номерами и может: назвать голос по имени, склеить два голоса одного человека и переназначить короткую реплику,
+ * если по смыслу ясно, что её сказал другой. Каждая правка проверяется: имя должно звучать во встрече, у одного
+ * голоса одно имя, переназначать можно только короткие реплики и не больше десятой части.
+ */
+export async function reviewSpeakers(phrases, m) {
   const voices = new Set(phrases.filter((p) => p.voice != null).map((p) => p.voice));
-  if (voices.size < 2) return {};
-  let raw;
+  if (voices.size < 2) return phrases;
+  const turns = turnsOf(phrases);
+  const numbered = turns.map((t, i) => `#${i + 1} [${stamp(t.start)}] ${label(phrases[t.idx[0]])}: ${t.text}`).join('\n').slice(0, 400_000);
+  let r;
   try {
-    raw = await complete(`По расшифровке рабочей встречи определи, кто есть кто. ${note(phrases)} ${people(m.attendees || [])} ` +
-      'Для каждого «Собеседник N» назови имя (фамилию или имя с отчеством — как к нему обращаются), только если это явно видно: ' +
-      'к нему обратились по имени и ответил именно он, он представился или его назвали перед его докладом. ' +
-      'Если уверенности нет — не пиши этого собеседника. Разным собеседникам — разные имена. ' +
-      'Ответь только JSON: {"speakers": [{"voice": "Собеседник N", "name": "…"}]}.', lines(phrases).join('\n').slice(0, 400_000), meetingModel());
-  } catch { return {}; }
-  let items = [];
-  try { items = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)).speakers || []; } catch { return {}; }
+    const raw = await complete(`По расшифровке рабочей встречи определи, кто есть кто. ${note(phrases)} ${people(m.attendees || [])} ` +
+      'Голоса разделены автоматически по звуку и иногда ошибаются. Реплики пронумерованы (#N). Ответь только JSON: ' +
+      '{"speakers": [{"voice": "Собеседник N", "name": "…"}], "same": [["Собеседник N", "Собеседник M"]], "fixes": [{"turn": 12, "voice": "Собеседник N"}]}. ' +
+      'speakers — имя (фамилию или имя с отчеством — как к нему обращаются), только если это явно видно: к нему обратились по имени и ответил именно он, ' +
+      'он представился или его назвали перед его докладом; нет уверенности — не пиши этого собеседника. ' +
+      'same — пары голосов, которые на самом деле один человек: его называют одним именем, он продолжает свою же мысль под другим голосом, говорит о себе то же самое. ' +
+      'fixes — короткие реплики, приписанные не тому голосу, когда по смыслу это очевидно: ответ на вопрос, адресованный другому по имени; ' +
+      'окончание фразы, начатой другим голосом; человек сам себя называет. Не трогай реплики «Я». Если сомневаешься — не пиши. Пустые списки — нормально.',
+      numbered, meetingModel());
+    r = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
+  } catch { return phrases; }
+  const num = (v) => { const n = Number(String(v ?? '').replace(/\D/g, '')) - 1; return voices.has(n) ? n : null; };
   const stems = (t) => String(t).toLowerCase().split(/[^\p{L}]+/u).filter(Boolean).map((w) => w.slice(0, 5));
   const spoken = new Set(phrases.flatMap((p) => stems(p.text)));
+
+  // Имена: одно имя на голос, имя звучит во встрече.
   const byVoice = {};
-  for (const it of items) (byVoice[it.voice] ||= new Set()).add(it.name);
-  const out = {}, used = new Set();
-  for (const it of items) {
-    const voice = Number(String(it.voice || '').replace(/\D/g, '')) - 1;
-    const name = String(it.name || '').trim();
-    if (!voices.has(voice) || byVoice[it.voice].size !== 1 || !name || name.length > 40 || /^собеседник/i.test(name) || name === 'Я') continue;
-    if (!stems(name).some((w) => spoken.has(w)) || used.has(name.toLowerCase())) continue;
-    used.add(name.toLowerCase());
-    out[voice] = name;
+  for (const it of r.speakers || []) { const v = num(it?.voice); if (v != null) (byVoice[v] ||= new Set()).add(String(it.name || '').trim()); }
+  const names = {};
+  for (const [v, set] of Object.entries(byVoice)) {
+    const name = [...set][0];
+    if (set.size !== 1 || !name || name.length > 40 || /^собеседник/i.test(name) || name === 'Я' || !stems(name).some((w) => spoken.has(w))) continue;
+    names[v] = name;
+  }
+  // Один человек под двумя голосами: модель сказала прямо или дала обоим одно имя.
+  const root = {};
+  const find = (v) => (root[v] != null && root[v] !== v ? find(root[v]) : v);
+  const join = (a, b) => { const x = find(a), y = find(b); if (x === y) return; const [lo, hi] = x < y ? [x, y] : [y, x]; root[hi] = lo; };
+  for (const pair of r.same || []) {
+    const [a, b] = (Array.isArray(pair) ? pair : []).map(num);
+    if (a == null || b == null || a === b) continue;
+    if (names[a] && names[b] && names[a].toLowerCase() !== names[b].toLowerCase()) continue;
+    join(a, b);
+  }
+  const ids = Object.keys(names).map(Number);
+  for (const a of ids) for (const b of ids) if (a < b && names[a].toLowerCase() === names[b].toLowerCase()) join(a, b);
+
+  // Переназначения: только реплики собеседников до 30 слов, голос — существующий, не больше десятой части реплик.
+  const fixes = new Map();
+  const limit = Math.max(2, Math.ceil(turns.length / 10));
+  for (const f of r.fixes || []) {
+    const t = turns[Number(f?.turn) - 1], v = num(f?.voice);
+    if (!t || v == null || t.speaker !== 'others' || t.voice == null || find(t.voice) === find(v)) continue;
+    if (t.text.split(/\s+/).length > 30 || fixes.size >= limit) continue;
+    fixes.set(t, v);
+  }
+  if (!Object.keys(names).length && !Object.keys(root).length && !fixes.size) return phrases;
+
+  const out = phrases.map((p) => ({ ...p }));
+  for (const [t, v] of fixes) for (const i of t.idx) out[i].voice = v;
+  for (const p of out) {
+    if (p.voice == null) continue;
+    p.voice = find(p.voice);
+    const name = names[p.voice] ?? Object.entries(names).find(([v]) => find(Number(v)) === p.voice)?.[1];
+    if (name) p.name = name; else delete p.name;
   }
   return out;
 }

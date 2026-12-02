@@ -61,10 +61,10 @@ const flag = (key, def = true) => (S.setting(key) == null ? def : S.setting(key)
 const FlagRow = ({ k, title, detail, def = true }) => html`<${Row} title=${title} detail=${detail}><${Toggle} on=${flag(k, def)} label=${title} onChange=${(v) => S.setSetting(k, v ? '1' : '0')} /><//>`;
 /** Модели расшифровки RouterAI: недорогие, с русским; голоса делит сама модель или, если не умеет, сервер. */
 const STT_MODELS = [
-  ['microsoft/mai-transcribe-2', 'MAI Transcribe 2 — 0,18 ₽/мин, голоса (рекомендуется)'],
-  ['x-ai/grok-stt-2.0', 'Grok STT 2 — 0,18 ₽/мин, голоса по словам'],
-  ['elevenlabs/scribe-v2', 'ElevenLabs Scribe v2 — 0,40 ₽/мин'],
-  ['openai/whisper-large-v3-turbo', 'Whisper Large v3 Turbo — 0,02 ₽/мин, голоса делит сервер'],
+  ['microsoft/mai-transcribe-2', 'MAI Transcribe 2 · 0,18 ₽'],
+  ['x-ai/grok-stt-2.0', 'Grok STT 2 · 0,18 ₽'],
+  ['elevenlabs/scribe-v2', 'ElevenLabs Scribe v2 · 0,40 ₽'],
+  ['openai/whisper-large-v3-turbo', 'Whisper v3 Turbo · 0,02 ₽'],
 ];
 const isRouterAI = (m) => m.provider === 'custom' && /(^|\.)routerai\.ru$/i.test((() => { try { return new URL(m.baseURL).hostname; } catch { return ''; } })());
 function transcribeDetail() {
@@ -140,7 +140,7 @@ export function SettingsPage({ section }) {
       <${Section} title="Расшифровка встреч" detail=${transcribeDetail()}>
       <${Row} title="Где расшифровывать" detail="Облако быстрее и точнее делит собеседников; сервер — звук не уходит третьим лицам"><select class="select st-select" value=${S.setting('ai.transcribe') || 'auto'} onChange=${(e) => S.setSetting('ai.transcribe', e.target.value === 'auto' ? null : e.target.value)}>
         <option value="auto">Облако, если подключён RouterAI</option><option value="cloud">Только облако</option><option value="local">Сервер Artifact (Whisper)</option></select><//>
-      ${S.setting('ai.transcribe') !== 'local' ? html`<${Row} title="Модель расшифровки" detail="Цена RouterAI за минуту звука; дорожек две — микрофон и собеседники"><select class="select st-select" value=${S.setting('ai.transcribeModel') || STT_MODELS[0][0]} onChange=${(e) => S.setSetting('ai.transcribeModel', e.target.value === STT_MODELS[0][0] ? null : e.target.value)}>
+      ${S.setting('ai.transcribe') !== 'local' ? html`<${Row} title="Модель расшифровки" detail="Цена RouterAI за минуту звука. MAI делит собеседников по голосам сама; у Whisper голоса делит сервер"><select class="select st-select" value=${S.setting('ai.transcribeModel') || STT_MODELS[0][0]} onChange=${(e) => S.setSetting('ai.transcribeModel', e.target.value === STT_MODELS[0][0] ? null : e.target.value)}>
         ${STT_MODELS.map(([id, title]) => html`<option value=${id}>${title}</option>`)}</select><//>` : null}
       ${S.setting('ai.transcribe') !== 'local' && S.db.models.filter((m) => m.provider === 'custom').length > 1 ? html`<${Row} title="Чей ключ" detail="Провайдер, совместимый с OpenAI, с /audio/transcriptions"><select class="select st-select" value=${S.setting('ai.transcribeProvider') || ''} onChange=${(e) => S.setSetting('ai.transcribeProvider', e.target.value || null)}>
         <option value="">RouterAI</option>${S.db.models.filter((m) => m.provider === 'custom').map((m) => html`<option value=${m.id}>${modelTitle(m)}</option>`)}</select><//>` : null}

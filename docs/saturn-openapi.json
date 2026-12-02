@@ -973,6 +973,151 @@
         }
       }
     },
+    "/v1/me/sessions": {
+      "get": {
+        "tags": [
+          "Вход и профиль"
+        ],
+        "summary": "Сеансы аккаунта по устройствам",
+        "description": "Устройство, платформа, время входа и последней активности; current — сеанс этого запроса.",
+        "operationId": "get_me_sessions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Успех",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Неверный запрос",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет входа или токен недействителен",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет прав",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Не найдено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/sessions/revoke": {
+      "post": {
+        "tags": [
+          "Вход и профиль"
+        ],
+        "summary": "Завершить сеанс на другом устройстве",
+        "operationId": "post_me_sessions_revoke",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Успех",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Неверный запрос",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет входа или токен недействителен",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет прав",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Не найдено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "id из списка сеансов"
+                  },
+                  "others": {
+                    "type": "boolean",
+                    "description": "true — завершить все, кроме текущего"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/oauth/token": {
       "post": {
         "tags": [
@@ -1185,12 +1330,121 @@
         }
       }
     },
+    "/v1/w/ai/models": {
+      "post": {
+        "tags": [
+          "ИИ"
+        ],
+        "summary": "Модели провайдера, совместимого с OpenAI",
+        "description": "Сервер запрашивает GET {baseURL}/models с ключом пользователя. Адрес — только https и только публичный хост.",
+        "operationId": "post_w_ai_models",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Успех",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "models": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Идентификаторы моделей"
+                    }
+                  },
+                  "required": [
+                    "models"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Адрес недоступен",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет входа или токен недействителен",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет прав",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Не найдено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Провайдер не ответил или ключ не подошёл",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "baseURL": {
+                    "type": "string",
+                    "description": "Адрес API, совместимого с OpenAI"
+                  },
+                  "key": {
+                    "type": "string",
+                    "description": "Ключ API"
+                  }
+                },
+                "required": [
+                  "baseURL",
+                  "key"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/w/ai/transcribe": {
       "post": {
         "tags": [
           "ИИ"
         ],
-        "summary": "Поставить запись встречи на транскрибацию",
+        "summary": "Поставить запись встречи на транскрибацию (облако RouterAI или Whisper на сервере)",
         "operationId": "post_w_ai_transcribe",
         "parameters": [],
         "responses": {
@@ -1258,9 +1512,37 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "tracks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "file": {
+                          "type": "string",
+                          "description": "id загруженной дорожки (/v1/w/files)"
+                        },
+                        "speaker": {
+                          "enum": [
+                            "me",
+                            "others"
+                          ],
+                          "description": "me — микрофон, others — звук встречи (делится по голосам)"
+                        },
+                        "diarize": {
+                          "type": "boolean",
+                          "description": "Делить по голосам и микрофон — встреча в одной комнате"
+                        }
+                      },
+                      "required": [
+                        "file",
+                        "speaker"
+                      ]
+                    },
+                    "description": "Дорожки встречи, до 4"
+                  },
                   "file": {
                     "type": "string",
-                    "description": "id загруженной записи (/v1/w/files)"
+                    "description": "Старый формат: одна дорожка"
                   },
                   "lang": {
                     "type": "string",
@@ -1268,16 +1550,13 @@
                   },
                   "prompt": {
                     "type": "string",
-                    "description": "Подсказка с терминами, до 600 символов"
+                    "description": "Подсказка: участники и термины, до 600 символов"
                   },
                   "diarize": {
                     "type": "boolean",
-                    "description": "Разделить по говорящим"
+                    "description": "Старый формат: разделить по говорящим"
                   }
-                },
-                "required": [
-                  "file"
-                ]
+                }
               }
             }
           }
@@ -1312,7 +1591,9 @@
                     "state": {
                       "enum": [
                         "queued",
+                        "preparing",
                         "running",
+                        "voices",
                         "done",
                         "error"
                       ]
@@ -1322,10 +1603,49 @@
                     },
                     "ahead": {
                       "type": "integer",
-                      "description": "Сколько задач впереди в очереди"
+                      "description": "Сколько тяжёлых задач впереди в очереди сервера"
+                    },
+                    "engine": {
+                      "enum": [
+                        "cloud",
+                        "local"
+                      ],
+                      "description": "Чем расшифровано: облако (RouterAI) или Whisper на сервере"
+                    },
+                    "note": {
+                      "type": "string",
+                      "description": "Что пошло не так, но расшифровка всё равно есть (например, облако не ответило)"
                     },
                     "error": {
                       "type": "string"
+                    },
+                    "phrases": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "start": {
+                            "type": "number"
+                          },
+                          "end": {
+                            "type": "number"
+                          },
+                          "speaker": {
+                            "enum": [
+                              "me",
+                              "others"
+                            ]
+                          },
+                          "voice": {
+                            "type": "integer",
+                            "description": "Голос собеседника, 0…"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "description": "Реплики обеих дорожек по времени; только при state = done и запросе с tracks"
                     },
                     "segments": {
                       "type": "array",
@@ -1338,12 +1658,15 @@
                           "end": {
                             "type": "number"
                           },
+                          "voice": {
+                            "type": "integer"
+                          },
                           "text": {
                             "type": "string"
                           }
                         }
                       },
-                      "description": "Только при state = done"
+                      "description": "Старый формат: только при state = done и запросе с file"
                     }
                   },
                   "required": [
@@ -1473,11 +1796,19 @@
                 "properties": {
                   "provider": {
                     "type": "string",
-                    "description": "Провайдер модели"
+                    "description": "Провайдер модели: anthropic, openai или custom"
                   },
                   "key": {
                     "type": "string",
                     "description": "Ключ API"
+                  },
+                  "baseURL": {
+                    "type": "string",
+                    "description": "Для custom — адрес API, совместимого с OpenAI, например https://routerai.ru/api/v1"
+                  },
+                  "model": {
+                    "type": "string",
+                    "description": "Для custom — модель для пробного запроса на один токен"
                   }
                 },
                 "required": [
@@ -5271,6 +5602,126 @@
         }
       }
     },
+    "/v1/w/mail/search": {
+      "post": {
+        "tags": [
+          "Почта"
+        ],
+        "summary": "Поиск писем по отправителю, датам и словам",
+        "description": "Ищет в базе Artifact и на почтовом сервере (IMAP SEARCH); найденные на сервере старые письма сохраняются, чтобы их можно было открыть. Если по всем условиям ничего нет, условия по очереди ослабляются — какое снято, сказано в `relaxed`.",
+        "operationId": "post_w_mail_search",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Успех",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "messages": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {}
+                      }
+                    },
+                    "relaxed": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "messages"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Неверный запрос",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет входа или токен недействителен",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет прав",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Не найдено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "description": "Имя, фамилия или адрес отправителя"
+                  },
+                  "text": {
+                    "type": "string",
+                    "description": "Слова из темы или текста"
+                  },
+                  "dateFrom": {
+                    "type": "string",
+                    "description": "ГГГГ-ММ-ДД, включительно"
+                  },
+                  "dateTo": {
+                    "type": "string",
+                    "description": "ГГГГ-ММ-ДД, включительно"
+                  },
+                  "account": {
+                    "type": "string",
+                    "description": "id ящика; по умолчанию все"
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "description": "до 20, по умолчанию 8"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/w/mail/seen": {
       "post": {
         "tags": [
@@ -5662,6 +6113,78 @@
                       "description": "Начинается с smcp_"
                     }
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Неверный запрос",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет входа или токен недействителен",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет прав",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Не найдено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/w/mira": {
+      "get": {
+        "tags": [
+          "ИИ"
+        ],
+        "summary": "Характер агента Миры",
+        "description": "Общий для всех клиентов текст soul.md: как Мира общается и чему следует. Клиент добавляет к нему инструменты и данные экрана.",
+        "operationId": "get_w_mira",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Успех",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "soul": {
+                      "type": "string",
+                      "description": "Markdown"
+                    }
+                  },
+                  "required": [
+                    "soul"
+                  ]
                 }
               }
             }
@@ -11499,6 +12022,210 @@
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/w/web/read": {
+      "post": {
+        "tags": [
+          "ИИ"
+        ],
+        "summary": "Текст веб-страницы для агента",
+        "description": "Только публичные http(s)-адреса; текст без разметки, до 15 000 символов.",
+        "operationId": "post_w_web_read",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Успех",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "url",
+                    "title",
+                    "text"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Неверный запрос",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет входа или токен недействителен",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет прав",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Не найдено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "url"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/w/web/search": {
+      "post": {
+        "tags": [
+          "ИИ"
+        ],
+        "summary": "Поиск в интернете для агента",
+        "description": "До 6 результатов: Brave Search API (если на сервере задан BRAVE_SEARCH_KEY), иначе DuckDuckGo, а если он не ответил — Википедия. В `engine` — кто нашёл.",
+        "operationId": "post_w_web_search",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Успех",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "title": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          },
+                          "snippet": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "engine": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "results"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Неверный запрос",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет входа или токен недействителен",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет прав",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Не найдено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "description": "Запрос, до 300 символов"
+                  }
+                },
+                "required": [
+                  "query"
+                ]
               }
             }
           }
