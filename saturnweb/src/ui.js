@@ -96,19 +96,95 @@ export function viewScale() {
 }
 
 /**
+ * Нажатие «мимо» всплывающего окна. Страница редактора — iframe того же источника, и нажатия в нём не доходят
+ * до документа оболочки: слушаем и документы таких фреймов, иначе меню не закрывалось кликом по странице.
+ */
+function onPressOutside(handler) {
+  const docs = [document];
+  for (const f of document.querySelectorAll('iframe')) { try { if (f.contentDocument) docs.push(f.contentDocument); } catch { /* чужой источник */ } }
+  docs.forEach((d) => d.addEventListener('mousedown', handler, true));
+  return () => docs.forEach((d) => d.removeEventListener('mousedown', handler, true));
+}
+
+// И наоборот: нажатие в оболочке закрывает меню внутри открытого редактора страницы (панель, «/», меню блока).
+// Модуль импортируется и в тестах на Node с заглушкой document — там слушать нечего.
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') document.addEventListener('mousedown', () => {
+  for (const f of document.querySelectorAll('iframe.editor-frame')) { try { f.contentWindow?.saturn?.dismiss?.(); } catch { /* ещё грузится */ } }
+}, true);
+
+// MARK: - Подсказки (BoardUI Tooltip)
+
+/**
+ * Подсказки ко всем кнопкам и значкам с атрибутом title — белая карточка в тонкой рамке со стрелкой, как Tooltip
+ * BoardUI, вместо системного жёлтого/серого окошка. title остаётся в разметке (доступность, поиск в тестах);
+ * на время наведения он прячется в data-tip-title, чтобы браузер не показал свою подсказку поверх нашей.
+ */
+function installTooltips() {
+  if (installTooltips.done || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
+  installTooltips.done = true;
+  const TARGET = 'button[title], a[title], [role="button"][title], .icon-btn[title], [data-tip-title]';
+  let tip = null, owner = null, timer = 0, warmUntil = 0;
+  const restore = (el) => { if (el?.dataset.tipTitle != null) { el.setAttribute('title', el.dataset.tipTitle); delete el.dataset.tipTitle; } };
+  const hide = () => {
+    clearTimeout(timer);
+    if (owner) { restore(owner); owner = null; warmUntil = Date.now() + 350; }
+    if (tip) { const t = tip; tip = null; t.classList.remove('on'); setTimeout(() => t.remove(), 160); }
+  };
+  const show = (el, text) => {
+    tip = document.createElement('div');
+    tip.className = 'ds-tip';
+    tip.setAttribute('role', 'tooltip');
+    tip.innerHTML = '<span></span><i></i>';
+    tip.firstChild.textContent = text;
+    document.body.appendChild(tip);
+    const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, k = viewScale();
+    const below = r.top - h - 10 < 6;
+    const cx = r.left + r.width / 2;
+    const left = Math.max(6, Math.min(cx - w / 2, innerWidth - w - 6));
+    tip.style.left = left / k + 'px';
+    tip.style.top = (below ? r.bottom + 8 : r.top - h - 8) / k + 'px';
+    tip.style.setProperty('--caret', (cx - left) / k + 'px');
+    tip.classList.toggle('below', below);
+    requestAnimationFrame(() => tip?.classList.add('on'));
+  };
+  document.addEventListener('pointerover', (e) => {
+    if (e.pointerType === 'touch') return;
+    const el = e.target.closest?.(TARGET);
+    if (el === owner) return;
+    hide();
+    if (!el || el.closest('input, textarea, select, [contenteditable="true"]')) return;
+    const text = (el.getAttribute('title') || el.dataset.tipTitle || '').trim();
+    if (!text) return;
+    owner = el;
+    el.dataset.tipTitle = text;
+    el.removeAttribute('title');
+    if (!el.hasAttribute('aria-label') && !el.textContent.trim()) el.setAttribute('aria-label', text);
+    // Первая подсказка — с задержкой, соседние (пока «тёплая») — сразу, как в macOS.
+    timer = setTimeout(() => { if (owner === el && el.isConnected) show(el, text); }, Date.now() < warmUntil ? 0 : 450);
+  }, true);
+  document.addEventListener('pointerout', (e) => { if (owner && !owner.contains(e.relatedTarget)) hide(); }, true);
+  for (const type of ['pointerdown', 'keydown', 'scroll', 'wheel']) document.addEventListener(type, hide, true);
+  addEventListener('blur', hide);
+}
+installTooltips();
+
+/**
  * Контекстное меню у точки или элемента. items: [{label, icon, action, danger, key} | '-' | {header} | {label, items}].
  */
 export function menu(anchor, items, opts = {}) {
   const root = document.createElement('div');
   host().appendChild(root);
-  let closed = false;
+  let closed = false, stopOutside = () => {};
   const close = () => {
     if (closed) return;
     closed = true;
-    document.removeEventListener('mousedown', outside, true);
+    stopOutside();
     document.removeEventListener('keydown', esc, true);
     opts.onClose?.();
-    exit(root.firstElementChild).then(() => { render(null, root); root.remove(); });
+    // Пока окно гаснет, оно уже не меню: не ловит клики и не видно читалкам и поиску по ролям.
+    const el = root.firstElementChild;
+    if (el) { el.removeAttribute('role'); el.setAttribute('aria-hidden', 'true'); el.style.pointerEvents = 'none'; }
+    exit(el).then(() => { render(null, root); root.remove(); });
   };
   const outside = (e) => { if (!root.contains(e.target)) close(); };
   const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
@@ -155,7 +231,7 @@ export function menu(anchor, items, opts = {}) {
     </div>`;
   };
   render(html`<${Menu} />`, root);
-  setTimeout(() => { document.addEventListener('mousedown', outside, true); document.addEventListener('keydown', esc, true); });
+  setTimeout(() => { if (!closed) { stopOutside = onPressOutside(outside); document.addEventListener('keydown', esc, true); } });
   return close;
 }
 
@@ -163,14 +239,17 @@ export function menu(anchor, items, opts = {}) {
 export function popover(anchor, content, opts = {}) {
   const root = document.createElement('div');
   host().appendChild(root);
-  let closed = false;
+  let closed = false, stopOutside = () => {};
   const close = () => {
     if (closed) return;
     closed = true;
-    document.removeEventListener('mousedown', outside, true);
+    stopOutside();
     document.removeEventListener('keydown', esc, true);
     opts.onClose?.();
-    exit(root.firstElementChild).then(() => { render(null, root); root.remove(); });
+    // Пока окно гаснет, оно уже не меню: не ловит клики и не видно читалкам и поиску по ролям.
+    const el = root.firstElementChild;
+    if (el) { el.removeAttribute('role'); el.setAttribute('aria-hidden', 'true'); el.style.pointerEvents = 'none'; }
+    exit(el).then(() => { render(null, root); root.remove(); });
   };
   const outside = (e) => { if (!root.contains(e.target)) close(); };
   const esc = (e) => { if (e.key === 'Escape') close(); };
@@ -188,7 +267,7 @@ export function popover(anchor, content, opts = {}) {
     return html`<div class="pop" ref=${ref} style=${{ visibility: 'hidden', padding: opts.padding ?? 12, width: opts.width ? opts.width + 'px' : undefined }}>${content(close)}</div>`;
   };
   render(html`<${Pop} />`, root);
-  setTimeout(() => { document.addEventListener('mousedown', outside, true); document.addEventListener('keydown', esc, true); });
+  setTimeout(() => { if (!closed) { stopOutside = onPressOutside(outside); document.addEventListener('keydown', esc, true); } });
   return close;
 }
 
@@ -207,7 +286,7 @@ export function modal(content, opts = {}) {
     closed = true;
     document.removeEventListener('keydown', keydown);
     opts.onClose?.();
-    Promise.all([exit(el.querySelector('.modal-back'), 'fade'), exit(el.querySelector('.modal'))]).then(() => {
+    Promise.all([exit(el.querySelector('.modal-back'), 'fade'), exit(el.querySelector('.modal'), opts.motion)]).then(() => {
       render(null, el);
       el.remove();
       if (previousFocus?.isConnected) previousFocus.focus?.();
@@ -224,11 +303,11 @@ export function modal(content, opts = {}) {
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   };
   document.addEventListener('keydown', keydown);
-  const Wrapper = () => html`<div class="modal-back" onMouseDown=${(e) => { if (e.target === e.currentTarget && !opts.sticky) close(); }}>
+  const Wrapper = () => html`<div class=${'modal-back' + (opts.size ? ' back-' + opts.size : '')} onMouseDown=${(e) => { if (e.target === e.currentTarget && !opts.sticky) close(); }}>
     <div class=${'modal ' + (opts.size || '')} role="dialog" aria-modal="true" aria-label=${opts.label || 'Диалог'} tabindex="-1">${content(close)}</div></div>`;
   render(html`<${Wrapper} />`, el);
   enter(el.querySelector('.modal-back'), 'fade');
-  enter(el.querySelector('.modal'), 'scale');
+  enter(el.querySelector('.modal'), opts.motion || 'scale');
   requestAnimationFrame(() => { if (!closed) (el.querySelector('[autofocus]') || el.querySelector('.modal'))?.focus(); });
   return close;
 }
@@ -324,10 +403,11 @@ export const EmptyState = ({ icon = 'inbox', title, children, action }) => html`
   ${children ? html`<div class="empty-state-copy">${children}</div>` : null}${action}
 </div>`;
 
+/** Поле поиска (BoardUI Search Field): пилюля с лупой, кнопка очистки появляется с масштабом. */
 export function SearchField({ value, onInput, placeholder = 'Поиск', autofocus, onKeyDown }) {
-  return html`<label class="field"><${Icon} name="search" style=${{ color: 'var(--muted)', fontSize: '13px' }} />
-    <input value=${value} onInput=${(e) => onInput(e.target.value)} placeholder=${placeholder} autofocus=${autofocus} onKeyDown=${onKeyDown} />
-    ${value ? html`<button class="icon-btn" style="width:18px;height:18px" onClick=${() => onInput('')}><${Icon} name="x" /></button>` : null}
+  return html`<label class="field search-field"><${Icon} name="search" style=${{ color: 'var(--muted)', fontSize: '13px' }} />
+    <input type="search" value=${value} onInput=${(e) => onInput(e.target.value)} placeholder=${placeholder} autofocus=${autofocus} onKeyDown=${onKeyDown} aria-label=${placeholder} />
+    <button type="button" class=${'icon-btn sf-clear' + (value ? ' on' : '')} tabindex=${value ? 0 : -1} aria-hidden=${value ? null : 'true'} title="Очистить поиск" onClick=${() => onInput('')}><${Icon} name="x" /></button>
   </label>`;
 }
 

@@ -51,7 +51,7 @@ test('project settings routes, avatars and layout', { timeout: 90_000 }, async (
         const dialog = page.locator('.folder-settings-page');
         await expect(dialog).toBeVisible();
         await expect(page).toHaveURL(/#\/projectSettings\/project$/);
-        await expect(dialog.getByRole('navigation', { name: 'Разделы настроек' }).getByRole('button')).toHaveCount(9);
+        await expect(dialog.getByRole('navigation', { name: 'Разделы настроек' }).getByRole('button')).toHaveCount(11);
         await dialog.getByRole('button', { name: 'Участники и доступ' }).click();
         await expect(page).toHaveURL(/#\/projectSettings\/project\/members$/);
         await expect(dialog.getByText('Архитектор', { exact: true })).toBeVisible();
@@ -59,8 +59,13 @@ test('project settings routes, avatars and layout', { timeout: 90_000 }, async (
         const reader = dialog.locator('.project-member').filter({ hasText: 'reader@test.local' });
         await reader.getByLabel('Права: Читатель').selectOption('read');
         await expect(reader.getByLabel('Права: Читатель')).toHaveValue('read');
-        await reader.getByRole('button', { name: 'Назначить модератором' }).click();
-        await expect(reader.getByRole('button', { name: 'Снять модератора' })).toBeVisible();
+        // Редкие действия с участником — в меню «…» строки.
+        await reader.getByRole('button', { name: 'Действия: Читатель' }).click();
+        await page.getByRole('menuitem', { name: 'Назначить модератором' }).click();
+        await expect(reader).toContainText('Модератор');
+        await reader.getByRole('button', { name: 'Действия: Читатель' }).click();
+        await expect(page.getByRole('menuitem', { name: 'Снять модератора' })).toBeVisible();
+        await page.keyboard.press('Escape');
         await dialog.getByRole('button', { name: 'Основное' }).click();
         await expect(dialog.locator('.proj-tile').first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
         await expect(dialog.getByLabel('Название проекта')).toHaveValue('Тестовый проект');

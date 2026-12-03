@@ -41,6 +41,7 @@ export function enter(el, kind = 'pop', delay = 0) {
   const frames = kind === 'fade' ? { opacity: [0, 1] }
     : kind === 'rise' ? { opacity: [0, 1], transform: ['translateY(10px)', 'translateY(0)'] }
     : kind === 'scale' ? { opacity: [0, 1], transform: ['scale(.96)', 'scale(1)'] }
+    : kind === 'sheet' ? { opacity: [0, 1], transform: ['translateX(28px)', 'translateX(0)'] }
     : { opacity: [0, 1], transform: ['translateY(-4px) scale(.96)', 'translateY(0) scale(1)'] };
   if (kind === 'fade') return motion(el, frames, { duration: MOTION.fast, delay });
   // Прозрачность — коротким затуханием, форма — пружиной: слой «выдыхается» из точки вызова и не мигает.
@@ -49,7 +50,8 @@ export function enter(el, kind = 'pop', delay = 0) {
 
 export async function exit(el, kind = 'pop') {
   if (!el) return;
-  const frames = kind === 'fade' ? { opacity: 0 } : { opacity: 0, transform: 'translateY(-3px) scale(.985)' };
+  const frames = kind === 'fade' ? { opacity: 0 } : kind === 'sheet' ? { opacity: 0, transform: 'translateX(24px)' }
+    : kind === 'rise' ? { opacity: 0, transform: 'translateY(12px)' } : { opacity: 0, transform: 'translateY(-3px) scale(.985)' };
   const controls = motion(el, frames, { duration: reducedMotion() ? 0 : MOTION.fast, ease: 'easeIn' });
   await controls.finished.catch(() => {});
 }

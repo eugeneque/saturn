@@ -6,6 +6,7 @@ import * as S from './store.js';
 import * as D from './settingsdraft.js';
 import { confirmBox, html, Icon, menu, modal, popover, promptBox, toast, viewScale } from './ui.js';
 import * as W from './workitems.js';
+import * as U from './settingsui.js';
 
 const list = (v) => (Array.isArray(v) ? v : []);
 const uid = (prefix) => prefix + Math.random().toString(36).slice(2, 10);
@@ -194,7 +195,7 @@ function WorkflowEditor({ p, wf, onSave, close, embedded = false }) {
     if (!items.length) return;
     const x0 = Math.min(...items.map((q) => q.x)), y0 = Math.min(...items.map((q) => q.y));
     const bw = Math.max(...items.map((q) => q.x + q.w)) - x0, bh = Math.max(...items.map((q) => q.y + q.h)) - y0;
-    const left = 40, right = w > 900 ? 320 : 40, top = 88, bottom = 130;
+    const left = 48, right = 48, top = 96, bottom = 120;
     const aw = Math.max(120, w - left - right), ah = Math.max(120, h - top - bottom);
     const z = clamp(Math.min(1, aw / bw, ah / bh), 0.35, 1);
     setView({ z, x: left + (aw - bw * z) / 2 - x0 * z, y: top + (ah - bh * z) / 2 - y0 * z });
@@ -354,6 +355,7 @@ function WorkflowEditor({ p, wf, onSave, close, embedded = false }) {
   };
   const tileClick = (item) => { if (justDragged.current) { justDragged.current = false; return; } item.add(); };
   const onKey = (e) => {
+    if (e.key === 'Escape' && sel && !e.target.closest('input,select,textarea')) { e.stopPropagation(); setSel(null); return; }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.target.closest('input,select,textarea')) { e.preventDefault(); (e.shiftKey ? redo : undo)(); return; }
     if (!['Delete', 'Backspace'].includes(e.key) || e.target.closest('input,select,textarea')) return;
     if (sel?.node) removeNode(sel.node);
@@ -399,7 +401,8 @@ function WorkflowEditor({ p, wf, onSave, close, embedded = false }) {
     if (!original.current) { original.current = { patch: D.snapshot(), data: { workflows: f.workflows, statuses: f.statuses } }; return; }
     if (draft.name.trim()) D.updateFolder(p.id, { workflows: list(f.workflows).map((w) => (w.id === draft.id ? normalized() : w)), statuses: own });
   }, [draft, own]);
-  const cancel = () => {
+  const cancel = async () => {
+    if (!embedded && changed && !(await confirmBox('Закрыть без сохранения?', 'Изменения схемы будут потеряны.', { ok: 'Закрыть' }))) return;
     if (embedded && original.current) original.current.patch ? D.restore(original.current.patch) : D.updateFolder(p.id, original.current.data);
     close();
   };
@@ -408,6 +411,19 @@ function WorkflowEditor({ p, wf, onSave, close, embedded = false }) {
     onSave(normalized(), own);
     close();
   };
+  // Esc: сначала снимает выбор, затем закрывает редактор (с вопросом, если схема изменена) — где бы ни был фокус.
+  const escRef = useRef(null);
+  escRef.current = () => { if (sel) setSel(null); else cancel(); };
+  useEffect(() => {
+    if (embedded) return;
+    const onEsc = (e) => {
+      if (e.key !== 'Escape' || document.querySelector('.pop') || document.querySelectorAll('.modal-back').length > 1 || e.target.closest?.('input, select, textarea')) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      escRef.current();
+    };
+    window.addEventListener('keydown', onEsc, true);
+    return () => window.removeEventListener('keydown', onEsc, true);
+  }, []);
   const base = useRef(null);
   const snapshotNow = JSON.stringify({ d: normalized(), o: own });
   if (base.current === null) base.current = snapshotNow;
@@ -512,25 +528,34 @@ function WorkflowEditor({ p, wf, onSave, close, embedded = false }) {
       </div>
     </div>
 
-    <div class="wf-float wf-top">
-      ${embedded ? html`<button class="icon-btn wf-collapse" title="Свернуть" aria-label="Свернуть редактор" onClick=${close}><${Icon} name="chevron-down" size=${16} /></button>` : null}
-      <${Icon} name="waypoints" size=${18} />
-      <input class="input wf-name" value=${draft.name} aria-label="Название таскфлоу" onInput=${(e) => { snap('name'); set({ name: e.target.value }); }} />
-      <span class=${'wf-badge' + (changed ? ' on' : '')}>${changed ? 'Черновик' : 'Без изменений'}</span>
-      <span class="wf-sep"></span>
-      <button class="icon-btn" title="Отменить (⌘Z)" aria-label="Отменить действие" disabled=${!hist.current.past.length} onClick=${undo}><${Icon} name="undo-2" size=${15} /></button>
-      <button class="icon-btn" title="Повторить (⇧⌘Z)" aria-label="Повторить действие" disabled=${!hist.current.future.length} onClick=${redo}><${Icon} name="redo-2" size=${15} /></button>
-      <span class="wf-sep"></span>
-      <button class="icon-btn" title="Уменьшить" aria-label="Уменьшить масштаб" onClick=${() => zoomBy(1 / 1.2)}><${Icon} name="minus" size=${15} /></button>
-      <span class="wf-zoom" aria-label="Масштаб">${Math.round(view.z * 100)}%</span>
-      <button class="icon-btn" title="Увеличить" aria-label="Увеличить масштаб" onClick=${() => zoomBy(1.2)}><${Icon} name="plus" size=${15} /></button>
-      <button class="icon-btn" title="Показать всю схему" aria-label="Показать всю схему" onClick=${() => fit()}><${Icon} name="scan" size=${15} /></button>
-      <button class="icon-btn" title="Расставить автоматически" aria-label="Расставить автоматически" onClick=${autoArrange}><${Icon} name="layout-grid" size=${15} /></button>
+    <header class="wf-top">
+      ${embedded ? html`<button class="icon-btn wf-collapse" title="Свернуть" aria-label="Свернуть редактор" onClick=${close}><${Icon} name="chevron-down" size=${16} /></button>`
+        : html`<button class="icon-btn" title="Закрыть (Esc)" aria-label="Закрыть редактор" onClick=${cancel}><${Icon} name="x" size=${16} /></button>`}
+      <span class="wf-head-ic"><${Icon} name="waypoints" size=${16} /></span>
+      <input class="wf-name" value=${draft.name} aria-label="Название таскфлоу" onInput=${(e) => { snap('name'); set({ name: e.target.value }); }} />
+      <span class=${'wf-badge' + (changed ? ' on' : '')}>${changed ? 'Есть изменения' : 'Сохранено'}</span>
+      ${draft.statuses.some((s) => !reach.has(s)) ? html`<span class="sr-pill warn" title="Пунктирные блоки недостижимы из начального статуса"><${Icon} name="triangle-alert" size=${12} />Недостижимые блоки</span>` : null}
       <span class="grow"></span>
-      <button class="btn" onClick=${cancel}>Отмена</button><button class="btn primary" onClick=${save}>Сохранить таскфлоу</button>
-    </div>
+      <div class="wf-tools" role="toolbar" aria-label="Схема">
+        <button class="icon-btn" title="Отменить (⌘Z)" aria-label="Отменить действие" disabled=${!hist.current.past.length} onClick=${undo}><${Icon} name="undo-2" size=${15} /></button>
+        <button class="icon-btn" title="Повторить (⇧⌘Z)" aria-label="Повторить действие" disabled=${!hist.current.future.length} onClick=${redo}><${Icon} name="redo-2" size=${15} /></button>
+        <span class="wf-sep"></span>
+        <button class="icon-btn" title="Уменьшить" aria-label="Уменьшить масштаб" onClick=${() => zoomBy(1 / 1.2)}><${Icon} name="minus" size=${15} /></button>
+        <button class="wf-zoom" title="Показать всю схему" aria-label="Масштаб — показать всю схему" onClick=${() => fit()}>${Math.round(view.z * 100)}%</button>
+        <button class="icon-btn" title="Увеличить" aria-label="Увеличить масштаб" onClick=${() => zoomBy(1.2)}><${Icon} name="plus" size=${15} /></button>
+        <span class="wf-sep"></span>
+        <button class="icon-btn" title="Расставить автоматически" aria-label="Расставить автоматически" onClick=${autoArrange}><${Icon} name="layout-grid" size=${15} /></button>
+        <button class="icon-btn" title="Подсказки" aria-label="Подсказки по схеме" onClick=${(e) => popover(e.currentTarget, () => html`<div class="wf-help-pop">
+          <b>Схема</b><p class="muted small">Блоков: ${draft.statuses.length} · переходов: ${edges.length} · условий: ${rules.length}</p>
+          <ul class="wf-help"><li>Колесо мыши — масштаб, перетаскивание фона — сдвиг.</li><li>Блоки снизу перетащите на полотно или нажмите на них.</li>
+          <li>Тяните стрелку от точки справа на блоке к другому блоку.</li><li>«Если» меняет приоритет или статус задач, застрявших в статусе.</li>
+          <li>Delete — удалить выбранное, Esc — снять выбор, ⌘Z — отменить.</li></ul></div>`, { align: 'end', width: 300 })}><${Icon} name="circle-help" size=${15} /></button>
+      </div>
+      <button class="btn" onClick=${cancel}>Отмена</button><button class="btn primary" aria-label="Сохранить таскфлоу" onClick=${save}>Сохранить</button>
+    </header>
 
-    <aside class="wf-float wf-inspector">
+    ${sel ? html`<aside class="wf-float wf-inspector" key=${sel.node || sel.rule || sel.from + '>' + sel.to}>
+      <button class="icon-btn wf-insp-close" title="Снять выбор (Esc)" aria-label="Снять выбор" onClick=${() => setSel(null)}><${Icon} name="x" size=${14} /></button>
       ${selRule ? html`<${RuleInspector} r=${selRule} />`
       : sel?.node ? html`
         <span class="drawer-label">Блок статуса</span>
@@ -567,20 +592,11 @@ function WorkflowEditor({ p, wf, onSave, close, embedded = false }) {
         <${RolePick} on=${list(draft.transitionRoles?.[sel.from]?.[sel.to])} onToggle=${(rid) => toggleEdgeRole(sel.from, sel.to, rid)}
           empty="Не выбрано — любой участник с правом редактирования." />
         ${list(draft.transitions[sel.from]).includes(sel.to) ? html`<button class="btn small danger" onClick=${() => toggleEdge(sel.from, sel.to)}><${Icon} name="trash-2" size=${12} /> Удалить переход</button>` : null}`
-      : html`<span class="drawer-label">Схема</span>
-        <p class="muted small" style="margin:0">Блоков: ${draft.statuses.length} · переходов: ${edges.length} · условий: ${rules.length}.</p>
-        ${draft.statuses.some((s) => !reach.has(s)) ? html`<p class="small wf-warn" style="margin:0"><${Icon} name="triangle-alert" size=${12} /> Пунктирные блоки недостижимы из начального статуса.</p>` : null}
-        <ul class="wf-help">
-          <li>Колесо мыши — масштаб, перетаскивание фона — сдвиг схемы.</li>
-          <li>Блоки внизу перетащите на полотно или нажмите на них.</li>
-          <li>Тяните стрелку от точки справа на блоке к другому блоку.</li>
-          <li>«Если» привязывается к статусу и меняет приоритет или статус задач, которые в нём застряли.</li>
-          <li>Delete — удалить выбранное, ⌘Z — отменить.</li>
-        </ul>`}
-    </aside>
+      : null}
+    </aside>` : null}
 
     <div class="wf-float wf-dock">
-      <div class="wf-seg" role="tablist">
+      <div class=${'wf-seg seg-thumb' + (dock === 'rule' ? ' second' : '')} role="tablist"><span class="seg-knob" aria-hidden="true"></span>
         <button role="tab" aria-selected=${dock === 'status'} class=${dock === 'status' ? 'on' : ''} onClick=${() => setDock('status')}><${Icon} name="blocks" size=${13} /> Статусы</button>
         <button role="tab" aria-selected=${dock === 'rule'} class=${dock === 'rule' ? 'on' : ''} onClick=${() => setDock('rule')}><${Icon} name="split" size=${13} /> Условия</button>
       </div>
@@ -612,8 +628,15 @@ export function saveWorkflow(p, next, statuses, quiet = false) {
   if (!quiet) toast(D.dirty() ? 'Таскфлоу изменён — сохраните настройки проекта' : 'Таскфлоу сохранён');
 }
 
+/**
+ * Редактор схемы — во всю страницу поверх настроек. «Сохранить» в нём сразу записывает настройки проекта:
+ * второй, «внешней» кнопки сохранения для схемы не нужно.
+ */
 export function editWorkflow(p, wf) {
-  modal((close) => html`<${WorkflowEditor} p=${p} wf=${wf} close=${close} onSave=${(next, statuses) => saveWorkflow(p, next, statuses)} />`, { size: 'wf-modal', sticky: true });
+  modal((close) => html`<${WorkflowEditor} p=${p} wf=${wf} close=${close} onSave=${async (next, statuses) => {
+    saveWorkflow(p, next, statuses, true);
+    try { await D.commit(); toast('Таскфлоу сохранён'); } catch (e) { toast(e.message || 'Не удалось сохранить таскфлоу', true); }
+  }} />`, { size: 'wf-modal', sticky: true, motion: 'rise', label: 'Редактор таскфлоу' });
 }
 
 /** Мини-схема пути: блоки по порядку раскладки. */
@@ -623,42 +646,24 @@ const FlowPreview = ({ w, p }) => html`<div class="wi-flow">${[...w.statuses].so
 const usersOf = (p, wid) => [...Object.entries(p.typeConfig || {}).filter(([, c]) => c.workflow === wid).map(([t]) => W.typeMeta(t, p).title),
   ...list(p.customTypes).filter((t) => t.workflow === wid).map((t) => t.name)];
 
-/** Раздел «Таскфлоу»: схемы статусов, которые назначаются типам. Каждый таскфлоу — раскрывающаяся
- * карточка: внутри сразу открыт графический редактор схемы. */
+/** Раздел «Таскфлоу»: список схем статусов; схема открывается в редакторе во всю страницу. */
 export function WorkflowsSection({ p, can }) {
   const flows = list(p.workflows);
-  const [openId, setOpenId] = useState(null);
-  const close = () => setOpenId(null);
-  // После сохранения или отмены настроек страницы раскрытая схема сворачивается к общему списку.
-  const wasDirty = useRef(D.dirty());
-  const dirtyNow = D.dirty();
-  useEffect(() => { if (wasDirty.current && !dirtyNow) setOpenId(null); wasDirty.current = dirtyNow; }, [dirtyNow]);
-  const add = (w) => { saveWorkflow(p, w); setOpenId(w.id); };
+  const open = (w) => editWorkflow(D.folder(p.id), w);
+  const add = (w) => { saveWorkflow(p, w, null, true); open(w); };
   const create = (e) => menu(e.currentTarget, [
     { label: 'Пустой таскфлоу', icon: 'plus', action: async () => {
       const name = await promptBox('Новый таскфлоу', '', { ok: 'Создать', placeholder: 'Например, «Испытания изделия»' });
       if (!name?.trim()) return;
       add({ id: uid('w'), name: name.trim(), initial: 'todo', statuses: ['todo'], transitions: {}, layout: {} });
-    } }, '-',
-    ...W.allTypes(p).map((t) => ({ label: `Копия цикла «${W.typeMeta(t, p).title}»`, icon: W.typeMeta(t, p).icon, action: () => add(workflowFromType(t, p)) })),
+    } }, '-', { header: 'Копия встроенного цикла' },
+    ...W.allTypes(p).map((t) => ({ label: W.typeMeta(t, p).title, icon: W.typeMeta(t, p).icon, action: () => add(workflowFromType(t, p)) })),
   ]);
-  const duplicate = (w) => {
-    const copy = { ...w, id: uid('w'), name: w.name + ' (копия)', layout: { ...w.layout } };
-    saveWorkflow(p, copy);
-    setOpenId(copy.id);
-  };
+  const duplicate = (w) => saveWorkflow(p, { ...w, id: uid('w'), name: w.name + ' (копия)', layout: { ...w.layout } }, null, true);
   const remove = async (w) => {
     const users = usersOf(p, w.id);
     if (users.length) return toast(`Таскфлоу назначен типам: ${users.join(', ')}. Сначала выберите им другой таскфлоу`, true);
-    if (await confirmBox('Удалить таскфлоу?', `«${w.name}» будет удалён из проекта.`)) {
-      D.updateFolder(p.id, { workflows: flows.filter((x) => x.id !== w.id) });
-      if (openId === w.id) setOpenId(null);
-    }
-  };
-  // «Сохранить таскфлоу» во встроенном редакторе сразу записывает настройки проекта на сервер.
-  const saveNow = async (next, statuses) => {
-    saveWorkflow(p, next, statuses, true);
-    try { await D.commit(); toast('Таскфлоу сохранён'); } catch (e) { toast(e.message || 'Не удалось сохранить таскфлоу', true); }
+    if (await confirmBox('Удалить таскфлоу?', `«${w.name}» будет удалён из проекта.`)) D.updateFolder(p.id, { workflows: flows.filter((x) => x.id !== w.id) });
   };
   // Назначение типам: задачи типа идут по статусам и стрелкам этого таскфлоу. Свой тип всегда с таскфлоу.
   const assign = (anchor, w) => {
@@ -673,35 +678,28 @@ export function WorkflowsSection({ p, can }) {
       const cfg = f.typeConfig || {};
       D.updateFolder(p.id, { typeConfig: { ...cfg, [t]: { required: list(cfg[t]?.required), ...(on ? {} : { workflow: w.id }) } } });
     };
-    menu(anchor, W.allTypes(f).map((t) => {
+    menu(anchor, [{ header: 'Задачи этих типов пойдут по схеме' }, ...W.allTypes(f).map((t) => {
       const cur = ref(t), other = cur && cur !== w.id ? list(f.workflows).find((x) => x.id === cur)?.name : '';
       return { label: (cur === w.id ? '✓ ' : '') + W.typeMeta(t, f).title + (other ? ` (сейчас «${other}»)` : ''), icon: W.typeMeta(t, f).icon, action: () => toggle(t) };
-    }));
+    })]);
   };
   const countEdges = (w) => w.statuses.reduce((n, s) => n + list(w.transitions?.[s]).filter((x) => w.statuses.includes(x)).length, 0);
-  return html`<${Section} title="Таскфлоу" hint="Таскфлоу — схема из блоков статусов и стрелок разрешённых переходов. Один таскфлоу можно назначить нескольким типам. Раскройте карточку, чтобы менять схему прямо здесь. Чтобы задачи шли по таскфлоу, назначьте его типам кнопкой «Назначить типам» — тип выбирается при создании задачи.">
-    ${flows.length ? html`<div class="wf-cards">${flows.map((w) => {
+  const startNew = can ? html`<button class="btn" onClick=${create}><${Icon} name="plus" size=${14} />Новый таскфлоу</button>` : null;
+  return html`<${U.Group} label="Схемы статусов" hint="Один таскфлоу можно назначить нескольким типам"
+      action=${can && flows.length ? html`<button class="btn small" onClick=${create}><${Icon} name="plus" size=${13} />Новый таскфлоу</button>` : null}>
+    ${flows.length ? flows.map((w) => {
       const users = usersOf(p, w.id);
-      const open = openId === w.id;
-      return html`<div key=${w.id} class=${'wf-card' + (open ? ' open' : '')}>
-        <div class="wf-card-head">
-          <button class="wf-card-toggle" aria-expanded=${open} onClick=${() => setOpenId(open ? null : w.id)}>
-            <${Icon} name="chevron-down" size=${15} class="wf-chev" />
-            <span class="wf-card-title"><b>${w.name}</b>
-              <span class="muted small">${users.length ? 'Используют: ' + users.join(', ') : 'Не назначен ни одному типу'}</span></span>
-            <span class="wf-card-meta">${w.statuses.length} ${pluralStatus(w.statuses.length)} · ${countEdges(w)} ${pluralEdge(countEdges(w))}</span>
-          </button>
-          ${can ? html`<button class="btn small" title="Задачи выбранных типов пойдут по этому таскфлоу" onClick=${(e) => assign(e.currentTarget, w)}><${Icon} name="tag" size=${12} /> Назначить типам</button>` : null}
-          ${can ? html`<button class="icon-btn" title="Ещё" aria-label="Действия с таскфлоу" onClick=${(e) => menu(e.currentTarget, [
-            { label: 'Дублировать', icon: 'copy', action: () => duplicate(w) },
-            { label: 'Удалить', icon: 'trash-2', action: () => remove(w) },
-          ])}><${Icon} name="ellipsis" size=${14} /></button>` : null}
-        </div>
-        ${open ? html`<div class="wf-card-body"><${WorkflowEditor} embedded p=${p} wf=${w} close=${close} onSave=${saveNow} /></div>`
-        : html`<div class="wf-card-preview"><${FlowPreview} w=${w} p=${p} /></div>`}
-      </div>`;
-    })}</div>` : html`<p class="muted small">Своих таскфлоу пока нет — типы идут по встроенным циклам.</p>`}
-    ${can ? html`<div><button class="btn" onClick=${create}><${Icon} name="plus" size=${14} /> Новый таскфлоу</button></div>` : null}
+      return html`<${U.Row} key=${w.id} icon="waypoints" tone="var(--accent)" title=${w.name} label=${'Открыть схему ' + w.name} class="wf-row"
+        detail=${html`<span>${users.length ? 'Используют: ' + users.join(', ') : 'Не назначен ни одному типу'}</span><${FlowPreview} w=${w} p=${p} />`}
+        onClick=${can ? () => open(w) : null}>
+        <span class="sr-meta">${w.statuses.length} ${pluralStatus(w.statuses.length)} · ${countEdges(w)} ${pluralEdge(countEdges(w))}</span>
+        ${can ? html`<button class="icon-btn" title="Действия" aria-label=${'Действия с таскфлоу ' + w.name} onClick=${(e) => menu(e.currentTarget, [
+          { label: 'Открыть схему', icon: 'waypoints', action: () => open(w) },
+          { label: 'Назначить типам…', icon: 'tag', action: () => assign(e.currentTarget, w) },
+          { label: 'Дублировать', icon: 'copy', action: () => duplicate(w) }, '-',
+          { label: 'Удалить', icon: 'trash-2', danger: true, action: () => remove(w) },
+        ])}><${Icon} name="ellipsis" size=${15} /></button>` : null}<//>`;
+    }) : html`<${U.Empty} icon="waypoints" title="Своих таскфлоу пока нет" text="Типы идут по встроенным циклам. Создайте схему из блоков статусов и стрелок переходов — или возьмите встроенный цикл за основу." action=${startNew} />`}
   <//>`;
 }
 
@@ -727,57 +725,64 @@ function roleUsage(p, rid) {
  * Раздел «Роли»: свои роли проекта (Тестировщики, Аналитики…) и их участники из пространства. Роли включаются
  * в таскфлоу: этапу назначаются роли-исполнители, стрелке — роли, которым разрешён переход.
  */
+function RoleSheet({ pid, id, can, close }) {
+  D.useDraft(); S.useData();
+  const p = D.folder(pid);
+  const roles = list(p?.roles);
+  const r = roles.find((x) => x.id === id);
+  if (!r) return html`<p class="muted">Роль удалена.</p>`;
+  const members = S.db.members[p.spaceId] || [];
+  const who = (mid) => members.find((m) => m.id === mid);
+  const patch = (d) => D.updateFolder(pid, { roles: roles.map((x) => (x.id === id ? { ...x, ...d } : x)) });
+  const free = members.filter((m) => !list(r.members).includes(m.id));
+  const used = roleUsage(p, id);
+  return html`
+    <${U.Field} label="Название"><input class="input" disabled=${!can} defaultValue=${r.name} key=${r.name} aria-label="Название роли" maxlength="60"
+      onBlur=${(e) => { const v = e.target.value.trim(); if (v && v !== r.name) patch({ name: v }); else e.target.value = r.name; }} onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); }} /><//>
+    <${U.Field} label="Цвет"><div class="wf-swatches">${W.COLORS.map((c) => html`<button key=${c} disabled=${!can} class=${'wf-swatch' + (r.color === c ? ' on' : '')} style=${{ background: c }} aria-label=${'Цвет ' + c} onClick=${() => patch({ color: c })}></button>`)}</div><//>
+    <${U.Field} label=${'Участники · ' + list(r.members).length}>
+      <div class="sg-card role-sheet-list">${list(r.members).map((mid) => { const m = who(mid); return html`<${U.Row} key=${mid} icon="user" title=${m ? m.name || m.email : 'Участник покинул пространство'} detail=${m?.name ? m.email : null}>
+          ${can ? html`<button class="icon-btn" title="Убрать из роли" aria-label=${'Убрать из роли: ' + (m?.name || m?.email || mid)} onClick=${() => patch({ members: list(r.members).filter((x) => x !== mid) })}><${Icon} name="x" size=${13} /></button>` : null}<//>`; })}
+        ${!list(r.members).length ? html`<div class="sr"><span class="sr-detail">В роли пока никого</span></div>` : null}</div>
+      ${can ? html`<div><button class="btn small" disabled=${!free.length} onClick=${(e) => menu(e.currentTarget, free.map((m) => ({ label: m.name || m.email, icon: 'user', action: () => patch({ members: [...list(r.members), m.id] }) })))}>
+        <${Icon} name="user-plus" size=${13} />Добавить участника</button></div>` : null}<//>
+    <${U.Field} label="Где действует" hint="Роли назначаются этапам и переходам в редакторе таскфлоу. Архитектор и Модераторы не ограничены ролями.">
+      <span class="small">${used.length ? used.join('; ') : 'Пока не включена в таскфлоу'}</span><//>
+    ${can ? html`<div class="sf-danger"><button class="btn danger-ghost" onClick=${async () => {
+      if (!(await confirmBox('Удалить роль?', used.length ? `Роль «${r.name}» убирается из таскфлоу: ${used.join('; ')}. Эти этапы и переходы станут доступны всем.` : `Роль «${r.name}» будет удалена из проекта.`))) return;
+      const strip = (ids) => list(ids).filter((x) => x !== id);
+      D.updateFolder(pid, { roles: roles.filter((x) => x.id !== id), workflows: list(p.workflows).map((w) => ({ ...w,
+        stageRoles: Object.fromEntries(Object.entries(w.stageRoles || {}).map(([k, v]) => [k, strip(v)])),
+        transitionRoles: Object.fromEntries(Object.entries(w.transitionRoles || {}).map(([k, m]) => [k, Object.fromEntries(Object.entries(m || {}).map(([t, v]) => [t, strip(v)]))])) })) });
+      close();
+    }}><${Icon} name="trash-2" size=${14} />Удалить роль</button></div>` : null}`;
+}
+
 export function RolesSection({ p, can }) {
   const roles = list(p.roles);
   const members = S.db.members[p.spaceId] || [];
-  const who = (id) => members.find((m) => m.id === id);
-  const save = (next) => D.updateFolder(p.id, { roles: next });
-  const patch = (id, d) => save(roles.map((r) => (r.id === id ? { ...r, ...d } : r)));
+  const open = (r) => U.sheet('Роль «' + r.name + '»', (close) => html`<${RoleSheet} pid=${p.id} id=${r.id} can=${can} close=${close} />`);
   const add = (name) => {
     const r = { id: uid('r'), name: name.slice(0, 60), color: W.COLORS[(roles.length + 1) % W.COLORS.length], members: [] };
-    save([...roles, r]);
+    D.updateFolder(p.id, { roles: [...roles, r] });
+    return r;
   };
   const create = async () => {
     const name = await promptBox('Новая роль', '', { ok: 'Создать', placeholder: 'Например, «Тестировщики»' });
-    if (name?.trim()) add(name.trim());
-  };
-  const remove = async (r) => {
-    const used = roleUsage(p, r.id);
-    if (!(await confirmBox('Удалить роль?', used.length ? `Роль «${r.name}» убирается из таскфлоу: ${used.join('; ')}. Эти этапы и переходы станут доступны всем.` : `Роль «${r.name}» будет удалена из проекта.`))) return;
-    const strip = (ids) => list(ids).filter((x) => x !== r.id);
-    D.updateFolder(p.id, { roles: roles.filter((x) => x.id !== r.id), workflows: list(p.workflows).map((w) => ({ ...w,
-      stageRoles: Object.fromEntries(Object.entries(w.stageRoles || {}).map(([k, v]) => [k, strip(v)])),
-      transitionRoles: Object.fromEntries(Object.entries(w.transitionRoles || {}).map(([k, m]) => [k, Object.fromEntries(Object.entries(m || {}).map(([t, v]) => [t, strip(v)]))])) })) });
-  };
-  const addMember = (anchor, r) => {
-    const free = members.filter((m) => !list(r.members).includes(m.id));
-    if (!free.length) return toast('Все участники пространства уже в этой роли');
-    menu(anchor, free.map((m) => ({ label: m.name || m.email, icon: 'user', action: () => patch(r.id, { members: [...list(r.members), m.id] }) })));
+    if (name?.trim()) open(add(name.trim()));
   };
   const unused = ROLE_PRESETS.filter((x) => !roles.some((r) => r.name === x));
-  return html`<${Section} title="Роли проекта" hint="Роль — группа участников со своей зоной работы: аналитики, разработчики, тестировщики. В разделе «Таскфлоу» роли назначаются этапам (кто берёт задачу в работу на этапе) и переходам (кто может перевести задачу дальше). Архитектор и Модераторы не ограничены ролями.">
-    ${roles.length ? html`<div class="role-cards">${roles.map((r) => {
-      const used = roleUsage(p, r.id);
-      return html`<div key=${r.id} class="role-card" style=${{ '--tc': r.color }}>
-        <div class="row" style="gap:8px">
-          <span class="role-mark"><${Icon} name="users" size=${15} /></span>
-          <input class="input grow" disabled=${!can} defaultValue=${r.name} key=${r.name} aria-label="Название роли" maxlength="60"
-            onBlur=${(e) => { const v = e.target.value.trim(); if (v && v !== r.name) patch(r.id, { name: v }); else e.target.value = r.name; }} onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); }} />
-          ${can ? html`<button class="icon-btn" title="Удалить роль" aria-label=${'Удалить роль ' + r.name} onClick=${() => remove(r)}><${Icon} name="trash-2" size=${14} /></button>` : null}
-        </div>
-        ${can ? html`<div class="wf-swatches">${W.COLORS.map((c) => html`<button key=${c} class=${'wf-swatch' + (r.color === c ? ' on' : '')} style=${{ background: c }} aria-label=${'Цвет ' + c} onClick=${() => patch(r.id, { color: c })}></button>`)}</div>` : null}
-        <span class="drawer-label">Участники · ${list(r.members).length}</span>
-        <div class="role-members">
-          ${list(r.members).map((id) => { const m = who(id); return html`<span key=${id} class="role-member">${m ? m.name || m.email : 'Участник покинул пространство'}
-            ${can ? html`<button class="icon-btn" title="Убрать из роли" aria-label=${'Убрать из роли: ' + (m?.name || m?.email || id)} onClick=${() => patch(r.id, { members: list(r.members).filter((x) => x !== id) })}><${Icon} name="x" size=${11} /></button>` : null}</span>`; })}
-          ${can ? html`<button class="btn small" onClick=${(e) => addMember(e.currentTarget, r)}><${Icon} name="user-plus" size=${12} /> Участник</button>` : null}
-          ${!list(r.members).length && !can ? html`<span class="faint small">Нет участников</span>` : null}
-        </div>
-        <span class="muted small">${used.length ? 'В таскфлоу: ' + used.join('; ') : 'Пока не включена в таскфлоу — назначьте её этапу или переходу в разделе «Таскфлоу».'}</span>
-      </div>`;
-    })}</div>` : html`<p class="muted small">Ролей пока нет — этапы таскфлоу доступны любому участнику.</p>`}
-    ${can ? html`<div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" onClick=${create}><${Icon} name="plus" size=${14} /> Новая роль</button>
-      ${unused.slice(0, 4).map((x) => html`<button key=${x} class="btn small" title="Создать роль" onClick=${() => add(x)}>+ ${x}</button>`)}</div>` : null}
+  const names = (r) => list(r.members).map((id) => { const m = members.find((x) => x.id === id); return m ? m.name || m.email : null; }).filter(Boolean);
+  return html`<${U.Group} label="Роли проекта" hint="Кто работает на этапах таскфлоу и переводит задачи дальше"
+      action=${can && roles.length ? html`<button class="btn small" onClick=${create}><${Icon} name="plus" size=${13} />Роль</button>` : null}>
+    ${roles.length ? roles.map((r) => {
+      const used = roleUsage(p, r.id).length;
+      const n = names(r);
+      return html`<${U.Row} key=${r.id} icon="users" tone=${r.color} title=${r.name} onClick=${() => open(r)}
+        detail=${(n.length ? n.slice(0, 3).join(', ') + (n.length > 3 ? ` и ещё ${n.length - 3}` : '') : 'Нет участников') + ' · ' + (used ? `в таскфлоу: ${used}` : 'не в таскфлоу')} />`;
+    }) : html`<${U.Empty} icon="users" title="Ролей пока нет" text="Без ролей этапы таскфлоу доступны любому участнику. Начните с типовой роли:"
+        action=${can ? html`<div class="sg-chips" style="justify-content:center">${unused.slice(0, 4).map((x) => html`<button key=${x} class="btn small" onClick=${() => add(x)}>+ ${x}</button>`)}
+          <button class="btn small primary" onClick=${create}><${Icon} name="plus" size=${13} />Своя роль</button></div>` : null} />`}
   <//>`;
 }
 
@@ -824,7 +829,7 @@ export function CustomTypeCard({ p, t, can, enabled, onToggle, children }) {
           onBlur=${(e) => { const v = e.target.value.trim(); if (v && v !== t.name) patch({ name: v }); }} onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); }} />
         ${can ? html`<button class="icon-btn" title="Удалить тип" onClick=${remove}><${Icon} name="trash-2" size=${14} /></button>` : null}
       </div>
-      <span class="wi-kind-tag">Пользовательский</span>
+      <span class="wi-kind-tag">Свой тип</span>
       <div class="wf-swatches">${W.COLORS.map((c) => html`<button key=${c} disabled=${!can} class=${'wf-swatch' + (t.color === c ? ' on' : '')} style=${{ background: c }} aria-label=${'Цвет ' + c} onClick=${() => patch({ color: c })}></button>`)}</div>
     </div>
     <div class="wi-type-body">${children}</div>
@@ -832,7 +837,7 @@ export function CustomTypeCard({ p, t, can, enabled, onToggle, children }) {
 }
 
 /** Выбор таскфлоу для типа: встроенный цикл (только у встроенных типов) или своя схема. */
-export function WorkflowPick({ p, type, can }) {
+export function WorkflowPick({ p, type, can, bare }) {
   const custom = W.customType(p, type);
   const cur = custom ? custom.workflow : p.typeConfig?.[type]?.workflow || '';
   const set = (wid) => {
@@ -842,7 +847,7 @@ export function WorkflowPick({ p, type, can }) {
   };
   const w = list(p.workflows).find((x) => x.id === cur);
   return html`<div class="row" style="gap:6px;flex-wrap:wrap">
-    <span class="muted small">Таскфлоу:</span>
+    ${bare ? null : html`<span class="muted small">Таскфлоу:</span>`}
     <select class="input wi-select" disabled=${!can} value=${cur} aria-label=${'Таскфлоу типа ' + W.typeMeta(type, p).title} onChange=${(e) => set(e.target.value)}>
       ${custom ? null : html`<option value="">Встроенный цикл</option>`}
       ${list(p.workflows).map((x) => html`<option value=${x.id}>${x.name}</option>`)}</select>
@@ -945,25 +950,25 @@ export function TemplatesSection({ p, can }) {
     });
     D.updateFolder(p.id, { fields, templates: tpls.filter((x) => x.id !== t.id) });
   };
-  return html`<${Section} title="Шаблоны задач" hint="Шаблон задаёт тип, текст и набор полей с готовыми значениями. Поля шаблона видны только у элементов, созданных по нему.">
-    ${tpls.length ? html`<div class="wi-fields">${tpls.map((t) => {
-      const n = W.fieldsFor(p, t.type, t.id).length;
-      return html`<div key=${t.id} class="wf-tpl-row">
-        <${W.TypeBadge} type=${t.type} p=${p} /><b class="ellipsis">${t.name}</b>
-        <span class="muted small grow">${W.typeMeta(t.type, p).title} · полей: ${n}${t.title ? ` · «${t.title}»` : ''}</span>
-        ${can ? html`<button class="btn small" onClick=${() => editTemplate(p, t)}><${Icon} name="pencil" size=${12} /> Изменить</button>
-          <button class="icon-btn" title="Ещё" onClick=${(e) => menu(e.currentTarget, [
-            { label: 'Дублировать', icon: 'copy', action: () => {
-              const id = uid('tp'), map = {};
-              const copies = list(p.fields).filter((f) => list(f.templates).length === 1 && f.templates[0] === t.id).map((f) => { map[f.id] = uid('f'); return { ...f, id: map[f.id], templates: [id] }; });
-              const values = Object.fromEntries(Object.entries(t.values || {}).map(([k, v]) => [map[k] || k, v]));
-              D.updateFolder(p.id, { templates: [...tpls, { ...t, id, name: t.name + ' (копия)', values }], fields: [...list(p.fields), ...copies] });
-            } },
-            { label: 'Удалить', icon: 'trash-2', action: () => remove(t) },
-          ])}><${Icon} name="ellipsis" size=${14} /></button>` : null}
-      </div>`;
-    })}</div>` : html`<p class="muted small">Шаблонов пока нет.</p>`}
-    ${can ? html`<div><button class="btn" onClick=${create}><${Icon} name="plus" size=${14} /> Новый шаблон</button></div>` : null}
+  const duplicate = (t) => {
+    const id = uid('tp'), map = {};
+    const copies = list(p.fields).filter((f) => list(f.templates).length === 1 && f.templates[0] === t.id).map((f) => { map[f.id] = uid('f'); return { ...f, id: map[f.id], templates: [id] }; });
+    const values = Object.fromEntries(Object.entries(t.values || {}).map(([k, v]) => [map[k] || k, v]));
+    D.updateFolder(p.id, { templates: [...tpls, { ...t, id, name: t.name + ' (копия)', values }], fields: [...list(p.fields), ...copies] });
+  };
+  return html`<${U.Group} label="Шаблоны" hint="Тип, текст и поля с готовыми значениями"
+      action=${can && tpls.length ? html`<button class="btn small" onClick=${create}><${Icon} name="plus" size=${13} />Шаблон</button>` : null}>
+    ${tpls.length ? tpls.map((t) => {
+      const m = W.typeMeta(t.type, p), n = W.fieldsFor(p, t.type, t.id).length;
+      return html`<${U.Row} key=${t.id} icon=${m.icon} tone=${m.color} title=${t.name} onClick=${can ? () => editTemplate(p, t) : null}
+        detail=${[m.title, `полей: ${n}`, t.title ? `«${t.title}»` : ''].filter(Boolean).join(' · ')}>
+        ${can ? html`<button class="icon-btn" title="Действия" aria-label=${'Действия с шаблоном ' + t.name} onClick=${(e) => menu(e.currentTarget, [
+          { label: 'Изменить', icon: 'pencil', action: () => editTemplate(p, t) },
+          { label: 'Дублировать', icon: 'copy', action: () => duplicate(t) }, '-',
+          { label: 'Удалить', icon: 'trash-2', danger: true, action: () => remove(t) },
+        ])}><${Icon} name="ellipsis" size=${15} /></button>` : null}<//>`;
+    }) : html`<${U.Empty} icon="file-plus" title="Шаблонов пока нет" text="Поля шаблона видны только у элементов, созданных по нему."
+        action=${can ? html`<button class="btn" onClick=${create}><${Icon} name="plus" size=${14} />Новый шаблон</button>` : null} />`}
   <//>`;
 }
 

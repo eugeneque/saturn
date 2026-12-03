@@ -45,7 +45,7 @@ test('редактор таскфлоу: масштаб колесом, блок
         const settings = page.locator('.folder-settings-page');
         await settings.locator('.cfg-nav-item', { hasText: 'Таскфлоу' }).click();
         await settings.getByRole('button', { name: 'Новый таскфлоу' }).click();
-        await page.locator('.pop').getByText('Копия цикла «Задача»').click();
+        await page.locator('.pop').getByRole('menuitem', { name: 'Задача', exact: true }).click();
         const editor = page.locator('.wf-editor');
         await expect(editor.locator('.wf-node')).toHaveCount(6);
 

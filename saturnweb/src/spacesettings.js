@@ -3,10 +3,11 @@
 // удаление проектов и самого пространства. Участник видит то же только для чтения и может выйти.
 // Здесь же — диалог нового проекта (с вариантами кода задач) и удаление папки с предупреждением.
 import { useEffect, useState, useRef } from '../vendor/preact-htm.js';
-import { MOTION, motion } from './motion.js';
+import { reveal } from './motion.js';
 import * as D from './settingsdraft.js';
 import * as S from './store.js';
-import { confirmBox, html, Icon, modal, pickFile, toast, Toggle } from './ui.js';
+import { confirmBox, html, Icon, menu, modal, pickFile, toast, Toggle } from './ui.js';
+import * as U from './settingsui.js';
 import { ProjectTile } from './project-tile.js';
 import { open, prune } from './workspace.js';
 import * as W from './workitems.js';
@@ -125,26 +126,21 @@ function General({ s, owner, close }) {
     if (!await confirmBox(`Покинуть «${s.name}»?`, 'Вернуться можно будет только по новому приглашению.', { ok: 'Покинуть' })) return;
     try { await S.leaveSpace(s.id); close(); open({ type: 'dashboard' }); } catch (e) { toast(e.message, true); }
   };
-  return html`<div class="col" style="gap:18px">
-    <div class="row" style="gap:14px;align-items:center">
-      <${SpaceIcon} s=${s} size=${56} />
-      <div class="col grow" style="gap:6px">
-        <input class="input" value=${s.name} disabled=${!owner} maxlength="120" onInput=${(e) => D.updateSpace(s.id, { name: e.target.value })} aria-label="Название пространства" />
-        <span class="muted small">${S.spaceType(s) === 'team' ? 'Общее пространство: участники видят открытые им проекты' : 'Личное пространство: доступ только у вас'}</span>
-      </div>
-    </div>
-    ${owner ? html`<div class="col" style="gap:8px">
-      <span class="drawer-label">Иконка</span>
-      <div class="space-icon-pick">${['🪐', '💼', '🏠', '🚀', '📚', '🎯', '🌿', '🧪', '🎨', '🛠️'].map((i) => html`<button type="button" key=${i} class=${'space-icon' + (s.icon === i && !s.iconImage ? ' on' : '')} onClick=${() => D.updateSpace(s.id, { icon: i, iconImage: '' })}>${i}</button>`)}</div>
-      <div class="row" style="gap:8px"><button class="btn" onClick=${uploadSvg}><${Icon} name="upload" /> Загрузить SVG</button>
-        ${s.iconImage ? html`<button class="btn" onClick=${() => D.updateSpace(s.id, { iconImage: '' })}>Убрать SVG</button>` : null}</div>
-    </div>` : null}
-    ${owner && S.spaceType(s) !== 'team' ? html`<div class="set-group"><div class="set-row"><div class="grow"><div>Сделать общим</div><div>Появятся участники, приглашения и доступы к проектам</div></div>
-      <button class="btn" onClick=${() => D.updateSpace(s.id, { type: 'team' })}>Сделать общим</button></div></div>` : null}
-    <div class="set-group danger-zone"><div class="set-row"><div class="grow"><div>${owner ? 'Удалить пространство' : 'Покинуть пространство'}</div>
-      <div>${owner ? 'Все проекты, папки и страницы будут удалены' : 'Вы потеряете доступ к его проектам и страницам'}</div></div>
-      <button class="btn danger-ghost" onClick=${owner ? removeSpace : leave}>${owner ? 'Удалить' : 'Покинуть'}</button></div></div>
-  </div>`;
+  const team = S.spaceType(s) === 'team';
+  return html`<${U.Group} label="Пространство" flush>
+      <div class="cfg-identity"><${SpaceIcon} s=${s} size=${44} />
+        <div class="grow col" style="gap:6px;min-width:0">
+          <input class="input" value=${s.name} disabled=${!owner} maxlength="120" onInput=${(e) => D.updateSpace(s.id, { name: e.target.value })} aria-label="Название пространства" />
+          <span class="muted small">${team ? 'Общее: участники видят открытые им проекты' : 'Личное: доступ только у вас'}</span></div></div>
+    <//>
+    ${owner ? html`<${U.Group} label="Иконка" hint="Эмодзи или свой SVG до 64 КБ" flush action=${html`${s.iconImage ? html`<button class="btn small" onClick=${() => D.updateSpace(s.id, { iconImage: '' })}>Убрать SVG</button>` : null}
+        <button class="btn small" onClick=${uploadSvg}><${Icon} name="upload" size=${13} />Загрузить SVG</button>`}>
+      <div class="space-icon-pick">${['🪐', '💼', '🏠', '🚀', '📚', '🎯', '🌿', '🧪', '🎨', '🛠️'].map((i) => html`<button type="button" key=${i} aria-label=${i} class=${'space-icon' + (s.icon === i && !s.iconImage ? ' on' : '')} onClick=${() => D.updateSpace(s.id, { icon: i, iconImage: '' })}>${i}</button>`)}</div><//>` : null}
+    ${owner && !team ? html`<${U.Group} label="Тип"><${U.Row} icon="users" title="Сделать общим" detail="Появятся участники, приглашения и доступы к проектам">
+      <button class="btn small" onClick=${() => D.updateSpace(s.id, { type: 'team' })}>Сделать общим</button><//><//>` : null}
+    <${U.Group} label="Опасная зона" class="danger-zone"><${U.Row} icon=${owner ? 'trash-2' : 'log-out'} tone="var(--red)" title=${owner ? 'Удалить пространство' : 'Покинуть пространство'}
+      detail=${owner ? 'Все проекты, папки и страницы будут удалены' : 'Вы потеряете доступ к его проектам и страницам'}>
+      <button class="btn danger-ghost" onClick=${owner ? removeSpace : leave}>${owner ? 'Удалить' : 'Покинуть'}</button><//><//>`;
 }
 
 /** Выбор доступа: всё пространство или отмеченные проекты. */
@@ -167,6 +163,7 @@ function Members({ s, owner, close }) {
   const [email, setEmail] = useState('');
   const [access, setAccess] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(null);
   const load = () => (owner ? S.spaceAccess(s.id).then(setData).catch((e) => toast(e.message, true)) : null);
   useEffect(() => { load(); }, [s.id]);
   const projectNames = (ids) => ids.map((id) => S.folder(id)?.name).filter(Boolean).join(', ') || 'нет проектов';
@@ -205,29 +202,31 @@ function Members({ s, owner, close }) {
     try { await S.removeMember(s.id, m.id); await load(); await S.reload(); } catch (e) { toast(e.message, true); }
   };
 
-  return html`<div class="col" style="gap:16px">
-    <form class="invite-box" onSubmit=${invite}>
-      <div class="row" style="gap:8px"><input class="input grow" type="email" value=${email} onInput=${(e) => setEmail(e.target.value)} placeholder="Почта коллеги" />
-        <button class="btn primary" disabled=${busy || !email.trim() || (access && !access.length)}>Пригласить</button></div>
-      <${AccessPicker} spaceId=${s.id} value=${access} onChange=${setAccess} />
-      <div class="row" style="gap:8px;margin-top:10px"><span class="grow muted small">Или отправьте ссылку-приглашение — её можно передать в любом мессенджере.</span>
-        <button type="button" class="btn" onClick=${() => openInviteDialog({ spaceId: s.id })}><${Icon} name="link" /> Пригласить по ссылке</button></div>
-    </form>
+  const actions = (m) => [
+    { label: 'Доступ к проектам…', icon: 'kanban', action: () => setEditing(editing === m.id ? null : m.id) },
+    { label: m.role === 'moderator' ? 'Снять модератора' : 'Назначить модератором', icon: 'shield', action: () => roleChange(m) },
+    { label: 'Передать пространство…', icon: 'crown', action: () => transfer(m) }, '-',
+    { label: 'Исключить', icon: 'user-minus', danger: true, action: () => kick(m) },
+  ];
+  return html`<${U.Group} label="Пригласить" flush>
+      <form class="invite-box" onSubmit=${invite}>
+        <div class="row" style="gap:8px"><input class="input grow" type="email" value=${email} onInput=${(e) => setEmail(e.target.value)} placeholder="Почта коллеги" aria-label="Почта коллеги" />
+          <button class="btn primary" disabled=${busy || !email.trim() || (access && !access.length)}>Пригласить</button>
+          <button type="button" class="btn" title="Ссылку можно отправить в любом мессенджере" onClick=${() => openInviteDialog({ spaceId: s.id })}><${Icon} name="link" />По ссылке</button></div>
+        <${AccessPicker} spaceId=${s.id} value=${access} onChange=${setAccess} />
+      </form>
+    <//>
     ${!data ? html`<div class="muted">Загрузка…</div>` : html`
-      <div class="set-group">
-        <div class="set-row"><div class="grow"><div>${data.owner.name || data.owner.email} <span class="faint">· вы</span></div><div>Архитектор — доступ ко всему</div></div></div>
-        ${data.members.map((m) => html`<div key=${m.id} class="set-row member-row"><div class="grow col" style="gap:8px">
-            <div class="row"><div class="grow"><div>${m.name || m.email}</div><div>${m.email} · ${m.role === 'moderator' ? 'Модератор' : 'Участник'}</div></div>
-              <button class="btn small danger-ghost" onClick=${() => kick(m)}>Исключить</button></div>
-            <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn small" onClick=${() => roleChange(m)}>${m.role === 'moderator' ? 'Снять модератора' : 'Назначить модератором'}</button><button class="btn small" onClick=${() => transfer(m)}>Передать пространство</button></div>
-            <${AccessPicker} spaceId=${s.id} value=${m.projects} onChange=${(v) => change(m, v)} />
-          </div></div>`)}
-        ${!data.members.length ? html`<div class="set-row"><div class="muted">Пока никого — пригласите коллег по почте.</div></div>` : null}
-      </div>
-      ${data.invites.length ? html`<div class="drawer-label">Ждут ответа</div><div class="set-group">${data.invites.map((i) => html`<div key=${i.id} class="set-row">
-        <div class="grow"><div>${i.email}</div><div>${i.projects ? `Проекты: ${projectNames(i.projects)}` : 'Всё пространство'}</div></div>
-        <button class="btn small" onClick=${async () => { await S.cancelInvite(s.id, i.id).catch((e) => toast(e.message, true)); load(); }}>Отозвать</button></div>`)}</div>` : null}`}
-  </div>`;
+      <${U.Group} label=${'Участники · ' + (data.members.length + 1)}>
+        <${U.Row} lead=${html`<span class="sr-initial">${(data.owner.name || data.owner.email || '?').charAt(0).toUpperCase()}</span>`} title=${(data.owner.name || data.owner.email) + ' · вы'} detail="Архитектор — доступ ко всему" />
+        ${data.members.map((m) => html`<${U.Row} key=${m.id} class="member-row" lead=${html`<span class="sr-initial">${(m.name || m.email || '?').charAt(0).toUpperCase()}</span>`}
+            title=${m.name || m.email} detail=${`${m.email} · ${m.role === 'moderator' ? 'Модератор' : 'Участник'} · ${m.projects ? 'проекты: ' + projectNames(m.projects) : 'все проекты'}`}>
+            <button class="icon-btn" title="Действия" aria-label=${`Действия: ${m.name || m.email}`} onClick=${(e) => menu(e.currentTarget, actions(m), { align: 'end' })}><${Icon} name="ellipsis" size=${15} /></button><//>
+          ${editing === m.id ? html`<div class="sr sr-sub"><${AccessPicker} spaceId=${s.id} value=${m.projects} onChange=${(v) => change(m, v)} /></div>` : null}`)}
+        ${!data.members.length ? html`<${U.Empty} icon="users" title="Пока никого" text="Пригласите коллег по почте или ссылкой." />` : null}
+      <//>
+      ${data.invites.length ? html`<${U.Group} label="Ждут ответа">${data.invites.map((i) => html`<${U.Row} key=${i.id} icon="mail" title=${i.email} detail=${i.projects ? `Проекты: ${projectNames(i.projects)}` : 'Всё пространство'}>
+        <button class="btn small" onClick=${async () => { await S.cancelInvite(s.id, i.id).catch((e) => toast(e.message, true)); load(); }}>Отозвать</button><//>`)}<//>` : null}`}`;
 }
 
 /** Название и код задач — в черновик; смену кода с задачами подтверждают при сохранении. */
@@ -242,22 +241,7 @@ function ProjectFields({ p, owner }) {
     <label class="col"><span class="drawer-label">Код задач</span>
       <input class="input mono" value=${code} maxLength="5" disabled=${!owner} aria-label="Код задач" onInput=${(e) => D.updateFolder(p.id, { code: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5) })} />
       ${bad ? html`<span class="field-error">2–5 латинских букв и цифр, не занятые другим проектом</span>`
-        : html`<span class="muted small">Ключи элементов: ${code || 'KOD'}-1, ${code || 'KOD'}-2…</span>`}</label>
-    <span class="muted small project-stats">В проекте: ${pages} ${plural(pages, 'страница', 'страницы', 'страниц')} · ${tasks} ${plural(tasks, 'задача', 'задачи', 'задач')}</span>
-  </div>`;
-}
-
-function ProjectRow({ p, owner }) {
-  const pages = S.pagesOfProject(p.id).length;
-  const tasks = S.db.tasks.filter((t) => t.projectId === p.id).length;
-  return html`<div class="set-row project-list-row">
-    <button class="project-settings-link" onClick=${() => projectSettings(p.id)} aria-label=${`Настройки проекта «${p.name}»`}>
-      <${ProjectTile} p=${p} size=${32} />
-      <span class="grow col" style="gap:4px;min-width:0"><span class="ellipsis">${p.name}</span>
-        <span class="muted small">${pages} ${plural(pages, 'страница', 'страницы', 'страниц')} · ${tasks} ${plural(tasks, 'задача', 'задачи', 'задач')}</span></span>
-      ${p.code ? html`<span class="proj-code">${p.code}</span>` : null}
-    </button>
-    ${owner ? html`<button class="icon-btn" title="Удалить проект" onClick=${() => removeFolder(p)}><${Icon} name="trash-2" /></button>` : null}
+        : html`<span class="muted small">Ключи: ${code || 'KOD'}-1, ${code || 'KOD'}-2… · ${pages} ${plural(pages, 'страница', 'страницы', 'страниц')}, ${tasks} ${plural(tasks, 'задача', 'задачи', 'задач')}</span>`}</label>
   </div>`;
 }
 
@@ -282,36 +266,39 @@ function ProjectMembers({ p }) {
   };
   const roles = { architect: 'Архитектор', moderator: 'Модератор', member: 'Участник' };
   const permissions = { read: 'Только чтение', write: 'Чтение и редактирование', none: 'Нет доступа' };
-  return html`<section class="project-members">
-    ${error ? html`<div class="field-error" role="alert">${error}</div>` : null}
-    ${!data ? html`<p class="muted">Загрузка участников…</p>` : html`<div class="project-member-list">${data.members.map(m => {
-      const architect = data.role === 'architect', manage = ['architect', 'moderator'].includes(data.role) && m.role !== 'architect';
-      return html`<div class="project-member" key=${m.id}>
-        <div class="project-member-info"><strong>${m.name || m.email}${m.id === S.me()?.id ? ' · вы' : ''}</strong><span class="muted small">${m.email}</span>
-          <span class="small">${roles[m.role]}</span></div>
-        <div class="project-member-actions">
+  const actions = (m) => [
+    { label: m.role === 'moderator' ? 'Снять модератора' : 'Назначить модератором', icon: 'shield', action: () => change(() => S.setSpaceRole(p.spaceId, m.id, m.role === 'moderator' ? 'member' : 'moderator')) },
+    m.permission === 'none' ? { label: 'Предоставить доступ', icon: 'eye', action: () => change(() => S.setProjectAccess(p.id, m.id, 'read')) } : null,
+    { label: 'Передать пространство…', icon: 'crown', action: () => transfer(m) },
+    m.permission !== 'none' ? '-' : null,
+    m.permission !== 'none' ? { label: 'Отозвать доступ', icon: 'user-minus', danger: true, action: () => revoke(m) } : null,
+  ].filter(Boolean);
+  return html`${error ? html`<div class="field-error" role="alert">${error}</div>` : null}
+    <${U.Group} label="Участники пространства" hint="Роль — во всём пространстве, права — только в этом проекте">
+      ${!data ? html`<div class="sr"><span class="sr-detail">Загрузка участников…</span></div>` : data.members.map(m => {
+        const architect = data.role === 'architect', manage = ['architect', 'moderator'].includes(data.role) && m.role !== 'architect';
+        return html`<${U.Row} key=${m.id} class="project-member" lead=${html`<span class="sr-initial">${(m.name || m.email || '?').trim().charAt(0).toUpperCase()}</span>`}
+          title=${(m.name || m.email) + (m.id === S.me()?.id ? ' · вы' : '')} detail=${html`${m.email} · <span class="sr-role">${roles[m.role]}</span>`}>
           ${manage && m.permission !== 'none' ? html`<select class="select" aria-label=${`Права: ${m.name || m.email}`} disabled=${busy} value=${m.permission} onChange=${e => change(() => S.setProjectAccess(p.id, m.id, e.target.value))}>
-            <option value="read">Только чтение</option><option value="write">Чтение и редактирование</option></select>` : html`<span class="muted small">${permissions[m.permission]}</span>`}
-          ${architect && m.role !== 'architect' ? html`<div class="project-member-buttons">
-            <button class="btn small" disabled=${busy} onClick=${() => change(() => S.setSpaceRole(p.spaceId, m.id, m.role === 'moderator' ? 'member' : 'moderator'))}>${m.role === 'moderator' ? 'Снять модератора' : 'Назначить модератором'}</button>
-            ${m.permission === 'none' ? html`<button class="btn small" disabled=${busy} onClick=${() => change(() => S.setProjectAccess(p.id, m.id, 'read'))}>Предоставить доступ</button>` : html`<button class="btn small danger-ghost" disabled=${busy} onClick=${() => revoke(m)}>Отозвать доступ</button>`}
-            <button class="btn small" disabled=${busy} onClick=${() => transfer(m)}>Передать пространство</button>
-          </div>` : null}
-        </div>
-      </div>`;
-    })}</div>`}
-  </section>`;
+            <option value="read">Только чтение</option><option value="write">Чтение и редактирование</option></select>` : html`<span class="sr-meta">${permissions[m.permission]}</span>`}
+          ${architect && m.role !== 'architect' ? html`<button class="icon-btn" disabled=${busy} title="Действия" aria-label=${`Действия: ${m.name || m.email}`} onClick=${(e) => menu(e.currentTarget, actions(m), { align: 'end' })}><${Icon} name="ellipsis" size=${15} /></button>` : null}
+        <//>`;
+      })}
+    <//>`;
 }
 
 // MARK: - Страницы настроек
 
 /**
- * Каркас страницы настроек: шапка, меню разделов слева, содержимое и панель сохранения. Правки копятся в черновике
- * (settingsdraft.js) и уходят на сервер кнопкой «Сохранить» или ⌘S; уход со страницы с правками спрашивает, сохранить ли.
+ * Каркас настроек проекта и пространства — тот же, что у настроек приложения (settings.js, классы setp-*):
+ * слева «Назад», карточка объекта, поиск и разделы по группам; справа — приподнятая панель с крупным заголовком.
+ * Правки копятся в черновике (settingsdraft.js) и уходят кнопкой «Сохранить» или ⌘S; панель сохранения всплывает
+ * только когда есть что сохранять. Уход со страницы с правками спрашивает, сохранить ли.
  */
 function SettingsLayout({ kind, id, icon, title, subtitle, sections, tab, go, onBack, beforeSave, readOnly, children }) {
   const draft = D.useDraft();
   const [busy, setBusy] = useState(false);
+  const [q, setQ] = useState('');
   const dirty = D.dirty();
   const save = async () => {
     if (!D.dirty() || busy) return;
@@ -337,38 +324,52 @@ function SettingsLayout({ kind, id, icon, title, subtitle, sections, tab, go, on
     return () => removeEventListener('keydown', key);
   });
   const current = sections.find((x) => x.id === tab) || sections[0];
-  // Смена раздела: меню стоит на месте, прокрутка — к началу, содержимое проявляется пружиной Motion.
+  // Смена раздела: меню стоит на месте, прокрутка — к началу, блоки раздела проявляются каскадом.
   const mainRef = useRef(null);
-  const shownSection = useRef(current.id);
+  const innerRef = useRef(null);
+  const shownSection = useRef(null);
   useEffect(() => {
-    const main = mainRef.current;
-    if (!main || shownSection.current === current.id) return;
+    const main = mainRef.current, inner = innerRef.current;
+    if (!main || !inner || shownSection.current === current.id) return;
+    const first = shownSection.current === null;
     shownSection.current = current.id;
-    main.scrollTop = 0;
-    motion([...main.children], { opacity: [0, 1], transform: ['translateY(6px)', 'translateY(0px)'] },
-      { opacity: { duration: MOTION.base, ease: MOTION.ease }, transform: { type: 'spring', stiffness: 380, damping: 34, mass: 0.8 } });
+    if (!first) main.scrollTop = 0;
+    const content = inner.querySelector('.cfg-content');
+    reveal([inner.querySelector('.setp-title'), ...(content ? content.children : [])].slice(0, 12), { step: 0.03 });
   }, [current.id]);
-  return html`<div class=${'cfg-page ' + kind + '-settings-page'}>
-    <header class="cfg-head">
-      <button class="icon-btn" title="Назад" aria-label="Назад" onClick=${onBack}><${Icon} name="arrow-left" size=${18} /></button>
-      ${icon}
-      <div class="col grow" style="min-width:0"><h1 class="ellipsis">${title}</h1><span class="muted small ellipsis">${subtitle}</span></div>
-      ${readOnly ? html`<span class="faint small">Только просмотр</span>` : null}
-    </header>
-    <div class="cfg-body">
-      <nav class="cfg-nav" aria-label="Разделы настроек">${sections.map((x) => html`<button key=${x.id} class=${'cfg-nav-item' + (x.id === current.id ? ' on' : '')}
-        aria-current=${x.id === current.id ? 'page' : null} onClick=${() => go(x.id)}><${Icon} name=${x.icon} size=${15} /><span class="grow ellipsis">${x.title}</span>
-        ${x.keys?.some((k) => draft?.patch && k in draft.patch) ? html`<span class="cfg-dot" title="Есть несохранённые изменения"></span>` : null}</button>`)}</nav>
-      <main class="cfg-main" ref=${mainRef}>
-        <div class="cfg-section-head"><h2>${current.title}</h2>${current.hint ? html`<p class="muted small">${current.hint}</p>` : null}</div>
+  const needle = q.trim().toLowerCase();
+  const fits = (x) => !needle || (x.title + ' ' + (x.hint || '') + ' ' + (x.kw || '')).toLowerCase().includes(needle);
+  const groups = [];
+  for (const x of sections.filter(fits)) {
+    const g = groups.find((y) => y.title === (x.group || ''));
+    if (g) g.items.push(x); else groups.push({ title: x.group || '', items: [x] });
+  }
+  return html`<div class=${'setp cfg-page ' + kind + '-settings-page'}>
+    <aside class="setp-nav cfg-aside">
+      <button class="setp-back" onClick=${onBack}><${Icon} name="chevron-left" />Назад</button>
+      <div class="cfg-ident">${icon}<div class="cfg-ident-text"><b class="ellipsis">${subtitle.split(' · ')[0]}</b>
+        <span class="ellipsis">${title}${readOnly ? ' · только просмотр' : ''}</span></div></div>
+      <label class="setp-search"><${Icon} name="search" /><input value=${q} onInput=${(e) => setQ(e.target.value)} placeholder="Поиск по настройкам" aria-label="Поиск по настройкам" /></label>
+      <nav class="cfg-nav" aria-label="Разделы настроек">${groups.map((g) => html`<div key=${g.title} class="setp-group">
+        ${g.title ? html`<div class="setp-h">${g.title}</div>` : null}
+        ${g.items.map((x) => html`<button key=${x.id} class=${'setp-item cfg-nav-item' + (x.id === current.id ? ' on' : '')}
+          aria-current=${x.id === current.id ? 'page' : null} onClick=${() => go(x.id)}><${Icon} name=${x.icon} /><span class="grow ellipsis">${x.title}</span>
+          ${x.keys?.some((k) => draft?.patch && k in draft.patch) ? html`<span class="cfg-dot" title="Есть несохранённые изменения"></span>` : null}</button>`)}
+      </div>`)}</nav>
+      ${needle && !groups.length ? html`<div class="setp-empty">Ничего не нашлось</div>` : null}
+    </aside>
+    <main class="setp-main cfg-main" ref=${mainRef}>
+      <div class=${'setp-inner cfg-inner' + (current.wide ? ' wide' : '')} ref=${innerRef} key=${current.id}>
+        <header class="setp-title"><h1>${current.title}</h1>${current.hint ? html`<p>${current.hint}</p>` : null}</header>
         <div class="cfg-content">${children(current.id)}</div>
-      </main>
-    </div>
-    ${readOnly ? null : html`<footer class=${'cfg-savebar' + (dirty ? ' dirty' : '')} role="region" aria-label="Сохранение настроек">
-      <span class="grow small">${dirty ? html`<b>Есть несохранённые изменения</b>` : html`<span class="muted">Все изменения сохранены</span>`}</span>
-      <button class="btn" disabled=${!dirty || busy} onClick=${() => D.discard()}>Отменить</button>
-      <button class="btn primary" disabled=${!dirty || busy} onClick=${save}>${busy ? 'Сохранение…' : 'Сохранить'}</button>
-    </footer>`}
+      </div>
+      ${readOnly ? null : html`<footer class=${'cfg-savebar' + (dirty ? ' dirty' : '')} role="region" aria-label="Сохранение настроек">
+        ${dirty ? html`<span class="cfg-save-state"><i class="cfg-dot"></i>Есть несохранённые изменения</span>
+          <button class="btn" disabled=${busy} onClick=${() => D.discard()}>Отменить</button>
+          <button class="btn primary" disabled=${busy} onClick=${save}>${busy ? 'Сохранение…' : 'Сохранить'}</button>`
+        : html`<span class="cfg-save-state"><${Icon} name="check" size=${14} />Все изменения сохранены</span>`}
+      </footer>`}
+    </main>
   </div>`;
 }
 
@@ -386,39 +387,34 @@ function ProjectGeneral({ p, owner, can }) {
       D.updateFolder(p.id, { icon: '', iconImage: 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(text))) });
     } catch (e) { toast('Не удалось загрузить SVG: ' + e.message, true); }
   };
-  return html`<div class="col" style="gap:16px">
-    <div class="set-group"><div class="set-row" style="align-items:flex-start;gap:16px">
-      <${ProjectTile} p=${p} size=${56} />
-      <div class="grow col" style="gap:12px;min-width:0"><${ProjectFields} p=${p} owner=${owner} /></div>
-    </div></div>
-    ${owner ? html`<div class="set-group"><div class="set-row" style="flex-wrap:wrap;gap:14px">
-      <div class="grow col" style="gap:6px;min-width:240px"><span class="drawer-label">Аватарка проекта</span>
-        <div class="space-icon-pick">${AVATARS.map((i) => html`<button type="button" aria-label=${i} class=${'space-icon' + (p.icon === i && !p.iconImage ? ' on' : '')} onClick=${() => D.updateFolder(p.id, { icon: i, iconImage: '' })}>${i}</button>`)}</div></div>
-      <div class="col" style="gap:8px;align-items:flex-start;flex:1 1 260px">
-        <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" onClick=${uploadSvg}><${Icon} name="upload" /> Загрузить SVG</button>
-          <button class="btn" onClick=${() => D.updateFolder(p.id, { icon: '', iconImage: '' })}>Вернуть букву проекта</button></div>
-        <span class="muted small">Эмодзи или свой SVG (до 64 КБ). Без аватарки — первая буква названия.</span></div>
-    </div></div>` : html`<span class="muted small">Основные настройки меняет Архитектор пространства</span>`}
-    ${can ? html`<div class="set-group"><div class="set-row">
-      <div class="grow"><div>Шаблон проекта</div><div>Новое изделие можно будет создать с его типами, таскфлоу, шаблонами задач, полями и правилами</div></div>
-      <${Toggle} on=${!!p.template} label="Шаблон проекта" onChange=${(v) => D.updateFolder(p.id, { template: v })} /></div></div>` : null}
-    ${owner ? html`<section class="project-danger"><div><strong>Удалить проект</strong><p class="muted small">Страницы и папки проекта будут удалены без возможности восстановления.</p></div>
-      <button class="btn danger-ghost" onClick=${async () => { D.discard(); if (await removeFolder(p)) open({ type: 'dashboard' }); }}>Удалить проект</button></section>` : null}
-  </div>`;
+  const letter = !p.icon && !p.iconImage;
+  return html`<${U.Group} label="Проект" flush>
+      <div class="cfg-identity"><${ProjectTile} p=${p} size=${48} /><div class="grow col" style="gap:12px;min-width:0"><${ProjectFields} p=${p} owner=${owner} /></div></div>
+    <//>
+    ${owner ? html`<${U.Group} label="Аватарка" hint="Эмодзи, свой SVG до 64 КБ или первая буква названия" flush
+        action=${html`<button class="btn small" onClick=${uploadSvg}><${Icon} name="upload" size=${13} />Загрузить SVG</button>`}>
+      <div class="space-icon-pick">
+        <button type="button" aria-label="Буква названия" title="Буква названия" class=${'space-icon cfg-letter' + (letter ? ' on' : '')} onClick=${() => D.updateFolder(p.id, { icon: '', iconImage: '' })}>${(p.name || '?').trim().charAt(0).toUpperCase()}</button>
+        ${AVATARS.map((i) => html`<button type="button" aria-label=${i} class=${'space-icon' + (p.icon === i && !p.iconImage ? ' on' : '')} onClick=${() => D.updateFolder(p.id, { icon: i, iconImage: '' })}>${i}</button>`)}
+      </div><//>` : html`<span class="muted small">Основные настройки меняет Архитектор пространства</span>`}
+    ${can ? html`<${U.Group} label="Шаблон"><${U.Row} icon="copy" title="Шаблон проекта" detail="Новые проекты можно будет создать с его типами, таскфлоу, полями и правилами">
+      <${Toggle} on=${!!p.template} label="Шаблон проекта" onChange=${(v) => D.updateFolder(p.id, { template: v })} /><//><//>` : null}
+    ${owner ? html`<${U.Group} label="Опасная зона" class="danger-zone"><${U.Row} icon="trash-2" tone="var(--red)" title="Удалить проект" detail="Страницы и папки проекта удалятся без возможности восстановления">
+      <button class="btn danger-ghost" onClick=${async () => { D.discard(); if (await removeFolder(p)) open({ type: 'dashboard' }); }}>Удалить проект</button><//><//>` : null}`;
 }
 
 const PROJECT_SECTIONS = [
-  { id: 'general', title: 'Основное', icon: 'settings', keys: ['name', 'code', 'icon', 'iconImage', 'template'], hint: 'Название, код задач и аватарка проекта.' },
-  { id: 'members', title: 'Участники и доступ', icon: 'users', hint: 'Роль действует во всём пространстве, права чтения и редактирования — только в этом проекте. Изменения доступа применяются сразу.' },
-  { id: 'types', title: 'Типы и правила', icon: 'layers', keys: ['types', 'customTypes', 'typeConfig', 'rules'] },
-  { id: 'roles', title: 'Роли', icon: 'user-round-check', keys: ['roles'], hint: 'Свои роли проекта и их участники. Роли включаются в таскфлоу: кто работает на этапе и кто выполняет переход.' },
-  { id: 'workflows', title: 'Таскфлоу', icon: 'waypoints', keys: ['workflows', 'statuses'] },
-  { id: 'templates', title: 'Шаблоны задач', icon: 'file-plus', keys: ['templates'] },
-  { id: 'fields', title: 'Поля', icon: 'sliders-horizontal', keys: ['fields'] },
-  { id: 'versions', title: 'Версии и категории', icon: 'bookmark', keys: ['versions', 'categories'] },
-  { id: 'attributes', title: 'Атрибуты', icon: 'scroll', keys: ['attributes'] },
-  { id: 'webhooks', title: 'Вебхуки', icon: 'send', keys: ['webhooks'], manager: true },
-  { id: 'invites', title: 'Приглашения по ссылке', icon: 'link', inviter: true, hint: 'Ссылки-приглашения в этот проект: кто открыл и что ответил.' },
+  { id: 'general', group: 'Проект', title: 'Основное', icon: 'settings', keys: ['name', 'code', 'icon', 'iconImage', 'template'], hint: 'Название, код задач и аватарка.' },
+  { id: 'members', group: 'Проект', title: 'Участники и доступ', icon: 'users', kw: 'роли права доступ', hint: 'Доступ к этому проекту. Изменения применяются сразу.' },
+  { id: 'invites', group: 'Проект', title: 'Приглашения по ссылке', icon: 'link', inviter: true, hint: 'Кто открыл ссылку и что ответил.' },
+  { id: 'types', group: 'Работа', title: 'Типы и правила', icon: 'layers', keys: ['types', 'customTypes', 'typeConfig', 'rules'], kw: 'сборник история задача ошибка подзадача обязательные поля', hint: 'Какие элементы ведутся в проекте и кто может их менять.' },
+  { id: 'workflows', group: 'Работа', title: 'Таскфлоу', icon: 'waypoints', keys: ['workflows', 'statuses'], kw: 'статусы этапы переходы жизненный цикл', hint: 'Этапы и переходы для каждого типа элементов.' },
+  { id: 'roles', group: 'Работа', title: 'Роли', icon: 'user-round-check', keys: ['roles'], hint: 'Кто работает на этапах таскфлоу и выполняет переходы.' },
+  { id: 'templates', group: 'Работа', title: 'Шаблоны задач', icon: 'file-plus', keys: ['templates'], hint: 'Заготовки, из которых создаются задачи.' },
+  { id: 'fields', group: 'Данные', title: 'Поля', icon: 'sliders-horizontal', keys: ['fields'], hint: 'Свои поля элементов проекта.' },
+  { id: 'versions', group: 'Данные', title: 'Версии и категории', icon: 'bookmark', keys: ['versions', 'categories'], kw: 'вехи гант', hint: 'Версии ПО, вехи и функциональные области.' },
+  { id: 'attributes', group: 'Данные', title: 'Атрибуты', icon: 'scroll', keys: ['attributes'], kw: 'заказчик стандарты паспорт', hint: 'Паспорт изделия: заказчик, исполнение, стандарты.' },
+  { id: 'webhooks', group: 'Интеграции', title: 'Вебхуки', icon: 'send', keys: ['webhooks'], manager: true, hint: 'Сообщения внешним системам о событиях задач.' },
 ];
 
 export function ProjectSettingsPage({ id, tab }) {
@@ -461,12 +457,17 @@ export const projectSettings = (id, tab) => open({ type: 'projectSettings', id, 
 function Projects({ s, owner }) {
   S.useData();
   const list = S.projects(s.id);
-  return html`<div class="col" style="gap:12px">
-    <div class="muted small">Проект — отдельная структура папок и страниц со своими задачами. Код задач делает их ключи уникальными: ${list[0]?.code || 'SYNT'}-1, ${list[0]?.code || 'SYNT'}-2…</div>
-    <div class="set-group">${list.map((p) => html`<${ProjectRow} key=${p.id + (p.code || '')} p=${p} owner=${owner} />`)}
-      ${!list.length ? html`<div class="set-row"><div class="muted">Проектов пока нет.</div></div>` : null}</div>
-    ${owner ? html`<div><button class="btn primary" onClick=${() => newProjectDialog(s.id)}><${Icon} name="plus" /> Новый проект</button></div>` : null}
-  </div>`;
+  return html`<${U.Group} label=${'Проекты · ' + list.length} hint=${`Код задач делает ключи уникальными: ${list[0]?.code || 'SYNT'}-1, ${list[0]?.code || 'SYNT'}-2…`}
+      action=${owner && list.length ? html`<button class="btn small" onClick=${() => newProjectDialog(s.id)}><${Icon} name="plus" size=${13} />Проект</button>` : null}>
+    ${list.map((p) => {
+      const pages = S.pagesOfProject(p.id).length, tasks = S.db.tasks.filter((t) => t.projectId === p.id).length;
+      return html`<${U.Row} key=${p.id + (p.code || '')} class="project-list-row" lead=${html`<${ProjectTile} p=${p} size=${28} />`} title=${p.name} label=${`Настройки проекта «${p.name}»`}
+        detail=${`${pages} ${plural(pages, 'страница', 'страницы', 'страниц')} · ${tasks} ${plural(tasks, 'задача', 'задачи', 'задач')}`} onClick=${() => projectSettings(p.id)}>
+        ${p.code ? html`<span class="proj-code">${p.code}</span>` : null}<//>`;
+    })}
+    ${!list.length ? html`<${U.Empty} icon="kanban" title="Проектов пока нет" text="Проект — отдельная структура папок и страниц со своими задачами."
+      action=${owner ? html`<button class="btn primary" onClick=${() => newProjectDialog(s.id)}><${Icon} name="plus" size=${14} />Новый проект</button>` : null} />` : null}
+  <//>`;
 }
 
 function Mcp({ s, owner }) {
@@ -477,32 +478,28 @@ function Mcp({ s, owner }) {
   const blockedPages = (m.pages || []).map((id) => S.page(id)).filter(Boolean);
   const candidates = S.db.pages.filter((p) => p.spaceId === s.id && !(m.pages || []).includes(p.id));
   const [pick, setPick] = useState('');
-  return html`<div class="col" style="gap:14px">
-    <div class="muted small">Запреты действуют на агентов всех участников пространства — Claude Code, Codex, Cursor и других MCP-клиентов.</div>
-    <div class="set-group"><div class="set-row"><div class="grow"><div>Доступ агентов к пространству</div><div>Выключите — и агенты не увидят здесь ничего</div></div>
-      <${Toggle} on=${!m.off} disabled=${!owner} onChange=${(v) => set({ off: !v })} /></div></div>
+  return html`<${U.Group} label="Доступ" hint="Действует на агентов всех участников: Claude Code, Codex, Cursor и другие">
+      <${U.Row} icon="waypoints" title="Доступ агентов к пространству" detail="Выключите — и агенты не увидят здесь ничего">
+        <${Toggle} on=${!m.off} disabled=${!owner} label="Доступ агентов к пространству" onChange=${(v) => set({ off: !v })} /><//>
+    <//>
     ${!m.off ? html`
-      <div class="drawer-label">Проекты</div>
-      <div class="set-group">${S.projects(s.id).map((p) => html`<div key=${p.id} class="set-row"><span class="ico"><${Icon} name="kanban" /></span>
-        <div class="grow"><div>${p.name}</div><div>${(m.projects || []).includes(p.id) ? 'Закрыт для агентов' : 'Открыт'}</div></div>
-        <${Toggle} on=${!(m.projects || []).includes(p.id)} disabled=${!owner} onChange=${(v) => toggleIn('projects', p.id, !v)} /></div>`)}
-        ${!S.projects(s.id).length ? html`<div class="set-row"><div class="muted">Проектов нет.</div></div>` : null}</div>
-      <div class="drawer-label">Закрытые страницы</div>
-      <div class="set-group">${blockedPages.map((p) => html`<div key=${p.id} class="set-row"><span class="ico">${p.icon || html`<${Icon} name="file-text" />`}</span>
-          <div class="grow ellipsis">${S.title(p)}</div>${owner ? html`<button class="btn small" onClick=${() => toggleIn('pages', p.id, false)}>Открыть</button>` : null}</div>`)}
-        ${owner ? html`<div class="set-row"><select class="select grow" value=${pick} onChange=${(e) => setPick(e.target.value)}>
+      <${U.Group} label="Проекты">${S.projects(s.id).map((p) => html`<${U.Row} key=${p.id} icon="kanban" title=${p.name} detail=${(m.projects || []).includes(p.id) ? 'Закрыт для агентов' : 'Открыт'}>
+          <${Toggle} on=${!(m.projects || []).includes(p.id)} disabled=${!owner} label=${'Агенты видят проект ' + p.name} onChange=${(v) => toggleIn('projects', p.id, !v)} /><//>`)}
+        ${!S.projects(s.id).length ? html`<${U.Empty} icon="kanban" title="Проектов нет" />` : null}<//>
+      <${U.Group} label="Закрытые страницы">${blockedPages.map((p) => html`<${U.Row} key=${p.id} lead=${p.icon || html`<${Icon} name="file-text" size=${16} />`} title=${S.title(p)}>
+          ${owner ? html`<button class="btn small" onClick=${() => toggleIn('pages', p.id, false)}>Открыть</button>` : null}<//>`)}
+        ${owner ? html`<div class="sr"><select class="select grow" value=${pick} aria-label="Страница, которую закрыть" onChange=${(e) => setPick(e.target.value)}>
             <option value="">Выберите страницу…</option>${candidates.map((p) => html`<option value=${p.id}>${S.title(p)}</option>`)}</select>
           <button class="btn" disabled=${!pick} onClick=${() => { toggleIn('pages', pick, true); setPick(''); }}>Закрыть</button></div>` : null}
-        ${!owner && !blockedPages.length ? html`<div class="set-row"><div class="muted">Нет.</div></div>` : null}</div>` : null}
-  </div>`;
+        ${!owner && !blockedPages.length ? html`<${U.Empty} icon="file-text" title="Нет закрытых страниц" />` : null}<//>` : null}`;
 }
 
 const SPACE_SECTIONS = [
-  { id: 'general', title: 'Общие', icon: 'settings', keys: ['name', 'icon', 'iconImage', 'type'], hint: 'Название, иконка и тип пространства.' },
-  { id: 'members', title: 'Участники', icon: 'users', hint: 'Приглашения, роли и доступ к проектам применяются сразу.' },
-  { id: 'invites', title: 'Приглашения по ссылке', icon: 'link', inviter: true, hint: 'Ссылки-приглашения в пространство и его проекты: кто открыл и что ответил.' },
-  { id: 'projects', title: 'Проекты', icon: 'kanban', hint: 'Откройте проект, чтобы настроить его типы, таскфлоу и шаблоны.' },
-  { id: 'mcp', title: 'Artifact MCP', icon: 'waypoints', keys: ['mcp'], hint: 'Что видят ИИ-агенты участников.' },
+  { id: 'general', group: 'Пространство', title: 'Общие', icon: 'settings', keys: ['name', 'icon', 'iconImage', 'type'], hint: 'Название, иконка и тип пространства.' },
+  { id: 'members', group: 'Пространство', title: 'Участники', icon: 'users', hint: 'Роли и доступ к проектам применяются сразу.' },
+  { id: 'invites', group: 'Пространство', title: 'Приглашения по ссылке', icon: 'link', inviter: true, hint: 'Кто открыл ссылку и что ответил.' },
+  { id: 'projects', group: 'Содержимое', title: 'Проекты', icon: 'kanban', hint: 'Откройте проект, чтобы настроить его типы, таскфлоу и шаблоны.' },
+  { id: 'mcp', group: 'Содержимое', title: 'Artifact MCP', icon: 'waypoints', keys: ['mcp'], hint: 'Что видят ИИ-агенты участников.' },
 ];
 
 export function SpaceSettingsPage({ id, tab }) {

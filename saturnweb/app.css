@@ -1796,7 +1796,7 @@ body { font-size: var(--text-base); }
 /* Встроенный в карточку редактор схемы. */
 .wf-editor.wf-embedded { height: calc(100dvh - 300px); min-height: 520px; }
 /* Открытый редактор схемы занимает всю ширину страницы настроек, а не колонку 1040px. */
-.cfg-content:has(.wf-card.open), .cfg-section-head:has(+ .cfg-content .wf-card.open) { max-width: none; }
+.cfg-content:has(.wf-card.open) { max-width: none; }
 @media (max-width: 760px) {
   .wf-card-meta { display: none; }
   .wf-card-preview { padding-left: 14px; }
@@ -1870,35 +1870,60 @@ body { font-size: var(--text-base); }
 }
 .tp-val .tp-text { font-size: var(--text-md); font-weight: 500; }
 
-/* Страницы настроек проекта и пространства: меню разделов слева и панель сохранения (src/spacesettings.js) */
-.cfg-page { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg); }
-.cfg-head { display: flex; align-items: center; gap: 12px; padding: 18px 28px; border-bottom: 1px solid var(--line); flex: none; }
-.cfg-head h1 { margin: 0; font-size: var(--text-2xl); font-weight: 600; line-height: 1.25; }
-.cfg-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 236px minmax(0, 1fr); }
-.cfg-nav { display: flex; flex-direction: column; gap: 2px; padding: 16px 12px; border-right: 1px solid var(--line); overflow: auto; }
-.cfg-nav-item { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border: 0; border-radius: var(--radius-lg); background: none; color: var(--muted); font: inherit; font-size: var(--text-base); text-align: left; cursor: pointer; min-width: 0; }
-.cfg-nav-item:hover { color: var(--ink); background: color-mix(in srgb, var(--muted) 10%, transparent); }
-.cfg-nav-item.on { color: var(--ink); font-weight: 500; background: color-mix(in srgb, var(--accent) 12%, transparent); }
-.cfg-nav-item.on svg { color: var(--accent); }
-.cfg-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
-.cfg-main { overflow: auto; padding: 24px 32px 40px; min-width: 0; }
-.cfg-section-head { max-width: 1040px; margin-bottom: 16px; }
-.cfg-section-head h2 { margin: 0 0 4px; font-size: var(--text-xl); font-weight: 600; }
-.cfg-section-head p { margin: 0; }
-.cfg-content { display: flex; flex-direction: column; gap: 16px; max-width: 1040px; }
-/* Единственная карточка раздела не повторяет заголовок страницы. */
-.cfg-content > .wi-set:only-child > h3 { display: none; }
-.cfg-savebar { display: flex; align-items: center; gap: 10px; padding: 12px 28px; border-top: 1px solid var(--line); background: var(--surface); flex: none; }
-.cfg-savebar.dirty { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
-@media (max-width: 760px) {
-  .cfg-head { padding: 12px 16px; }
-  .cfg-body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
-  .cfg-nav { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 8px 12px; }
-  .cfg-nav-item { flex: none; }
-  .cfg-main { padding: 16px; }
-  .cfg-savebar { padding: 10px 16px; }
+/* Настройки проекта и пространства — каркас настроек приложения (.setp-*), здесь только отличия. */
+.cfg-page .setp-search { margin-top: 2px; }
+.cfg-ident { display: flex; align-items: center; gap: 10px; margin: 8px 0 6px; padding: 8px 10px; border-radius: var(--radius-lg); }
+.cfg-ident-text { display: flex; flex-direction: column; min-width: 0; }
+.cfg-ident-text b { font-size: var(--text-base); font-weight: 600; }
+.cfg-ident-text span { font-size: var(--text-md); color: var(--muted); }
+.cfg-nav { display: flex; flex-direction: column; }
+.cfg-nav-item { position: relative; transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out); }
+.cfg-dot { width: 7px; height: 7px; border-radius: var(--radius-full); background: var(--accent); flex: none; }
+.cfg-main { display: flex; flex-direction: column; position: relative; }
+.cfg-inner { flex: 1 0 auto; width: 100%; box-sizing: border-box; padding-top: 44px; }
+.cfg-inner:has(.wf-card.open) { max-width: none; }
+.cfg-content { display: flex; flex-direction: column; gap: 20px; }
+/* Единственная секция раздела — её заголовок и пояснение уже в шапке страницы. */
+.cfg-content > .wi-set:only-child > h3, .cfg-content > .wi-set:only-child > p { display: none; }
+
+/* Плавающая панель сохранения: тихая строка «сохранено», с правками — приподнятая капсула с кнопками. */
+.cfg-savebar {
+  position: sticky; bottom: 16px; z-index: 5; align-self: center; display: flex; align-items: center; gap: 8px;
+  margin: 0 auto 16px; padding: 6px 8px 6px 14px; border: 1px solid transparent; border-radius: var(--radius-full);
+  color: var(--muted); font-size: var(--text-md);
+  transition: background-color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out), color var(--dur-2);
 }
-@media (max-width: 760px) { .cfg-savebar .muted { display: none; } }
+.cfg-savebar.dirty {
+  color: var(--ink); background: var(--popover); border-color: var(--line); box-shadow: var(--shadow);
+  animation: cfg-save-in var(--dur-3) var(--ease-out);
+}
+.cfg-save-state { display: inline-flex; align-items: center; gap: 8px; padding-right: 6px; white-space: nowrap; }
+.cfg-savebar:not(.dirty) { position: static; }
+.cfg-savebar:not(.dirty) .cfg-save-state { opacity: .8; }
+.cfg-savebar .btn { height: 32px; border-radius: var(--radius-full); }
+@keyframes cfg-save-in { from { opacity: 0; transform: translateY(10px) scale(.97); } }
+
+/* Содержимое разделов — в духе строк настроек приложения: без заглавных подписей и лишних рамок. */
+.cfg-page .drawer-label { text-transform: none; letter-spacing: 0; font-size: var(--text-md); font-weight: 500; color: var(--muted); }
+.cfg-page .wi-set { gap: 12px; padding: 0; border: 0; border-radius: 0; background: none; }
+.cfg-page .wi-set h3 { padding-bottom: 12px; border-bottom: 1px solid var(--border); font-size: var(--text-lg); font-weight: 600; }
+.cfg-page .wi-set > p { margin-top: -4px; font-size: var(--text-md); }
+.cfg-page .wi-kind-tag { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.cfg-page .wi-type-card { border-radius: var(--radius-2xl); background: var(--surface); transition: box-shadow var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out), opacity var(--dur-2); }
+.cfg-page .wi-type-card:hover { box-shadow: var(--shadow-sm); }
+.cfg-page .set-row .grow > div:first-child { font-size: var(--text-base); font-weight: 500; }
+.cfg-page .set-row .grow > div + div { font-size: var(--text-md); color: var(--muted); }
+.cfg-page .set-group { margin-bottom: 0; }
+.cfg-page .project-danger, .cfg-page .danger-zone { border-top: 0; }
+.cfg-identity { align-items: flex-start !important; }
+.cfg-avatar-pick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.cfg-letter { font-weight: 700; color: var(--muted); }
+@media (max-width: 760px) {
+  .cfg-ident { display: none; }
+  .cfg-nav { flex-direction: row; }
+  .cfg-inner { padding-top: 20px; }
+  .cfg-savebar { bottom: 10px; }
+}
 
 /* Hide native scrollbars without disabling wheel, touch or keyboard scrolling. */
 * { scrollbar-width: none; }
@@ -3528,3 +3553,151 @@ a.mira-source { color: var(--foreground); text-decoration: none; }
 @keyframes la-in { from { opacity: 0; transform: translateY(8px) scale(.97); } }
 @keyframes la-busy { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
 @media (prefers-reduced-motion: reduce) { .la, .la-dot, .la-bar.busy i { animation: none; } }
+
+/* ═════ Настройки: группы и строки (рецепт BoardUI на наших токенах, src/settingsui.js) ═════ */
+.sg { display: flex; flex-direction: column; gap: 8px; }
+.sg + .sg { margin-top: 12px; }
+.sg-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; min-height: 28px; padding: 0 4px 0 12px; }
+.sg-title { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.sg-label { font-size: var(--text-md); font-weight: 500; color: var(--muted); }
+.sg-hint { font-size: var(--text-sm); color: var(--faint); }
+.sg-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.sg-actions .btn { height: 28px; gap: 5px; }
+.sg-card { display: flex; flex-direction: column; padding-left: 14px; border: 1px solid var(--line); border-radius: var(--radius-2xl); background: var(--surface); }
+.sg-card.flush { padding: 12px 14px; }
+.sr { position: relative; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); outline: 0; }
+.sr:last-child { border-bottom: 0; }
+.sr-click { cursor: pointer; }
+.sr-click::before { content: ""; position: absolute; inset: 3px 4px 3px -10px; border-radius: var(--radius-lg); background: transparent; transition: background-color var(--dur-1) var(--ease-out); z-index: 0; }
+.sr-click:hover::before { background: var(--hover); }
+.sr-click:focus-visible::before { box-shadow: 0 0 0 2px var(--ring); }
+.sr > * { position: relative; z-index: 1; }
+.sr-lead { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--radius-lg); color: var(--tc, var(--muted)); background: color-mix(in srgb, var(--tc, var(--muted)) 12%, transparent); }
+.sr-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sr-title { font-size: var(--text-base); font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }
+.sr-detail { font-size: var(--text-md); color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
+.sr-ctl { flex: none; display: flex; align-items: center; gap: 8px; }
+.sr-ctl .select, .sr-ctl .input { height: 30px; width: auto; min-width: 0; }
+.sr-chev { flex: none; color: var(--faint); transition: transform var(--dur-2) var(--ease-out), color var(--dur-1); }
+.sr-click:hover .sr-chev { color: var(--muted); transform: translateX(2px); }
+.sr .wi-flow { margin-top: 2px; }
+.sr-meta { font-size: var(--text-md); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sr-pill { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: var(--radius-full); font-size: var(--text-sm); font-weight: 500; color: var(--muted); background: var(--secondary); white-space: nowrap; }
+.sr-pill.ok { color: var(--green); background: color-mix(in srgb, var(--green) 12%, transparent); }
+.sr-pill.warn { color: var(--orange); background: color-mix(in srgb, var(--orange) 14%, transparent); }
+.sr-pill i { width: 6px; height: 6px; border-radius: var(--radius-full); background: currentColor; }
+.sg-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 28px 24px 26px 10px; text-align: center; }
+.sg-empty b { font-size: var(--text-base); font-weight: 500; }
+.sg-empty span:not(.sg-empty-ic) { max-width: 380px; font-size: var(--text-md); color: var(--muted); }
+.sg-empty .btn { margin-top: 8px; }
+.sg-empty-ic { width: 40px; height: 40px; display: grid; place-items: center; margin-bottom: 4px; border-radius: var(--radius-xl); color: var(--muted); background: var(--secondary); }
+.sg-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+/* Боковая панель (Drawer BoardUI) */
+.modal-back.back-sheet { justify-content: flex-end; align-items: stretch; padding: 8px; }
+.modal.sheet { width: min(var(--sheet-w, 460px), 100%); max-height: none; height: 100%; border-radius: var(--radius-2xl); animation: none; }
+.sheet-in { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.sheet-head { display: flex; align-items: center; gap: 10px; padding: 16px 14px 12px 20px; border-bottom: 1px solid var(--line); }
+.sheet-head h2 { flex: 1; margin: 0; font-size: var(--text-lg); font-weight: 600; overflow-wrap: anywhere; }
+.sheet-body { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 20px 24px; display: flex; flex-direction: column; gap: 18px; }
+.sheet-foot { display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); }
+.sheet-foot .grow { flex: 1; }
+.sf { display: flex; flex-direction: column; gap: 6px; }
+.sf-label { font-size: var(--text-md); font-weight: 500; color: var(--ink); }
+.sf-hint { font-size: var(--text-sm); color: var(--muted); }
+.sf-switch { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-xl); transition: background-color var(--dur-1); }
+.sf-switch:hover { background: var(--hover); }
+.sf-checks { display: flex; flex-wrap: wrap; gap: 6px; }
+.sf-check { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius-full); font-size: var(--text-md); cursor: pointer; transition: background-color var(--dur-1), border-color var(--dur-1); }
+.sf-check:hover { background: var(--hover); }
+.sf-check.on { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.sf-check input { margin: 0; }
+.sf-danger { margin-top: auto; padding-top: 8px; }
+@media (max-width: 760px) {
+  .modal-back.back-sheet { padding: 0; }
+  .modal.sheet { border-radius: 0; }
+  .sr { flex-wrap: wrap; }
+  .sr-ctl { margin-left: 44px; }
+}
+
+.sr-initial { width: 100%; height: 100%; display: grid; place-items: center; font-weight: 600; font-size: var(--text-md); color: var(--ink); }
+.sr-role { color: var(--ink); }
+.sr.sr-sub { display: block; padding: 4px 12px 14px 44px; }
+.cfg-identity { display: flex; align-items: flex-start; gap: 14px; }
+.sg-card.flush .space-icon-pick { display: flex; flex-wrap: wrap; gap: 6px; }
+.sg-card.flush .invite-box { margin: 0; padding: 0; border: 0; background: none; }
+.danger-zone .sg-label { color: var(--red); }
+.wf-row .sr-detail { display: flex; flex-direction: column; gap: 6px; }
+.wi-attr-input { width: 280px !important; }
+.role-sheet-list { padding-left: 12px; }
+
+/* ═════ Редактор таскфлоу во всю страницу (BoardUI: шапка-тулбар, выезжающий инспектор, segmented control) ═════ */
+.modal-back.back-wf-modal { padding: 8px; }
+.modal.wf-modal { width: 100%; height: 100%; max-height: none; border-radius: var(--radius-2xl); }
+.wf-top { position: absolute; z-index: 4; top: 0; left: 0; right: 0; display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; height: 56px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.wf-head-ic { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: var(--radius-lg); color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.wf-top .wf-name { width: 260px; height: 32px; padding: 0 8px; border: 1px solid transparent; border-radius: var(--radius-md); background: transparent; color: var(--ink); font: 600 var(--text-lg) var(--sans); outline: 0; transition: border-color var(--dur-1), background-color var(--dur-1); }
+.wf-top .wf-name:hover { background: var(--hover); }
+.wf-top .wf-name:focus { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); background: var(--surface); }
+.wf-tools { display: flex; align-items: center; gap: 2px; height: 34px; padding: 0 3px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--bg); }
+.wf-tools .icon-btn { width: 28px; height: 28px; }
+.wf-tools .wf-sep { height: 16px; margin: 0 3px; }
+.wf-zoom { height: 28px; min-width: 48px; padding: 0 4px; border: 0; border-radius: var(--radius-md); background: none; color: var(--muted); font: 500 var(--text-md) var(--sans); font-variant-numeric: tabular-nums; cursor: pointer; }
+.wf-zoom:hover { background: var(--hover); color: var(--ink); }
+.wf-editor:not(.wf-embedded) .wf-canvas { top: 56px; }
+.wf-editor .wf-float { border: 1px solid var(--line); border-radius: var(--radius-xl); box-shadow: var(--shadow-sm); }
+.wf-inspector { top: 68px; bottom: 84px; animation: wf-insp-in var(--dur-3) var(--ease-out); padding-top: 18px; }
+.wf-insp-close { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; }
+@keyframes wf-insp-in { from { opacity: 0; transform: translateX(16px); } }
+.wf-help-pop { display: flex; flex-direction: column; gap: 6px; }
+.wf-help-pop p { margin: 0; }
+.wf-dock { bottom: 14px; }
+/* Segmented control с «бегунком», как у BoardUI: выбранная половина подсвечивается сдвигом подложки. */
+.wf-seg.seg-thumb { position: relative; display: grid; grid-template-columns: 1fr 1fr; }
+.wf-seg.seg-thumb button { position: relative; z-index: 1; justify-content: center; background: none !important; box-shadow: none !important; transition: color var(--dur-2) var(--ease-out); }
+.wf-seg.seg-thumb button.on { color: var(--foreground); }
+.seg-knob { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 5px); border-radius: var(--radius-sm); background: var(--card); box-shadow: var(--shadow-2xs), 0 0 0 1px color-mix(in srgb, var(--foreground) 6%, transparent); transition: transform var(--dur-2) var(--ease-out); }
+.wf-seg.seg-thumb.second .seg-knob { transform: translateX(calc(100% + 2px)); }
+@media (max-width: 760px) {
+  .wf-top { flex-wrap: wrap; height: auto; padding: 8px; }
+  .wf-top .wf-name { width: 140px; }
+  .wf-editor:not(.wf-embedded) .wf-canvas { top: 96px; }
+  .wf-inspector { top: auto; }
+}
+.sg-card.flush .space-icon-pick { margin: 0; }
+/* В настройках уведомления поднимаются над строкой сохранения, чтобы не перекрывать её. */
+body:has(.cfg-page) .toasts { bottom: 72px; }
+.wf-inspector .drawer-label { margin-top: 6px; text-transform: none; letter-spacing: 0; font-size: var(--text-md); font-weight: 500; color: var(--muted); }
+.wf-inspector .drawer-label:first-of-type { margin-top: 0; }
+
+/* ═════ Ещё компоненты BoardUI ═════ */
+/* Tooltip: белая карточка в тонкой рамке со стрелкой, до 240px; появляется затуханием со сдвигом к якорю. */
+.ds-tip {
+  position: fixed; z-index: 3000; max-width: 240px; padding: 6px 10px; pointer-events: none; user-select: none;
+  border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--popover); color: var(--foreground);
+  font-size: var(--text-sm); font-weight: 500; line-height: 1.35; box-shadow: var(--shadow-sm);
+  opacity: 0; transform: translateY(3px); transition: opacity var(--dur-1) var(--ease-out), transform var(--dur-2) var(--ease-out);
+}
+.ds-tip.below { transform: translateY(-3px); }
+.ds-tip.on { opacity: 1; transform: none; }
+.ds-tip i { position: absolute; left: var(--caret, 50%); bottom: -5px; width: 8px; height: 8px; margin-left: -4px; transform: rotate(45deg);
+  background: var(--popover); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.ds-tip.below i { bottom: auto; top: -5px; transform: rotate(225deg); }
+
+/* Kbd: пилюля с полужирной подписью клавиши. */
+kbd, .kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-full);
+  background: var(--secondary); color: var(--muted); font: 600 var(--text-xs) var(--sans); letter-spacing: 0; white-space: nowrap; box-shadow: none; border: 0; }
+
+/* Spinner: бледное кольцо-дорожка и бегущая дуга цвета текста. */
+.spinner { border-color: color-mix(in srgb, currentColor 15%, transparent); border-top-color: currentColor; animation-duration: .9s; }
+
+/* Search Field: пилюля; крестик очистки проявляется масштабом. */
+.field.search-field { border-radius: var(--radius-full); padding: 0 6px 0 12px; }
+.field.search-field input::-webkit-search-cancel-button { display: none; }
+.sf-clear { width: 20px; height: 20px; flex: none; border-radius: var(--radius-full); background: var(--secondary); opacity: 0; transform: scale(.6); pointer-events: none;
+  transition: opacity var(--dur-1) var(--ease-out), transform var(--dur-2) var(--ease-out); }
+.sf-clear.on { opacity: 1; transform: none; pointer-events: auto; }
+
+/* Status Dot: точка с мягким ореолом своего цвета. */
+.sr-pill i, .status-dot { box-shadow: 0 0 0 2.5px color-mix(in srgb, currentColor 22%, transparent); }
+@media (prefers-reduced-motion: reduce) { .ds-tip, .sf-clear { transition: none; } }

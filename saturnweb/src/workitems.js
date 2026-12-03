@@ -7,6 +7,7 @@ import * as S from './store.js';
 import { confirmBox, html, Icon, menu, popover, promptBox, toast, Toggle } from './ui.js';
 import * as WF from './workflows.js';
 import * as D from './settingsdraft.js';
+import * as U from './settingsui.js';
 
 // MARK: - Справочники
 
@@ -673,9 +674,20 @@ export function TableView({ tasks, project, space, onOpen, readOnly }) {
 }
 
 // MARK: - Настройки проекта
+// Разделы собраны из групп и строк (settingsui.js): список объектов, а их правка — в боковой панели справа.
 
 const list = (v) => (Array.isArray(v) ? v : []);
-const Section = ({ title, hint, children }) => html`<section class="wi-set"><h3>${title}</h3>${hint ? html`<p class="muted small">${hint}</p>` : null}${children}</section>`;
+const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? b : c; };
+const FIELD_ICONS = { text: 'type', number: 'hash', date: 'calendar', list: 'list', multi: 'list-checks', user: 'user' };
+const VERSION_STATUS = { open: ['Открыта', 'ok'], locked: ['Заблокирована', 'warn'], closed: ['Закрыта', ''] };
+/** Кнопка «+ Что-то» в заголовке группы. */
+const AddBtn = ({ onClick, children }) => html`<button class="btn small" onClick=${onClick}><${Icon} name="plus" size=${13} />${children}</button>`;
+/** Флажок-«таблетка» для наборов значений в боковой панели. */
+const Check = ({ on, label, disabled, onChange, aria }) => html`<label class=${'sf-check' + (on ? ' on' : '')}>
+  <input type="checkbox" checked=${on} disabled=${disabled} aria-label=${aria || label} onChange=${(e) => onChange(e.target.checked)} />${label}</label>`;
+
+/** Цепочка статусов таскфлоу типа — одной строкой. */
+const FlowLine = ({ type, p }) => html`<span class="wi-flow">${statusesOfType(type, p).map((st, i) => html`${i ? html`<span class="faint">→</span>` : null}<span class="wi-status"><span class="board-dot" style=${{ background: statusColor(st, p) }}></span>${statusTitle(st, type, p)}</span>`)}</span>`;
 
 /** Атрибуты проекта: заказчик, вариант исполнения, применимые стандарты. */
 export function Attributes({ p, can }) {
@@ -683,133 +695,169 @@ export function Attributes({ p, can }) {
   const save = (patch) => D.updateFolder(p.id, { attributes: { customer: '', variant: '', description: '', standards: [], ...a, ...patch } });
   const [std, setStd] = useState('');
   const addStd = () => { const v = std.trim(); if (v && !list(a.standards).includes(v)) save({ standards: [...list(a.standards), v] }); setStd(''); };
-  const text = (key, label, ph) => html`<label class="col wi-attr"><span class="drawer-label">${label}</span>
-    <input class="input" disabled=${!can} defaultValue=${a[key] || ''} key=${a[key] || ''} placeholder=${ph} aria-label=${label}
-      onBlur=${(e) => { const v = e.target.value.trim(); if (v !== (a[key] || '')) save({ [key]: v }); }} onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); }} /></label>`;
-  return html`<${Section} title="Атрибуты проекта" hint="Паспорт изделия: виден в настройках и экспортах; состав стандартов — свой у каждого проекта.">
-    <div class="wi-attrs">${text('customer', 'Заказчик', 'Например, «Россети»')}${text('variant', 'Вариант исполнения', 'Например, «трёхфазный, RS-485»')}</div>
-    <div class="col" style="gap:6px"><span class="drawer-label">Применимые стандарты</span>
-      <div class="drawer-tags">${list(a.standards).map((s) => html`<span key=${s} class=${'tag-chip' + (can ? ' as-btn' : '')} onClick=${can ? () => save({ standards: list(a.standards).filter((x) => x !== s) }) : null} title=${can ? 'Убрать' : s}>${s}${can ? html`<${Icon} name="x" size=${9} />` : null}</span>`)}
+  const text = (key, label, detail, ph) => html`<${U.Row} title=${label} detail=${detail}>
+    <input class="input wi-attr-input" disabled=${!can} defaultValue=${a[key] || ''} key=${a[key] || ''} placeholder=${ph} aria-label=${label}
+      onBlur=${(e) => { const v = e.target.value.trim(); if (v !== (a[key] || '')) save({ [key]: v }); }} onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); }} /><//>`;
+  return html`<${U.Group} label="Паспорт изделия">
+      ${text('customer', 'Заказчик', 'Для кого делается изделие', 'Например, «Россети»')}
+      ${text('variant', 'Вариант исполнения', 'Модификация или комплектация', 'Например, «трёхфазный, RS-485»')}
+    <//>
+    <${U.Group} label="Применимые стандарты" hint="Нажмите на стандарт, чтобы убрать его" flush>
+      <div class="sg-chips">${list(a.standards).map((s) => html`<span key=${s} class=${'tag-chip' + (can ? ' as-btn' : '')} onClick=${can ? () => save({ standards: list(a.standards).filter((x) => x !== s) }) : null} title=${can ? 'Убрать' : s}>${s}${can ? html`<${Icon} name="x" size=${9} />` : null}</span>`)}
         ${can ? html`<input class="drawer-tag-input" value=${std} placeholder="ГОСТ, IEC… Enter — добавить" aria-label="Новый стандарт" onInput=${(e) => setStd(e.target.value)} onKeyDown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); addStd(); } }} />` : null}
-        ${!can && !list(a.standards).length ? html`<span class="faint">Не заданы</span>` : null}</div></div>
-  <//>`;
+        ${!can && !list(a.standards).length ? html`<span class="faint">Не заданы</span>` : null}</div>
+    <//>`;
 }
 
-/** Обязательные поля типа и ограничение создания — раскрывающийся блок, чтобы карточка типа оставалась компактной. */
-function TypeReqPanel({ id, can, cur, restricted, restrictedTypes, onToggleReq, onToggleRestricted }) {
-  const [open, setOpen] = useState(false);
-  const names = cur.map((k) => BUILTIN[k]).filter(Boolean);
-  return html`<div class="wi-req">
-    <button type="button" class="wi-req-toggle" aria-expanded=${open} onClick=${() => setOpen(!open)}>
-      <${Icon} name="chevron-down" size=${13} class="wf-chev" />
-      <span>Обязательные поля</span>${cur.length ? html`<span class="wi-req-count">${cur.length}</span>` : null}
-      <span class="muted small grow wi-req-summary">${names.join(', ') || 'Не заданы'}</span>
-    </button>
-    ${open ? html`<div class="wi-req-panel">
-      <div class="wi-req-list">
-        ${Object.entries(BUILTIN).map(([k, label]) => html`<label key=${k} class=${'wi-req-chip' + (cur.includes(k) ? ' on' : '')}>
-          <input type="checkbox" disabled=${!can} checked=${cur.includes(k)} aria-label=${'Обязательное поле: ' + label} onChange=${() => onToggleReq(id, k)} /> ${label}</label>`)}
-      </div>
-      <label class="wi-check small"><input type="checkbox" disabled=${!can} checked=${restricted}
-        onChange=${(e) => onToggleRestricted(e.target.checked ? [...restrictedTypes, id] : restrictedTypes.filter((x) => x !== id))} />
-        Создают только Архитектор и Модераторы</label>
-    </div>` : null}
-  </div>`;
+// MARK: Типы и правила
+
+/** Боковая панель типа: включён ли он, таскфлоу, обязательные поля и кто создаёт; у своего типа — название, значок, цвет. */
+function TypeSheet({ pid, type, can, close }) {
+  D.useDraft(); S.useData();
+  const p = D.folder(pid);
+  if (!p) return null;
+  const m = typeMeta(type, p);
+  const custom = customType(p, type);
+  const types = enabledTypes(p), cfg = p.typeConfig || {}, rules = p.rules || {};
+  const cur = list(cfg[type]?.required);
+  const restricted = list(rules.restrictedTypes);
+  const toggleType = (on) => {
+    const next = on ? [...types, type] : types.filter((x) => x !== type);
+    if (!next.length) return toast('Нужен хотя бы один тип', true);
+    D.updateFolder(pid, { types: allTypes(p).filter((x) => next.includes(x)) });
+  };
+  const toggleReq = (key, on) => D.updateFolder(pid, { typeConfig: { ...cfg, [type]: { ...cfg[type], required: on ? [...cur, key] : cur.filter((x) => x !== key) } } });
+  const setRestricted = (on) => D.updateFolder(pid, { rules: { statusOwnerOnly: false, approveModerators: false, editCreatorOnly: false, ...rules, restrictedTypes: on ? [...restricted, type] : restricted.filter((x) => x !== type) } });
+  const patch = (d) => D.updateFolder(pid, { customTypes: list(p.customTypes).map((x) => (x.id === type ? { ...x, ...d } : x)) });
+  return html`
+    ${custom ? html`<${U.Field} label="Название"><div class="row" style="gap:8px">
+        <button class="wf-type-icon" style=${{ '--tc': custom.color }} disabled=${!can} title="Сменить значок" aria-label="Сменить значок типа" onClick=${(e) => WF.pickIcon(e.currentTarget, custom.icon, (icon) => patch({ icon }))}><${Icon} name=${custom.icon} size=${15} /></button>
+        <input class="input grow" disabled=${!can} defaultValue=${custom.name} key=${custom.name} aria-label="Название типа" maxlength="60" onBlur=${(e) => { const v = e.target.value.trim(); if (v && v !== custom.name) patch({ name: v }); }} onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); }} /></div><//>
+      <${U.Field} label="Цвет"><div class="wf-swatches">${COLORS.map((c) => html`<button key=${c} disabled=${!can} class=${'wf-swatch' + (custom.color === c ? ' on' : '')} style=${{ background: c }} aria-label=${'Цвет ' + c} onClick=${() => patch({ color: c })}></button>`)}</div><//>` : null}
+    <${U.SwitchRow} title="Тип включён" detail=${m.custom ? 'Свой тип проекта' : 'Системный тип — одинаков во всех проектах'}>
+      <${Toggle} on=${types.includes(type)} disabled=${!can} label=${'Тип ' + m.title} onChange=${toggleType} /><//>
+    <${U.Field} label="Таскфлоу" hint="Статусы и переходы, по которым идут элементы этого типа."><${WF.WorkflowPick} p=${p} type=${type} can=${can} bare /><${FlowLine} type=${type} p=${p} /><//>
+    <${U.Field} label="Обязательные поля" hint="Проверяются при создании элемента и при попытке очистить поле.">
+      <div class="sf-checks">${Object.entries(BUILTIN).map(([k, label]) => html`<${Check} key=${k} on=${cur.includes(k)} label=${label} aria=${'Обязательное поле: ' + label} disabled=${!can} onChange=${(on) => toggleReq(k, on)} />`)}</div><//>
+    <${U.SwitchRow} title="Создают только Архитектор и Модераторы" detail="Остальные участники не смогут создавать элементы этого типа">
+      <${Toggle} on=${restricted.includes(type)} disabled=${!can} label="Создают только Архитектор и Модераторы" onChange=${setRestricted} /><//>
+    ${custom && can ? html`<div class="sf-danger"><button class="btn danger-ghost" onClick=${async () => {
+      const n = S.db.tasks.filter((x) => x.projectId === pid && x.type === type).length;
+      if (n) return toast(`Тип используют элементы (${n}) — сначала смените им тип`, true);
+      if (!(await confirmBox('Удалить тип?', `Тип «${custom.name}» исчезнет из проекта.`))) return;
+      D.updateFolder(pid, { customTypes: list(p.customTypes).filter((x) => x.id !== type), types: list(p.types).filter((x) => x !== type), templates: list(p.templates).filter((x) => x.type !== type) });
+      close();
+    }}><${Icon} name="trash-2" size=${14} />Удалить тип</button></div>` : null}`;
 }
+const openType = (p, type, can) => U.sheet(typeMeta(type, p).title, (close) => html`<${TypeSheet} pid=${p.id} type=${type} can=${can} close=${close} />`);
 
 export function TypesAndRules({ p, can }) {
-  const known = allTypes(p);
   const types = enabledTypes(p);
   const cfg = p.typeConfig || {};
   const rules = p.rules || {};
   const toggleType = (id) => {
     const next = types.includes(id) ? types.filter((x) => x !== id) : [...types, id];
     if (!next.length) return toast('Нужен хотя бы один тип', true);
-    D.updateFolder(p.id, { types: known.filter((x) => next.includes(x)) });
-  };
-  const toggleReq = (type, key) => {
-    const cur = list(cfg[type]?.required);
-    D.updateFolder(p.id, { typeConfig: { ...cfg, [type]: { ...cfg[type], required: cur.includes(key) ? cur.filter((x) => x !== key) : [...cur, key] } } });
+    D.updateFolder(p.id, { types: allTypes(p).filter((x) => next.includes(x)) });
   };
   const rule = (key, value) => D.updateFolder(p.id, { rules: { statusOwnerOnly: false, approveModerators: false, editCreatorOnly: false, restrictedTypes: [], ...rules, [key]: value } });
-
-  const details = (id) => html`
-    <div class="wi-type-flow">
-      <div class="wi-flow">${statusesOfType(id, p).map((st, i) => html`${i ? html`<span class="faint">→</span>` : null}<span class="wi-status"><span class="board-dot" style=${{ background: statusColor(st, p) }}></span>${statusTitle(st, id, p)}</span>`)}</div>
-      <${WF.WorkflowPick} p=${p} type=${id} can=${can} />
-    </div>
-    ${types.includes(id) ? html`<${TypeReqPanel} id=${id} can=${can} cur=${list(cfg[id]?.required)} restricted=${list(rules.restrictedTypes).includes(id)}
-      restrictedTypes=${list(rules.restrictedTypes)} onToggleReq=${toggleReq} onToggleRestricted=${(v) => rule('restrictedTypes', v)} />` : null}`;
-
-  return html`<${Section} title="Типы элементов и жизненный цикл" hint="Системные типы одинаковы во всех проектах, свои типы — пользовательские: им задают название, значок и цвет. Пользовательские типы относятся к обычному ярусу иерархии: их элементы входят в истории и могут включать подзадачи. Иерархия: Сборник → История → Задача/Ошибка → Подзадача. У каждого типа — свой таскфлоу: встроенный цикл или схема из блоков. Обязательные поля проверяются при создании элемента и при попытке их очистить.">
-    <div class="wi-types">${TYPE_IDS.map((id) => html`<div key=${id} class=${'wi-type-card' + (types.includes(id) ? ' on' : '')}>
-      <div class="wi-type-id">
-        <label class="wi-check wi-type-title"><input type="checkbox" disabled=${!can} checked=${types.includes(id)} onChange=${() => toggleType(id)} aria-label=${'Тип ' + TYPES[id].title} />
-          <${TypeBadge} type=${id} label /></label>
-        <span class="wi-kind-tag">Системный</span>
-      </div>
-      <div class="wi-type-body">${details(id)}</div>
-    </div>`)}
-    ${list(p.customTypes).map((t) => html`<${WF.CustomTypeCard} key=${t.id} p=${p} t=${t} can=${can} enabled=${types.includes(t.id)} onToggle=${() => toggleType(t.id)}>${details(t.id)}<//>`)}</div>
-    ${can ? html`<div><button class="btn" onClick=${(e) => WF.addCustomType(p, e.currentTarget)}><${Icon} name="plus" size=${14} /> Свой тип</button></div>` : null}
-    <div class="drawer-label">Правила проекта</div>
-    <div class="set-group">
-      <div class="set-row"><div class="grow"><div>Статус меняет только владелец элемента</div><div>Исполнитель (а без него — автор), Архитектор или Модератор</div></div>
-        <${Toggle} on=${!!rules.statusOwnerOnly} label="Статус меняет только владелец элемента" disabled=${!can} onChange=${(v) => rule('statusOwnerOnly', v)} /></div>
-      <div class="set-row"><div class="grow"><div>Подтверждают и закрывают элементы только Архитектор и Модераторы</div><div>Не распространяется на обычные задачи</div></div>
-        <${Toggle} on=${!!rules.approveModerators} label="Подтверждают и закрывают только Архитектор и Модераторы" disabled=${!can} onChange=${(v) => rule('approveModerators', v)} /></div>
-      <div class="set-row"><div class="grow"><div>Редактирует только автор элемента</div><div>Остальные участники видят элемент, но не могут его менять; исключение — Архитектор и Модераторы</div></div>
-        <${Toggle} on=${!!rules.editCreatorOnly} label="Редактирует только автор элемента" disabled=${!can} onChange=${(v) => rule('editCreatorOnly', v)} /></div>
-    </div>
-  <//>`;
+  const detail = (id) => {
+    const w = list(p.workflows).find((x) => x.id === (customType(p, id)?.workflow || cfg[id]?.workflow));
+    const req = list(cfg[id]?.required).length;
+    return [w ? `Таскфлоу «${w.name}»` : 'Встроенный цикл', `${statusesOfType(id, p).length} ${plural(statusesOfType(id, p).length, 'статус', 'статуса', 'статусов')}`, req ? `обязательных полей: ${req}` : ''].filter(Boolean).join(' · ');
+  };
+  const typeRow = (id) => { const m = typeMeta(id, p); return html`<${U.Row} key=${id} icon=${m.icon} tone=${m.color} title=${m.title} label=${'Настроить тип ' + m.title}
+      detail=${(m.custom ? 'Свой тип · ' : '') + detail(id)} onClick=${() => openType(p, id, can)}>
+      <${Toggle} on=${types.includes(id)} disabled=${!can} label=${'Тип ' + m.title} onChange=${() => toggleType(id)} /><//>`; };
+  const ruleRow = (key, title, detailText) => html`<${U.Row} title=${title} detail=${detailText}><${Toggle} on=${!!rules[key]} label=${title} disabled=${!can} onChange=${(v) => rule(key, v)} /><//>`;
+  return html`<${U.Group} label="Типы элементов" hint="Сборник → История → Задача / Ошибка → Подзадача"
+      action=${can ? html`<${AddBtn} onClick=${(e) => WF.addCustomType(p, e.currentTarget)}>Свой тип<//>` : null}>
+      ${TYPE_IDS.map(typeRow)}${list(p.customTypes).map((t) => typeRow(t.id))}
+    <//>
+    <${U.Group} label="Правила проекта">
+      ${ruleRow('statusOwnerOnly', 'Статус меняет только владелец элемента', 'Исполнитель (а без него — автор), Архитектор или Модератор')}
+      ${ruleRow('approveModerators', 'Подтверждают и закрывают только Архитектор и Модераторы', 'Не распространяется на обычные задачи')}
+      ${ruleRow('editCreatorOnly', 'Редактирует только автор элемента', 'Остальные видят элемент, но не меняют; кроме Архитектора и Модераторов')}
+    <//>`;
 }
+
+// MARK: Поля
+
+function FieldSheet({ pid, id, can, close }) {
+  D.useDraft();
+  const p = D.folder(pid);
+  const fields = list(p?.fields);
+  const f = fields.find((x) => x.id === id);
+  if (!f) return html`<p class="muted">Поле удалено.</p>`;
+  const patch = (d) => D.updateFolder(pid, { fields: fields.map((x) => (x.id === id ? { ...x, ...d } : x)) });
+  const toggleTypeOf = (t, on) => patch({ types: on ? [...list(f.types), t] : list(f.types).filter((x) => x !== t) });
+  return html`
+    <${U.Field} label="Название"><input class="input" disabled=${!can} defaultValue=${f.name} key=${f.name} aria-label="Название поля" onBlur=${(e) => { const v = e.target.value.trim(); if (v && v !== f.name) patch({ name: v }); }} onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); }} /><//>
+    <${U.Field} label="Вид"><select class="select" disabled=${!can} value=${f.kind} aria-label="Вид поля" onChange=${(e) => patch({ kind: e.target.value, options: ['list', 'multi'].includes(e.target.value) ? (f.options?.length ? f.options : ['Вариант 1']) : undefined })}>
+      ${Object.entries(FIELD_KINDS).map(([k, v]) => html`<option value=${k}>${v}</option>`)}</select><//>
+    ${['list', 'multi'].includes(f.kind) ? html`<${U.Field} label="Значения" hint="Через запятую"><input class="input" disabled=${!can} defaultValue=${(f.options || []).join(', ')} key=${(f.options || []).join('|')} aria-label="Значения через запятую"
+      onBlur=${(e) => { const o = e.target.value.split(',').map((x) => x.trim()).filter(Boolean); if (o.length && o.join('|') !== (f.options || []).join('|')) patch({ options: o }); }} /><//>` : null}
+    <${U.Field} label="Типы" hint="Ни один не выбран — поле есть у всех типов.">
+      <div class="sf-checks">${allTypes(p).map((t) => html`<${Check} key=${t} on=${list(f.types).includes(t)} label=${typeMeta(t, p).title} disabled=${!can} onChange=${(on) => toggleTypeOf(t, on)} />`)}</div><//>
+    <${U.SwitchRow} title="Обязательное" detail="Без значения элемент не создать"><${Toggle} on=${!!f.required} disabled=${!can} label="Обязательное поле" onChange=${(v) => patch({ required: v })} /><//>
+    ${can ? html`<div class="sf-danger"><button class="btn danger-ghost" onClick=${async () => { if (await confirmBox('Удалить поле?', `Значения поля «${f.name}» у элементов перестанут показываться.`)) { D.updateFolder(pid, { fields: fields.filter((x) => x.id !== id) }); close(); } }}>
+      <${Icon} name="trash-2" size=${14} />Удалить поле</button></div>` : null}`;
+}
+const openField = (p, f, can) => U.sheet('Поле «' + f.name + '»', (close) => html`<${FieldSheet} pid=${p.id} id=${f.id} can=${can} close=${close} />`);
 
 export function Fields({ p, can }) {
   const fields = list(p.fields);
-  const save = (next) => D.updateFolder(p.id, { fields: next });
   const add = async () => {
     const name = await promptBox('Новое поле', '', { ok: 'Добавить', placeholder: 'Например, «Внешний идентификатор»' });
     if (!name?.trim()) return;
-    save([...fields, { id: uidShort(), name: name.trim(), kind: 'text', types: [], required: false }]);
+    const f = { id: uidShort(), name: name.trim(), kind: 'text', types: [], required: false };
+    D.updateFolder(p.id, { fields: [...fields, f] });
+    openField(D.folder(p.id), f, can);
   };
-  const patch = (i, d) => save(fields.map((f, j) => (j === i ? { ...f, ...d } : f)));
-  return html`<${Section} title="Собственные поля" hint="Текст, число, дата, список, множественный выбор или участник. Поле можно ограничить типами и сделать обязательным.">
-    ${fields.length ? html`<div class="wi-fields">${fields.map((f, i) => html`<div key=${f.id} class="wi-field-row">
-      <input class="input" disabled=${!can} defaultValue=${f.name} key=${f.name} aria-label="Название поля" onBlur=${(e) => { const v = e.target.value.trim(); if (v && v !== f.name) patch(i, { name: v }); }} />
-      <select class="input" disabled=${!can} value=${f.kind} aria-label="Вид поля" onChange=${(e) => patch(i, { kind: e.target.value, options: ['list', 'multi'].includes(e.target.value) ? (f.options?.length ? f.options : ['Вариант 1']) : undefined })}>
-        ${Object.entries(FIELD_KINDS).map(([k, v]) => html`<option value=${k}>${v}</option>`)}</select>
-      ${['list', 'multi'].includes(f.kind) ? html`<input class="input" disabled=${!can} defaultValue=${(f.options || []).join(', ')} key=${(f.options || []).join('|')} aria-label="Значения через запятую" placeholder="Значения через запятую"
-        onBlur=${(e) => { const o = e.target.value.split(',').map((x) => x.trim()).filter(Boolean); if (o.length && o.join('|') !== (f.options || []).join('|')) patch(i, { options: o }); }} />` : html`<span></span>`}
-      <button class="btn small" disabled=${!can} onClick=${(e) => menu(e.currentTarget, [
-        { label: (f.types?.length ? '' : '✓ ') + 'Все типы', action: () => patch(i, { types: [] }) }, '-',
-        ...allTypes(p).map((id) => ({ label: (f.types?.includes(id) ? '✓ ' : '') + typeMeta(id, p).title, icon: typeMeta(id, p).icon, action: () => patch(i, { types: f.types?.includes(id) ? f.types.filter((x) => x !== id) : [...(f.types || []), id] }) })),
-      ])}>${f.types?.length ? f.types.map((id) => typeMeta(id, p).title).join(', ') : 'Все типы'}${f.templates?.length ? ' · шаблон: ' + f.templates.map((x) => templateOf(p, x)?.name || '…').join(', ') : ''}</button>
-      <label class="wi-check small"><input type="checkbox" disabled=${!can} checked=${!!f.required} onChange=${(e) => patch(i, { required: e.target.checked })} /> Обязательное</label>
-      ${can ? html`<button class="icon-btn" title="Удалить поле" onClick=${async () => { if (await confirmBox('Удалить поле?', `Значения поля «${f.name}» у элементов перестанут показываться.`)) save(fields.filter((_, j) => j !== i)); }}><${Icon} name="trash-2" size=${14} /></button>` : null}
-    </div>`)}</div>` : html`<p class="muted small">Полей пока нет.</p>`}
-    ${can ? html`<div><button class="btn" onClick=${add}><${Icon} name="plus" size=${14} /> Добавить поле</button></div>` : null}
+  const scope = (f) => [FIELD_KINDS[f.kind], f.types?.length ? f.types.map((id) => typeMeta(id, p).title).join(', ') : 'все типы',
+    f.templates?.length ? 'шаблон: ' + f.templates.map((x) => templateOf(p, x)?.name || '…').join(', ') : '', f.required ? 'обязательное' : ''].filter(Boolean).join(' · ');
+  return html`<${U.Group} label="Свои поля" hint="Текст, число, дата, список или участник" action=${can ? html`<${AddBtn} onClick=${add}>Поле<//>` : null}>
+    ${fields.length ? fields.map((f) => html`<${U.Row} key=${f.id} icon=${FIELD_ICONS[f.kind] || 'type'} title=${f.name} detail=${scope(f)} onClick=${() => openField(p, f, can)} />`)
+    : html`<${U.Empty} icon="sliders-horizontal" title="Полей пока нет" text="Добавьте поле, если встроенных свойств элемента не хватает." action=${can ? html`<button class="btn" onClick=${add}><${Icon} name="plus" size=${14} />Добавить поле</button>` : null} />`}
   <//>`;
 }
 
+// MARK: Версии и категории
+
+function VersionSheet({ pid, id, can, close }) {
+  D.useDraft();
+  const p = D.folder(pid);
+  const versions = list(p?.versions);
+  const v = versions.find((x) => x.id === id);
+  if (!v) return html`<p class="muted">Версия удалена.</p>`;
+  const patch = (d) => D.updateFolder(pid, { versions: versions.map((x) => (x.id === id ? { ...x, ...d } : x)) });
+  const used = S.db.tasks.filter((t) => t.projectId === pid && t.versionId === id).length;
+  return html`
+    <${U.Field} label="Название"><input class="input" disabled=${!can} defaultValue=${v.name} key=${v.name} aria-label="Название версии" onBlur=${(e) => { const x = e.target.value.trim(); if (x && x !== v.name) patch({ name: x }); }} onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); }} /><//>
+    <${U.Field} label="Дата" hint="Веха на диаграмме Ганта"><input class="input" type="date" disabled=${!can} value=${isoDate(v.date)} aria-label="Дата версии" onChange=${(e) => patch({ date: fromIso(e.target.value) })} /><//>
+    <${U.Field} label="Состояние" hint="В закрытую версию новые элементы не добавляются.">
+      <div class="seg" role="radiogroup" aria-label="Состояние версии">${Object.entries(VERSION_STATUS).map(([k, [title]]) => html`<button key=${k} role="radio" aria-checked=${(v.status || 'open') === k} class=${(v.status || 'open') === k ? 'on' : ''} disabled=${!can} onClick=${() => patch({ status: k })}>${title}</button>`)}</div><//>
+    <p class="muted small" style="margin:0">Элементов в версии: ${used}</p>
+    ${can ? html`<div class="sf-danger"><button class="btn danger-ghost" onClick=${() => { if (used) return toast('Версия используется — сначала перенесите элементы или закройте её', true); D.updateFolder(pid, { versions: versions.filter((x) => x.id !== id) }); close(); }}>
+      <${Icon} name="trash-2" size=${14} />Удалить версию</button></div>` : null}`;
+}
+const openVersion = (p, v, can) => U.sheet('Версия «' + v.name + '»', (close) => html`<${VersionSheet} pid=${p.id} id=${v.id} can=${can} close=${close} />`);
+
 export function Versions({ p, can }) {
   const versions = list(p.versions);
-  const save = (next) => D.updateFolder(p.id, { versions: next });
-  const patch = (i, d) => save(versions.map((v, j) => (j === i ? { ...v, ...d } : v)));
   const add = async () => {
     const name = await promptBox('Новая версия', '', { ok: 'Добавить', placeholder: 'Например, «ПО 2.1» или «Испытания»' });
-    if (name?.trim()) save([...versions, { id: uidShort(), name: name.trim(), date: null, status: 'open' }]);
+    if (!name?.trim()) return;
+    const v = { id: uidShort(), name: name.trim(), date: null, status: 'open' };
+    D.updateFolder(p.id, { versions: [...versions, v] });
+    openVersion(D.folder(p.id), v, can);
   };
   const used = (id) => S.db.tasks.filter((t) => t.projectId === p.id && t.versionId === id).length;
-  return html`<${Section} title="Версии и вехи" hint="Требования и дефекты привязываются к версии ПО. Дата версии — веха на диаграмме Ганта. В закрытую версию новые элементы не добавляются.">
-    ${versions.length ? html`<div class="wi-fields">${versions.map((v, i) => html`<div key=${v.id} class="wi-version-row">
-      <input class="input" disabled=${!can} defaultValue=${v.name} key=${v.name} aria-label="Название версии" onBlur=${(e) => { const x = e.target.value.trim(); if (x && x !== v.name) patch(i, { name: x }); }} />
-      <input class="input" type="date" disabled=${!can} value=${isoDate(v.date)} aria-label="Дата версии" onChange=${(e) => patch(i, { date: fromIso(e.target.value) })} />
-      <select class="input" disabled=${!can} value=${v.status || 'open'} aria-label="Состояние версии" onChange=${(e) => patch(i, { status: e.target.value })}>
-        <option value="open">Открыта</option><option value="locked">Заблокирована</option><option value="closed">Закрыта</option></select>
-      <span class="muted small">${used(v.id)} эл.</span>
-      ${can ? html`<button class="icon-btn" title="Удалить версию" onClick=${async () => { if (used(v.id)) return toast('Версия используется — сначала перенесите элементы или закройте её', true); save(versions.filter((_, j) => j !== i)); }}><${Icon} name="trash-2" size=${14} /></button>` : null}
-    </div>`)}</div>` : html`<p class="muted small">Версий пока нет.</p>`}
-    ${can ? html`<div><button class="btn" onClick=${add}><${Icon} name="plus" size=${14} /> Добавить версию</button></div>` : null}
+  return html`<${U.Group} label="Версии и вехи" hint="Требования и дефекты привязываются к версии ПО" action=${can ? html`<${AddBtn} onClick=${add}>Версия<//>` : null}>
+    ${versions.length ? versions.map((v) => { const [title, tone] = VERSION_STATUS[v.status || 'open'] || VERSION_STATUS.open; return html`<${U.Row} key=${v.id} icon="milestone" title=${v.name}
+        detail=${[v.date ? new Date(v.date).toLocaleDateString('ru', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Без даты', `${used(v.id)} эл.`].join(' · ')} onClick=${() => openVersion(p, v, can)}>
+        <span class=${'sr-pill ' + tone}><i></i>${title}</span><//>`; })
+    : html`<${U.Empty} icon="milestone" title="Версий пока нет" text="Версия с датой становится вехой на диаграмме Ганта." action=${can ? html`<button class="btn" onClick=${add}><${Icon} name="plus" size=${14} />Добавить версию</button>` : null} />`}
   <//>`;
 }
 
@@ -820,52 +868,66 @@ export function Categories({ p, can }) {
     const name = await promptBox('Новая категория', '', { ok: 'Добавить', placeholder: 'Функциональная область, например «Метрология»' });
     if (name?.trim()) save([...cats, { id: uidShort(), name: name.trim() }]);
   };
-  return html`<${Section} title="Категории" hint="Группировка элементов по функциональным областям.">
-    <div class="drawer-tags">${cats.map((c) => html`<span key=${c.id} class=${'tag-chip' + (can ? ' as-btn' : '')} title=${can ? 'Удалить категорию' : c.name}
+  return html`<${U.Group} label="Категории" hint="Функциональные области; нажмите на категорию, чтобы удалить" action=${can ? html`<${AddBtn} onClick=${add}>Категория<//>` : null} flush>
+    <div class="sg-chips">${cats.map((c) => html`<span key=${c.id} class=${'tag-chip' + (can ? ' as-btn' : '')} title=${can ? 'Удалить категорию' : c.name}
       onClick=${can ? async () => { if (await confirmBox('Удалить категорию?', `У элементов категории «${c.name}» она будет снята.`)) save(cats.filter((x) => x.id !== c.id)); } : null}>${c.name}${can ? html`<${Icon} name="x" size=${9} />` : null}</span>`)}
-      ${can ? html`<button class="btn small" onClick=${add}><${Icon} name="plus" size=${12} /> Категория</button>` : null}
-      ${!can && !cats.length ? html`<span class="faint">Нет</span>` : null}</div>
+      ${!cats.length ? html`<span class="faint small">Категорий нет</span>` : null}</div>
   <//>`;
 }
 
+// MARK: Вебхуки
+
 const EVENTS = { 'task.created': 'Создание', 'task.updated': 'Изменение', 'task.status': 'Смена статуса', 'task.comment': 'Комментарий', 'task.deleted': 'Удаление' };
+
+function HookSheet({ pid, id, close, test }) {
+  D.useDraft();
+  const p = D.folder(pid);
+  const hooks = list(p?.webhooks);
+  const h = hooks.find((x) => x.id === id);
+  if (!h) return html`<p class="muted">Вебхук удалён.</p>`;
+  const patch = (d) => D.updateFolder(pid, { webhooks: hooks.map((x) => (x.id === id ? { ...x, ...d } : x)) });
+  const all = h.events?.length ? h.events : Object.keys(EVENTS);
+  const setEvent = (k, on) => {
+    const next = on ? [...new Set([...all, k])] : all.filter((x) => x !== k);
+    patch({ events: next.length === Object.keys(EVENTS).length ? [] : next.length ? next : [k === 'task.status' ? 'task.created' : 'task.status'] });
+  };
+  return html`
+    <${U.SwitchRow} title="Вебхук включён" detail="Выключенный вебхук не получает событий"><${Toggle} on=${h.active !== false} label="Вебхук включён" onChange=${(v) => patch({ active: v })} /><//>
+    <${U.Field} label="Адрес"><input class="input" defaultValue=${h.url} key=${h.url} aria-label="Адрес вебхука" onBlur=${(e) => { const v = e.target.value.trim(); if (v && v !== h.url) patch({ url: v }); }} /><//>
+    <${U.Field} label="Секрет подписи" hint="Тело подписывается заголовком X-Saturn-Signature: sha256=HMAC."><input class="input" type="password" defaultValue=${h.secret || ''} placeholder="Необязательно" aria-label="Секрет подписи" onBlur=${(e) => { if (e.target.value !== (h.secret || '')) patch({ secret: e.target.value }); }} /><//>
+    <${U.Field} label="События"><div class="sf-checks">${Object.entries(EVENTS).map(([k, v]) => html`<${Check} key=${k} on=${all.includes(k)} label=${v} onChange=${(on) => setEvent(k, on)} />`)}</div><//>
+    <div class="row" style="gap:8px"><button class="btn" onClick=${() => test(h)}><${Icon} name="send" size=${14} />Проверить доставку</button></div>
+    <div class="sf-danger"><button class="btn danger-ghost" onClick=${() => { D.updateFolder(pid, { webhooks: hooks.filter((x) => x.id !== id) }); close(); }}><${Icon} name="trash-2" size=${14} />Удалить вебхук</button></div>`;
+}
+
 export function Webhooks({ p, can }) {
   const hooks = list(p.webhooks);
   const [log, setLog] = useState(null);
-  const save = (next) => D.updateFolder(p.id, { webhooks: next });
-  const patch = (i, d) => save(hooks.map((h, j) => (j === i ? { ...h, ...d } : h)));
-  const add = async () => {
-    const url = await promptBox('Адрес вебхука', 'https://', { ok: 'Добавить', placeholder: 'https://ci.example.ru/hooks/saturn' });
-    if (!url?.trim() || url.trim() === 'https://') return;
-    save([...hooks, { id: uidShort(), url: url.trim(), secret: '', events: [], active: true }]);
-  };
+  const showLog = () => api(`/v1/w/projects/${encodeURIComponent(p.id)}/webhooks/log`).then((r) => setLog(r.log)).catch((e) => toast(e.message, true));
   const test = async (h) => {
     try { const r = await api(`/v1/w/projects/${encodeURIComponent(p.id)}/webhooks/test`, { hookId: h.id }); toast(typeof r.status === 'number' && r.status < 300 ? `Доставлено: ответ ${r.status}` : `Не доставлено: ${r.status}`, !(typeof r.status === 'number' && r.status < 300)); }
     catch (e) { toast(e.message, true); }
     showLog();
   };
-  const showLog = () => api(`/v1/w/projects/${encodeURIComponent(p.id)}/webhooks/log`).then((r) => setLog(r.log)).catch((e) => toast(e.message, true));
+  const open = (h) => U.sheet('Вебхук', (close) => html`<${HookSheet} pid=${p.id} id=${h.id} close=${close} test=${test} />`, { width: 480 });
+  const add = async () => {
+    const url = await promptBox('Адрес вебхука', 'https://', { ok: 'Добавить', placeholder: 'https://ci.example.ru/hooks/saturn' });
+    if (!url?.trim() || url.trim() === 'https://') return;
+    const h = { id: uidShort(), url: url.trim(), secret: '', events: [], active: true };
+    D.updateFolder(p.id, { webhooks: [...hooks, h] });
+    open(h);
+  };
   if (!can) return null;
-  return html`<${Section} title="Вебхуки" hint="Artifact отправит POST с JSON о событии во внешнюю систему (сервер сборки, система тестирования). С секретом тело подписывается: X-Saturn-Signature: sha256=HMAC.">
-    ${hooks.map((h, i) => html`<div key=${h.id} class="wi-hook">
-      <div class="row" style="gap:8px">
-        <label class="wi-check"><input type="checkbox" checked=${h.active !== false} onChange=${(e) => patch(i, { active: e.target.checked })} aria-label="Вебхук включён" /></label>
-        <input class="input grow" defaultValue=${h.url} key=${h.url} aria-label="Адрес вебхука" onBlur=${(e) => { const v = e.target.value.trim(); if (v && v !== h.url) patch(i, { url: v }); }} />
-        <input class="input" style="width:160px" type="password" defaultValue=${h.secret || ''} placeholder="Секрет подписи" aria-label="Секрет подписи" onBlur=${(e) => { if (e.target.value !== (h.secret || '')) patch(i, { secret: e.target.value }); }} />
-        <button class="btn small" onClick=${() => test(h)}>Проверить</button>
-        <button class="icon-btn" title="Удалить вебхук" onClick=${() => save(hooks.filter((_, j) => j !== i))}><${Icon} name="trash-2" size=${14} /></button>
-      </div>
-      <div class="row wi-req-list"><span class="muted small">События:</span>${Object.entries(EVENTS).map(([k, v]) => html`<label key=${k} class="wi-check small">
-        <input type="checkbox" checked=${!h.events?.length || h.events.includes(k)} onChange=${(e) => {
-          const all = h.events?.length ? h.events : Object.keys(EVENTS);
-          const next = e.target.checked ? [...new Set([...all, k])] : all.filter((x) => x !== k);
-          patch(i, { events: next.length === Object.keys(EVENTS).length ? [] : next.length ? next : [k === 'task.status' ? 'task.created' : 'task.status'] });
-        }} /> ${v}</label>`)}</div>
-    </div>`)}
-    <div class="row" style="gap:8px"><button class="btn" onClick=${add}><${Icon} name="plus" size=${14} /> Добавить вебхук</button>
-      ${hooks.length ? html`<button class="btn" onClick=${showLog}><${Icon} name="history" size=${14} /> Журнал доставок</button>` : null}</div>
-    ${log ? html`<div class="wi-log">${log.length ? log.map((l) => html`<div class="row small"><span class="muted">${new Date(l.at).toLocaleString('ru')}</span><span>${l.event}</span><b class=${typeof l.status === 'number' && l.status < 300 ? 'ok' : 'bad'}>${l.status}</b></div>`) : html`<span class="muted small">Доставок ещё не было (журнал хранится до перезапуска сервера)</span>`}</div>` : null}
-  <//>`;
+  const events = (h) => (h.events?.length ? h.events.map((k) => EVENTS[k]).join(', ') : 'Все события') + (h.secret ? ' · с подписью' : '');
+  return html`<${U.Group} label="Адреса" hint="POST с JSON о событии задачи" action=${html`${hooks.length ? html`<button class="btn small" onClick=${showLog}><${Icon} name="history" size=${13} />Журнал</button>` : null}<${AddBtn} onClick=${add}>Вебхук<//>`}>
+      ${hooks.length ? hooks.map((h) => html`<${U.Row} key=${h.id} icon="send" tone=${h.active !== false ? 'var(--green)' : null} title=${h.url} detail=${events(h)} onClick=${() => open(h)}>
+          <span class=${'sr-pill' + (h.active !== false ? ' ok' : '')}><i></i>${h.active !== false ? 'Включён' : 'Выключен'}</span><//>`)
+      : html`<${U.Empty} icon="send" title="Вебхуков нет" text="Сообщайте серверу сборки или системе тестирования о событиях задач." action=${html`<button class="btn" onClick=${add}><${Icon} name="plus" size=${14} />Добавить вебхук</button>`} />`}
+    <//>
+    ${log ? html`<${U.Group} label="Журнал доставок" hint="Хранится до перезапуска сервера">
+      ${log.length ? log.map((l, i) => html`<${U.Row} key=${i} icon=${typeof l.status === 'number' && l.status < 300 ? 'check' : 'x'} tone=${typeof l.status === 'number' && l.status < 300 ? 'var(--green)' : 'var(--red)'}
+          title=${l.event} detail=${new Date(l.at).toLocaleString('ru')}><span class="sr-meta">${l.status}</span><//>`)
+      : html`<${U.Empty} icon="history" title="Доставок ещё не было" />`}<//>` : null}`;
 }
 
 /** Что копируется в новый проект из шаблона. Версии — без дат и открытыми; вебхуки не копируются. */
