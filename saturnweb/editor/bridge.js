@@ -100,6 +100,7 @@
       },
       blockTunes: {
         delete: { Delete: 'Удалить', 'Click to delete': 'Нажмите ещё раз' },
+        duplicate: { Duplicate: 'Дублировать' },
         moveUp: { 'Move up': 'Выше' },
         moveDown: { 'Move down': 'Ниже' },
       },
@@ -141,13 +142,16 @@
     equation: B.Equation,
     date: B.DateTool,
     comment: C.Tool,
+    // «Дублировать» в меню блока «⋮⋮» (рядом с «Выше / Удалить / Ниже»).
+    duplicate: window.SaturnInteract.DuplicateTune,
   };
   // Внутри колонок и раскрывающихся списков — те же блоки, кроме самих колонок.
   const nestedTools = { ...tools };
-  nestedTools.toggle = tools.toggle = { class: B.Toggle, inlineToolbar: inlineTools, config: { tools: () => nestedTools, i18n, inlineToolbar: inlineTools } };
+  const tunes = ['duplicate'];
+  nestedTools.toggle = tools.toggle = { class: B.Toggle, inlineToolbar: inlineTools, config: { tools: () => nestedTools, i18n, inlineToolbar: inlineTools, tunes } };
   // Сетка виджетов — только на самой странице, не внутри колонок и списков.
   tools.polygon = { class: window.SaturnPolygon.Polygon };
-  tools.columns = { class: window.SaturnColumns.Columns, config: { tools: () => nestedTools, i18n, inlineToolbar: inlineTools } };
+  tools.columns = { class: window.SaturnColumns.Columns, config: { tools: () => nestedTools, i18n, inlineToolbar: inlineTools, tunes } };
 
   // Форматирование — панелью вверху страницы, а не над выделением. Справа на ней — соавторы и «Сохранить».
   const formatBar = new T.FormatBar(() => editor, post, { docked: true, onFinish: () => finishEditing() });
@@ -194,11 +198,13 @@
     clearTimeout(el.timer);
     el.timer = setTimeout(() => el.classList.remove('show'), 4200);
   }
-  new L.LinkMenu(() => editor);
+  const linkMenu = new L.LinkMenu(() => editor);
 
-  // Сочетания для инструментов, которых нет во встроенной панели Editor.js.
+  // Сочетания для инструментов, которых нет во встроенной панели Editor.js. На Mac — ⌘, в Windows и Linux — Ctrl
+  // (раньше проверялся только ⌘, и в Windows-приложении ⌃K, ⌃E и зачёркивание молча не работали).
+  const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
   document.addEventListener('keydown', (e) => {
-    if (!(e.metaKey || e.ctrlKey)) return;
+    if (!(MAC ? e.metaKey : e.ctrlKey) || e.isComposing) return;
     if (e.code === 'KeyM' && e.altKey) {
       const sel = document.getSelection();
       if (sel?.rangeCount && C.canComment(sel.getRangeAt(0))) {
@@ -206,12 +212,26 @@
       }
       return;
     }
-    if (!e.metaKey || !formatBar.selectionInEditor()) return;
-    const k = e.key.toLowerCase();
-    if (k === 'x' && e.shiftKey) { e.preventDefault(); document.execCommand('strikeThrough'); }
-    else if (k === 'u' && !e.shiftKey) { e.preventDefault(); document.execCommand('underline'); }
-    else if (k === 'e') { e.preventDefault(); formatBar.range = document.getSelection().getRangeAt(0).cloneRange(); formatBar.wrap('code', 'inline-code'); }
-    else if (k === 'k') { e.preventDefault(); formatBar.range = document.getSelection().getRangeAt(0).cloneRange(); formatBar.show(); formatBar.openPop('link', formatBar.el.querySelector('[data-pop="link"]')); }
+    if (e.altKey) return;
+    const k = e.code;
+    // Ссылка: с выделением — на выделенный текст, без него — вставка ссылки в позицию курсора.
+    if (k === 'KeyK' && !e.shiftKey) {
+      const range = formatBar.caretRange();
+      if (!range) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      formatBar.range = range; formatBar.refresh();
+      formatBar.openPop('link', formatBar.el.querySelector('[data-pop="link"]'));
+      return;
+    }
+    if (!formatBar.selectionInEditor()) return;
+    const sel = () => document.getSelection().getRangeAt(0).cloneRange();
+    if ((k === 'KeyX' || k === 'KeyS') && e.shiftKey) { e.preventDefault(); e.stopImmediatePropagation(); document.execCommand('strikeThrough'); }
+    else if (k === 'KeyU' && !e.shiftKey) { e.preventDefault(); e.stopImmediatePropagation(); document.execCommand('underline'); }
+    else if (k === 'KeyE' && !e.shiftKey) { e.preventDefault(); e.stopImmediatePropagation(); formatBar.range = sel(); formatBar.wrap('code', 'inline-code'); }
+    else if (k === 'KeyH' && e.shiftKey) { e.preventDefault(); e.stopImmediatePropagation(); formatBar.range = sel(); formatBar.wrap('mark', 'sc-bg-yellow'); }
+    else return;
+    formatBar.range = document.getSelection().rangeCount ? sel() : formatBar.range;
+    formatBar.refresh();
   }, true);
 
   function scheduleSave() {
@@ -290,6 +310,7 @@
       tools,
       i18n,
       inlineToolbar: inlineTools,
+      tunes,
       data,
       readOnly: !!doc.readOnly,
       placeholder: 'Пишите или нажмите «/» для команд',
@@ -601,6 +622,16 @@
   window.saturn = {
     setPresence,
     setEditing, notify,
+    /** Клик вне страницы (в оболочке приложения): закрыть все меню и всплывающие окна редактора. */
+    dismiss() {
+      window.SaturnSlash?.close();
+      UI.Pop.closeAll();
+      formatBar.closePop();
+      if (!formatBar.docked) formatBar.hide();
+      linkMenu.hide?.();
+      UI.Editors.closeOthers(null);
+      window.SaturnInteract?.unpick();
+    },
     isEditing: () => editing,
     /** Были ли правки с прошлого опроса присутствия (для «изменена @user»). */
     takeEdited() { const v = editedSincePing; editedSincePing = false; return v; },

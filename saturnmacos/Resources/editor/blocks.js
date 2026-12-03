@@ -32,7 +32,7 @@
   function nestedEditor(holder, { config, blocks, readOnly, placeholder, onChange }) {
     const tools = typeof config.tools === 'function' ? config.tools() : config.tools;
     const ed = new EditorJS({
-      holder, tools, i18n: config.i18n, inlineToolbar: config.inlineToolbar,
+      holder, tools, i18n: config.i18n, inlineToolbar: config.inlineToolbar, tunes: config.tunes,
       data: { blocks }, readOnly, minHeight: 0, placeholder, onChange,
     });
     ed.isReady.then(() => holder.classList.add('ready')).catch(() => {});

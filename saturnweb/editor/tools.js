@@ -231,6 +231,43 @@
     }
   };
 
+  /** Блоки, которые можно превратить в другой текстовый тип. */
+  const CONVERTIBLE = ['paragraph', 'header', 'list', 'quote', 'warning', 'code'];
+
+  /**
+   * Превращает блок в другой тип (key из BLOCK_TYPES) с сохранением текста. Общая точка для панели,
+   * меню блока и сочетаний ⌘⌥0–8. Возвращает индекс нового блока или -1.
+   */
+  async function convertBlock(editor, block, key) {
+    const t = BLOCK_TYPES.find((x) => x.key === key);
+    if (!t || !block || !editor?.blocks || !CONVERTIBLE.includes(block.name) || blockKey(block) === key) return -1;
+    try {
+      await window.SaturnUI.Bridge.history?.capture();
+      const index = editor.blocks.getBlockIndex(block.id);
+      if (index < 0 || !block.holder.isConnected) return -1;
+      const saved = await block.save();
+      if (t.type === 'columns') {
+        // Блок переезжает в первую колонку как есть.
+        const n = t.data.count;
+        const columns = Array.from({ length: n }, (_, i) => ({ width: 100 / n, blocks: i ? [] : [{ type: saved.tool, data: saved.data }] }));
+        editor.blocks.insert('columns', { columns }, {}, index, true, true);
+      } else if (block.name === t.type && t.data) {
+        // Тот же инструмент, другой вариант (уровень заголовка, вид списка) — пункты списка сохраняются.
+        const data = { ...t.data };
+        if (t.type === 'list') data.items = saved.data.items.map(function fix(it) {
+          return { ...it, meta: t.data.style === 'checklist' ? { checked: !!it.meta?.checked } : {}, items: (it.items || []).map(fix) };
+        });
+        await editor.blocks.update(block.id, data);
+      } else {
+        editor.blocks.insert(t.type, dataFor(t, blockHTML(saved.data || {})), {}, index, true, true);
+      }
+      return index;
+    } catch (err) {
+      console.warn('convert', err);
+      return -1;
+    }
+  }
+
   const AI_ACTIONS = [
     ['improve', 'Улучшить текст'], ['shorter', 'Сделать короче'], ['fix', 'Исправить ошибки'], ['translate', 'Перевести RU ⇄ EN'],
   ];
@@ -265,6 +302,8 @@
       window.addEventListener('scroll', () => this.visible && this.place(), { passive: true });
       window.addEventListener('resize', () => this.visible && this.place());
       document.addEventListener('keydown', (e) => { if (e.key === 'Escape') this.hide(); });
+      // Выпадающий список панели (шрифт, цвет, масштаб, ссылка, ИИ) закрывается кликом в любом месте вне панели.
+      window.addEventListener('mousedown', (e) => { if (this.pop && !this.pop.hidden && !this.el.contains(e.target)) this.closePop(); }, true);
     }
 
     /** Для закреплённой панели «занята» — только пока открыто её меню. */
@@ -474,7 +513,7 @@
     }
 
     canConvert() {
-      return this.safeRange() && ['paragraph', 'header', 'list', 'quote', 'warning', 'code'].includes(this.currentBlock()?.name);
+      return this.safeRange() && CONVERTIBLE.includes(this.currentBlock()?.name);
     }
 
     /** Курсор или выделение внутри текста страницы (не в полях виджетов и не в коде). */
@@ -685,7 +724,9 @@
         html = `<div class="fbar-pop-title">Artifact AI · выделенный текст</div>` +
           AI_ACTIONS.map(([k, n]) => `<button data-ai="${k}" class="fbar-item">${icon.sparkles}${n}</button>`).join('');
       } else if (kind === 'link') {
-        html = `<form class="fbar-link"><input type="url" placeholder="Вставьте ссылку и нажмите Enter"></form>`;
+        // type="text": поле url отвергает адреса без https:// («example.com»), и форма молча не отправлялась.
+        const cur = this.caretElement()?.closest('a')?.getAttribute('href') || '';
+        html = `<form class="fbar-link" novalidate><input type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Вставьте ссылку и нажмите Enter" value="${esc(cur)}"></form>`;
       }
       this.pop.innerHTML = html;
       this.pop.classList.toggle('fbar-pop-types', kind === 'block');
@@ -702,9 +743,22 @@
         form.addEventListener('submit', (ev) => {
           ev.preventDefault();
           let url = input.value.trim();
-          if (url && !/^[a-z]+:/i.test(url)) url = 'https://' + url;
+          if (url && !/^[a-z][a-z0-9+.-]*:/i.test(url)) url = (/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(url) ? 'mailto:' : 'https://') + url;
           this.restore();
-          if (url) document.execCommand('createLink', false, url);
+          const sel = document.getSelection();
+          const editable = this.caretElement()?.closest('[contenteditable="true"]');
+          if (!url) {
+            // Пустое поле — снять ссылку под курсором или с выделения.
+            const a = this.caretElement()?.closest('a');
+            if (a && sel.isCollapsed) { const r = document.createRange(); r.selectNodeContents(a); sel.removeAllRanges(); sel.addRange(r); }
+            document.execCommand('unlink');
+          } else if (sel.rangeCount && sel.isCollapsed) {
+            // Без выделения — вставляем саму ссылку текстом, как в Notion и Google Docs.
+            document.execCommand('insertHTML', false, `<a href="${esc(url)}">${esc(url.replace(/^mailto:/, ''))}</a>&nbsp;`);
+          } else {
+            document.execCommand('createLink', false, url);
+          }
+          editable?.dispatchEvent(new Event('input', { bubbles: true }));
           this.hide();
         });
       }
@@ -787,35 +841,10 @@
 
     async convert(key) {
       if (!this.canConvert()) return;
-      const t = BLOCK_TYPES.find((x) => x.key === key);
       const block = this.currentBlock();
       const editor = this.currentEditor();
-      const from = block ? blockKey(block) : null;
       this.hide();
-      if (!t || !block || !editor || from === key) return;
-      try {
-        await window.SaturnUI.Bridge.history?.capture();
-        const index = editor.blocks.getBlockIndex(block.id);
-        if (index < 0 || !block.holder.isConnected) return;
-        const saved = await block.save();
-        if (t.type === 'columns') {
-          // Блок переезжает в первую колонку как есть.
-          const n = t.data.count;
-          const columns = Array.from({ length: n }, (_, i) => ({ width: 100 / n, blocks: i ? [] : [{ type: saved.tool, data: saved.data }] }));
-          editor.blocks.insert('columns', { columns }, {}, index, true, true);
-        } else if (block.name === t.type && t.data) {
-          // Тот же инструмент, другой вариант (уровень заголовка, вид списка) — пункты списка сохраняются.
-          const data = { ...t.data };
-          if (t.type === 'list') data.items = saved.data.items.map(function fix(it) {
-            return { ...it, meta: t.data.style === 'checklist' ? { checked: !!it.meta?.checked } : {}, items: (it.items || []).map(fix) };
-          });
-          await editor.blocks.update(block.id, data);
-        } else {
-          editor.blocks.insert(t.type, dataFor(t, blockHTML(saved.data || {})), {}, index, true, true);
-        }
-      } catch (err) {
-        console.warn('convert', err);
-      }
+      await convertBlock(editor, block, key);
     }
 
     /** Выделенный фрагмент уходит в новый блок кода сразу после текущего. */
@@ -865,5 +894,5 @@
     }
   }
 
-  window.SaturnTools = { SaturnCode, Underline, Strike, TextColor, Highlight, Code, FormatBar, looksLikeCode, BLOCK_TYPES };
+  window.SaturnTools = { SaturnCode, Underline, Strike, TextColor, Highlight, Code, FormatBar, looksLikeCode, BLOCK_TYPES, blockKey, convertBlock };
 })();

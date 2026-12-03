@@ -173,6 +173,7 @@
           tools,
           i18n: this.config.i18n,
           inlineToolbar: this.config.inlineToolbar,
+          tunes: this.config.tunes,
           data: { blocks: c.blocks },
           readOnly: this.readOnly,
           minHeight: 0,

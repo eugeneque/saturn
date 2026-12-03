@@ -1,5 +1,6 @@
 // Меню «/» как в Notion: блоки по разделам, поиск по мере ввода после «/», подсказки Markdown-сокращений
-// и карточка-превью сбоку. Его же открывает «+» слева от блока. Здесь же — сами Markdown-сокращения (# , - , [] …).
+// и карточка-превью сбоку. Его же открывает «+» слева от блока и правый клик по тексту (тогда сверху — поле поиска
+// и «Действия»: вырезать, копировать, вставить, дублировать, удалить). Здесь же — Markdown-сокращения (# , - , [] …).
 (function () {
   const { esc, icons, Bridge, Editors, Pages, Tasks, TASK_STATUS, pagePicker, taskPicker } = window.SaturnUI;
   const B = window.SaturnBlocks;
@@ -125,11 +126,11 @@
 
   // MARK: - Поиск
 
-  function filter(q) {
+  function filter(q, list = ITEMS) {
     const s = q.trim().toLowerCase();
-    if (!s) return ITEMS;
+    if (!s) return list;
     const scored = [];
-    for (const it of ITEMS) {
+    for (const it of list) {
       if (it.section) continue;
       const t = it.title.toLowerCase();
       let score = 0;
@@ -162,7 +163,7 @@
     const rect = s.getRangeAt(0).getClientRects()[0];
     if (rect && (rect.top || rect.left)) return rect;
     // Пустая строка: у схлопнутого выделения нет прямоугольника — берём начало поля ввода.
-    const box = (st?.editable || document.activeElement).getBoundingClientRect();
+    const box = (st?.editable || document.activeElement || document.body).getBoundingClientRect();
     return { left: box.left, right: box.left, top: box.top, bottom: box.top + 24, height: 24 };
   }
 
@@ -183,8 +184,11 @@
 
   const menuEl = document.createElement('div');
   menuEl.className = 'sl';
-  menuEl.innerHTML = '<div class="sl-list"></div><div class="sl-foot"><button type="button" class="sl-close">Закрыть меню</button><kbd>esc</kbd></div>';
+  menuEl.innerHTML = `<label class="sl-search" hidden>${icons.search}<input type="text" placeholder="Найти блок или действие…" spellcheck="false" autocomplete="off"></label>`
+    + '<div class="sl-list"></div><div class="sl-foot"><button type="button" class="sl-close">Закрыть меню</button><kbd>esc</kbd></div>';
   const listEl = menuEl.querySelector('.sl-list');
+  const searchEl = menuEl.querySelector('.sl-search');
+  const searchInput = searchEl.querySelector('input');
   const previewEl = document.createElement('div');
   previewEl.className = 'fbar-preview sl-preview';
   previewEl.hidden = true;
@@ -192,8 +196,8 @@
   ghost.className = 'sl-ghost';
   ghost.textContent = 'Введите для поиска';
   document.body.append(menuEl, previewEl, ghost);
-  menuEl.addEventListener('mousedown', (e) => e.preventDefault());
-  menuEl.querySelector('.sl-close').addEventListener('click', () => close());
+  menuEl.addEventListener('mousedown', (e) => { if (e.target !== searchInput) e.preventDefault(); });
+  menuEl.querySelector('.sl-close').addEventListener('click', () => close(true));
 
   function open(editable) {
     const s = sel();
@@ -203,21 +207,51 @@
     const at = blockAt(editable);
     if (!at) return;
     st = { editable, node: r.startContainer, start: r.startOffset - 1, q: null, items: [], cursor: 0, misses: 0, ...at };
-    menuEl.classList.remove('up');
+    searchEl.hidden = true;
+    menuEl.classList.remove('up', 'ctx');
     menuEl.classList.add('open');
     update();
   }
 
-  function close() {
+  /**
+   * Меню по правому клику: тот же выбор блоков, но без «/» в тексте — запрос вводится в поле сверху.
+   * at — блок под курсором, point — где кликнули, range — курсор или выделение в тексте (если есть).
+   */
+  function openContext(at, point, range) {
+    close();
+    const hasSel = !!range && !range.collapsed && !!range.toString().trim();
+    st = { mode: 'ctx', editable: at.holder.querySelector('[contenteditable="true"]'), node: null, start: 0, q: null, items: [], cursor: 0, misses: 0,
+      ...at, point, range, hasSel, actions: contextActions(at, range, hasSel) };
+    searchInput.value = '';
+    searchEl.hidden = false;
+    ghost.classList.remove('on');
+    menuEl.classList.remove('up');
+    menuEl.classList.add('open', 'ctx');
+    update();
+    setTimeout(() => { if (st?.mode === 'ctx') searchInput.focus({ preventScroll: true }); }, 0);
+  }
+
+  /** restore — вернуть курсор в текст (Esc, «Закрыть меню» в режиме правого клика). */
+  function close(restore) {
     if (!st) return;
+    const was = st;
     st = null;
     menuEl.classList.remove('open');
     previewEl.hidden = true;
     ghost.classList.remove('on');
+    if (was.mode === 'ctx') {
+      if (document.activeElement === searchInput) searchInput.blur();
+      if (restore && was.range && was.range.startContainer.isConnected) {
+        const ed = (was.range.startContainer.nodeType === 1 ? was.range.startContainer : was.range.startContainer.parentElement)?.closest('[contenteditable="true"]');
+        ed?.focus({ preventScroll: true });
+        sel().removeAllRanges(); sel().addRange(was.range);
+      }
+    }
   }
 
   /** Текст после «/»; null — курсор ушёл, меню пора закрыть. */
   function query() {
+    if (st?.mode === 'ctx') return searchInput.value.length > 40 ? searchInput.value.slice(0, 40) : searchInput.value;
     const s = sel();
     if (!st || !s.rangeCount || !s.isCollapsed) return null;
     const r = s.getRangeAt(0);
@@ -230,11 +264,11 @@
     const q = query();
     if (q === null) return close();
     if (q === st.q) return;
-    const items = filter(q);
+    const items = filter(q, st.mode === 'ctx' ? [...st.actions, ...ITEMS] : ITEMS);
     const found = items.some((i) => !i.section);
-    // Как в Notion: если ничего не нашлось, а пользователь продолжает печатать — меню пропадает.
+    // Как в Notion: если ничего не нашлось, а пользователь продолжает печатать — меню пропадает (кроме поиска в меню).
     st.misses = found ? 0 : st.misses + 1;
-    if (!found && (q.endsWith(' ') || st.misses > 3)) return close();
+    if (st.mode !== 'ctx' && !found && (q.endsWith(' ') || st.misses > 3)) return close();
     st.q = q;
     st.items = items;
     render();
@@ -246,7 +280,7 @@
     listEl.innerHTML = st.items.length && st.items.some((i) => !i.section) ? st.items.map((it) => {
       if (it.section) return `<div class="sl-head">${esc(it.section)}</div>`;
       const i = n++;
-      return `<button type="button" class="sl-item" data-i="${i}"><span class="sl-ic">${it.icon || ''}</span><span class="sl-title">${esc(it.title)}</span>${it.hint ? `<span class="sl-hint">${esc(it.hint)}</span>` : ''}</button>`;
+      return `<button type="button" class="sl-item${it.danger ? ' danger' : ''}" data-i="${i}"><span class="sl-ic">${it.icon || ''}</span><span class="sl-title">${esc(it.title)}</span>${it.hint ? `<span class="sl-hint">${esc(it.hint)}</span>` : ''}</button>`;
     }).join('') : '<div class="sl-empty">Ничего не найдено</div>';
     st.visible = st.items.filter((i) => !i.section);
     listEl.querySelectorAll('.sl-item').forEach((b) => {
@@ -254,7 +288,7 @@
       b.addEventListener('click', () => pick(st.visible[+b.dataset.i]));
     });
     // Подсказка «Введите для поиска» — пока после «/» ничего нет.
-    ghost.classList.toggle('on', !q);
+    ghost.classList.toggle('on', !q && st.mode !== 'ctx');
     place();
     focus(0, true);
     // Во время ввода раскладка ещё не обновилась — уточняем место на следующем кадре.
@@ -262,7 +296,8 @@
   }
 
   function place() {
-    const r = caretRect();
+    const p = st.mode === 'ctx' ? st.point : null;
+    const r = p ? { left: p.x + 12, right: p.x + 12, top: p.y - 4, bottom: p.y - 4, height: 0 } : caretRect();
     if (!r) return;
     if (!st.q) { ghost.style.left = r.right + 2 + 'px'; ghost.style.top = r.top + 'px'; ghost.style.height = r.height + 'px'; ghost.style.lineHeight = r.height + 'px'; }
     const h = menuEl.offsetHeight, w = menuEl.offsetWidth;
@@ -309,6 +344,7 @@
     if (!st || !it) return;
     const ctx = { ...st };
     close();
+    if (ctx.mode === 'ctx') return pickContext(ctx, it);
     // Убираем «/запрос» из текста — через выделение, чтобы работала отмена.
     const s = sel();
     const r = document.createRange();
@@ -326,11 +362,162 @@
     } catch (err) { console.warn('slash', it.key, err); }
   }
 
+  // MARK: - Правый клик
+
+  const ai = (body) => ti(body);
+  const ACT_ICON = {
+    cut: ai('<circle cx="6" cy="18" r="2.6"/><circle cx="18" cy="18" r="2.6"/><path d="M8 16.2 17 4M16 16.2 7 4"/>'),
+    copy: ai('<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>'),
+    paste: ai('<rect x="5" y="4.5" width="14" height="16" rx="2.5"/><path d="M9 4.5V3.8c0-.4.4-.8.8-.8h4.4c.4 0 .8.4.8.8v.7M9 11h6M9 15h4"/>'),
+    dup: ai('<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/><path d="M14 11v6M11 14h6"/>'),
+    trash: icons.trash,
+    comment: window.SaturnComments?.icon || ai('<path d="M5 18.5V6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v7a2.5 2.5 0 0 1-2.5 2.5H9z"/>'),
+    up: ai('<path d="m6 11 6-6 6 6M12 5v14"/>'),
+    down: ai('<path d="m6 13 6 6 6-6M12 19V5"/>'),
+  };
+
+  /** Действия над текстом и блоком в начале меню правого клика. */
+  function contextActions(at, range, hasSel) {
+    const I = window.SaturnInteract;
+    const hint = (k, o) => (I ? I.keyHint(k, o) : '');
+    const acts = [{ section: 'Действия' }];
+    const restore = () => {
+      if (!range || !range.startContainer.isConnected) return false;
+      const ed = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement)?.closest('[contenteditable="true"]');
+      ed?.focus({ preventScroll: true });
+      sel().removeAllRanges(); sel().addRange(range);
+      return true;
+    };
+    if (hasSel) {
+      acts.push({ key: 'a-cut', title: 'Вырезать', icon: ACT_ICON.cut, kw: 'cut вырезать', hint: hint('X'), act: () => { if (restore()) document.execCommand('cut'); } });
+      acts.push({ key: 'a-copy', title: 'Копировать', icon: ACT_ICON.copy, kw: 'copy копировать', hint: hint('C'), act: () => { if (restore()) { document.execCommand('copy'); } } });
+    }
+    if (at.holder.querySelector('[contenteditable="true"]')) {
+      acts.push({ key: 'a-paste', title: 'Вставить', icon: ACT_ICON.paste, kw: 'paste вставить буфер', hint: hint('V'), act: () => pasteAt(range) });
+    }
+    if (hasSel && window.SaturnComments?.canComment(range)) {
+      acts.push({ key: 'a-comment', title: 'Комментировать', icon: ACT_ICON.comment, kw: 'comment комментарий обсудить', hint: hint('M', { alt: true }), act: () => { restore(); window.SaturnComments.start(range.cloneRange()); } });
+    }
+    if (I) {
+      acts.push({ key: 'a-dup', title: 'Дублировать блок', icon: ACT_ICON.dup, kw: 'duplicate copy дублировать копия блок', hint: hint('D'), act: (c) => I.duplicate(c.editor, c.index) });
+      if (at.index > 0) acts.push({ key: 'a-up', title: 'Переместить выше', icon: ACT_ICON.up, kw: 'move up выше переместить', hint: hint('↑', { shift: true }), act: (c) => I.move(c.editor, c.index, c.index - 1) });
+      if (at.index < at.editor.blocks.getBlocksCount() - 1) acts.push({ key: 'a-down', title: 'Переместить ниже', icon: ACT_ICON.down, kw: 'move down ниже переместить', hint: hint('↓', { shift: true }), act: (c) => I.move(c.editor, c.index, c.index + 1) });
+    }
+    acts.push({ key: 'a-del', title: 'Удалить блок', icon: ACT_ICON.trash, kw: 'delete remove удалить блок', hint: MAC ? '⌫' : 'Del', danger: true, act: (c) => {
+      window.SaturnUI.Bridge.history?.capture();
+      c.editor.blocks.delete(c.index);
+      requestAnimationFrame(() => { try { c.editor.caret.setToBlock(Math.max(0, c.index - 1), 'end'); } catch (e) {} });
+    } });
+    return acts;
+  }
+  const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+
+  /** «Вставить» из меню: буфер читается через Clipboard API и отдаётся Editor.js как обычная вставка. */
+  async function pasteAt(range) {
+    let html = '', text = '';
+    try {
+      if (navigator.clipboard?.read) {
+        for (const item of await navigator.clipboard.read()) {
+          if (item.types.includes('text/html')) html = await (await item.getType('text/html')).text();
+          if (item.types.includes('text/plain')) text = await (await item.getType('text/plain')).text();
+        }
+      } else text = await navigator.clipboard.readText();
+    } catch (e) {
+      try { text = await navigator.clipboard.readText(); } catch (err) { flashHint(`Нажмите ${MAC ? '⌘V' : 'Ctrl+V'}, чтобы вставить`); return; }
+    }
+    if (!html && !text) return;
+    if (!range || !range.startContainer.isConnected) return;
+    const ed = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement)?.closest('[contenteditable="true"]');
+    if (!ed) return;
+    ed.focus({ preventScroll: true });
+    sel().removeAllRanges(); sel().addRange(range);
+    const dt = new DataTransfer();
+    if (html) dt.setData('text/html', html);
+    if (text) dt.setData('text/plain', text);
+    const ev = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
+    // Editor.js разбирает вставку сам; если никто не взял — вставляем как текст.
+    if (ed.dispatchEvent(ev)) document.execCommand('insertText', false, text);
+  }
+
+  function flashHint(text) {
+    const el = document.createElement('div');
+    el.className = 'sl-toast';
+    el.textContent = text;
+    document.body.appendChild(el);
+    requestAnimationFrame(() => el.classList.add('on'));
+    setTimeout(() => { el.classList.remove('on'); setTimeout(() => el.remove(), 300); }, 2200);
+  }
+
+  async function pickContext(ctx, it) {
+    // Поле ввода — то, где стоял курсор (у цитаты и выноски их два).
+    const rEd = ctx.range && (ctx.range.startContainer.nodeType === 1 ? ctx.range.startContainer : ctx.range.startContainer.parentElement)?.closest('[contenteditable="true"]');
+    if (rEd) ctx.editable = rEd;
+    if (it.act) { try { await it.act(ctx); } catch (err) { console.warn('context', it.key, err); } return; }
+    // Блок встаёт под блоком, по которому кликнули; пустой абзац заменяется.
+    ctx.empty = ctx.block?.name === 'paragraph' && !ctx.holder.textContent.replace(/​/g, '').trim();
+    if (it.inline) {
+      // Вставка в текст — туда, где был курсор; без текста под курсором — в начало нового абзаца.
+      if (!ctx.range || !ctx.range.startContainer.isConnected || !ctx.editable) {
+        const at = placeBlock(ctx, 'paragraph', {});
+        await new Promise((r) => requestAnimationFrame(r));
+        const b = ctx.editor.blocks.getBlockByIndex(at);
+        ctx.editable = b?.holder.querySelector('[contenteditable="true"]');
+        if (!ctx.editable) return;
+        ctx.range = document.createRange(); ctx.range.selectNodeContents(ctx.editable); ctx.range.collapse(true);
+      }
+      if (!ctx.range.collapsed) ctx.range.collapse(false);
+      return it.inline(ctx);
+    }
+    try {
+      if (it.run) await it.run(ctx);
+      else placeBlock(ctx, it.block[0], JSON.parse(JSON.stringify(it.block[1])));
+    } catch (err) { console.warn('context', it.key, err); }
+  }
+
+  /** Куда «попал» правый клик: блок под точкой (или ближайший по высоте) и курсор в тексте. */
+  function contextTarget(e) {
+    const t = e.target;
+    let holder = t.closest('.ce-block');
+    if (!holder) {
+      const blocks = [...document.querySelectorAll('#editor > .codex-editor > .codex-editor__redactor > .ce-block')];
+      holder = blocks.find((b) => { const r = b.getBoundingClientRect(); return e.clientY >= r.top && e.clientY <= r.bottom; })
+        || blocks.filter((b) => b.getBoundingClientRect().top <= e.clientY).pop() || blocks[0];
+    }
+    const at = holder && blockAt(holder);
+    if (!at) return null;
+    const s = sel();
+    let range = s.rangeCount ? s.getRangeAt(0).cloneRange() : null;
+    const inside = (r) => r && holder.contains(r.startContainer);
+    // Выделение сохраняем, если клик по нему; иначе курсор — в точку клика.
+    const hitSel = range && !range.collapsed && [...range.getClientRects()].some((r) => e.clientX >= r.left - 2 && e.clientX <= r.right + 2 && e.clientY >= r.top - 2 && e.clientY <= r.bottom + 2);
+    if (!hitSel) {
+      const p = document.caretRangeFromPoint?.(e.clientX, e.clientY);
+      const ed = p && (p.startContainer.nodeType === 1 ? p.startContainer : p.startContainer.parentElement)?.closest('#editor [contenteditable="true"]');
+      range = ed && holder.contains(ed) ? p : (inside(range) ? range : null);
+      if (range) { range.collapse(true); s.removeAllRanges(); s.addRange(range); }
+    }
+    return { at, range };
+  }
+
+  document.addEventListener('contextmenu', (e) => {
+    // Shift + правый клик — системное меню (проверка орфографии, «Просмотреть код» и т.п.).
+    if (e.defaultPrevented || e.shiftKey || document.body.classList.contains('read-only')) return;
+    const t = e.target;
+    if (!t.closest?.('#editor') || t.closest('.tc-wrap, .db, .wp, .sc-code, input, textarea, select, iframe, video, audio, .cols-bar, .sp-pop')) return;
+    const found = contextTarget(e);
+    if (!found) return;
+    e.preventDefault();
+    try { found.at.editor.toolbar.close(); } catch (err) {}
+    openContext(found.at, { x: e.clientX, y: e.clientY }, found.range);
+  });
+
   const TEXTY = new Set(['paragraph', 'header', 'list', 'quote', 'warning', 'toggle', 'code']);
 
   /** Пустой абзац заменяется новым блоком, иначе блок встаёт следующим. */
   function placeBlock(ctx, type, data) {
     const { editor } = ctx;
+    // Header принимает уровень, только если в данных есть text, — без него «Заголовок 1/3/4» становился H2.
+    if (type === 'header' && data.text === undefined) data.text = '';
     const at = ctx.empty ? ctx.index : ctx.index + 1;
     editor.blocks.insert(type, data, {}, at, true, ctx.empty);
     if (TEXTY.has(type)) requestAnimationFrame(() => { try { editor.caret.setToBlock(at, 'start'); } catch (e) {} });
@@ -360,7 +547,7 @@
   }
 
   const caretAnchor = (ctx) => {
-    const r = ctx.range?.getClientRects()[0] || ctx.editable.getBoundingClientRect();
+    const r = ctx.range?.getClientRects()[0] || (ctx.editable || ctx.holder).getBoundingClientRect();
     return { left: r.left, right: r.left, top: r.top, bottom: r.bottom, width: 0, height: r.height };
   };
 
@@ -440,8 +627,8 @@
         pick(st.visible[st.cursor]);
       } else if (e.key === 'Escape') {
         e.preventDefault(); e.stopPropagation();
-        close();
-      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        close(true);
+      } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && st.mode !== 'ctx') {
         setTimeout(update, 0);
       }
     }
@@ -464,7 +651,7 @@
     shortcut(e.target);
   }, true);
   document.addEventListener('selectionchange', () => { if (st) requestAnimationFrame(() => st && query() === null && close()); });
-  window.addEventListener('mousedown', (e) => { if (st && !menuEl.contains(e.target)) close(); }, true);
+  window.addEventListener('mousedown', (e) => { if (st && !menuEl.contains(e.target) && !previewEl.contains(e.target)) close(); }, true);
   window.addEventListener('scroll', () => { if (st) place(); }, { passive: true });
   window.addEventListener('blur', close);
 
@@ -532,8 +719,27 @@
     if (type === 'header' || type === 'quote' || type === 'toggle') data.text = rest;
     else if (type === 'list') data.items = [{ content: rest, meta: data.style === 'checklist' ? { checked: false } : {}, items: [] }];
     else if (type === 'code') data.code = rest ? new DOMParser().parseFromString(rest, 'text/html').body.textContent : '';
-    setTimeout(() => placeBlock({ ...at, empty: true }, type, data), 0);
+    // Блок пересоздаётся чуть позже; набранное за это время не должно пропасть в старом абзаце — копим и допечатываем.
+    pendingText = '';
+    setTimeout(() => {
+      try {
+        const i = placeBlock({ ...at, empty: true }, type, data);
+        // Курсор — сразу: пока он «нигде», нажатия не доходят ни до старого, ни до нового блока.
+        if (TEXTY.has(type)) at.editor.caret.setToBlock(i, 'start');
+      } catch (err) { console.warn('shortcut', err); }
+      requestAnimationFrame(() => {
+        const t = pendingText;
+        pendingText = null;
+        if (t) document.execCommand('insertText', false, t);
+      });
+    }, 0);
   }
+  let pendingText = null;
+  window.addEventListener('beforeinput', (e) => {
+    if (pendingText === null || e.inputType !== 'insertText' || !e.data) return;
+    e.preventDefault();
+    pendingText += e.data;
+  }, true);
 
-  window.SaturnSlash = { ITEMS, open, close };
+  window.SaturnSlash = { ITEMS, open, openContext, close };
 })();

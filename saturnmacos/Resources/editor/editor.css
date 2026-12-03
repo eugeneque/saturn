@@ -780,7 +780,8 @@ body.db-resizing, body.db-resizing * { cursor: col-resize !important; user-selec
 }
 /* Курсор в колонке — у главного редактора свой «+» прячется, остаётся только колоночный. */
 #editor .codex-editor:has(.col-editor:hover) > .ce-toolbar:not(:has(.ce-popover--opened)),
-body:has(.fbar.visible) #editor .ce-toolbar:not(:has(.ce-popover--opened)),
+/* Только всплывающая панель над выделением; закреплённая вверху (.docked) всегда «visible» и прятала «+ ⋮⋮» навсегда. */
+body:has(.fbar.visible:not(.docked)) #editor .ce-toolbar:not(:has(.ce-popover--opened)),
 body:has(.sp-pop.open) #editor .ce-toolbar:not(:has(.ce-popover--opened)) {
   opacity: 0; visibility: hidden; transition: opacity .15s, visibility 0s linear .15s;
 }
@@ -1754,3 +1755,60 @@ button:focus-visible, [role="button"]:focus-visible, input:focus-visible, textar
 #editor .wg-task code, #editor .wg-due { font-variant-numeric: tabular-nums; }
 /* Готовая сетка без рамки: виджеты лежат прямо на странице; «Изменить» появляется при наведении. */
 #editor .wp:not(.editing) { padding: 0; border-color: transparent; }
+
+/* ═════════ Классическое взаимодействие с блоками (interactions.js) ═════════ */
+/* «+» и «⋮⋮» — слева от блока, как в Notion: у страницы шириной до 650px Editor.js включал «узкий» режим и уносил их вправо. */
+#editor > .codex-editor--narrow .ce-toolbar__actions { left: auto; right: 100%; padding-right: 6px; }
+#editor .ce-toolbar__actions { gap: 2px; }
+#editor .ce-toolbar__settings-btn { cursor: grab; }
+body.sat-dragging, body.sat-dragging * { cursor: grabbing !important; user-select: none !important; -webkit-user-select: none !important; }
+body.sat-dragging .ct, body.sat-dragging .ce-toolbar { display: none !important; }
+
+/* Выделенные блоки (Esc, Shift+↑/↓) */
+#editor .ce-block > .ce-block__content { transition: background-color 140ms ease, box-shadow 140ms ease; border-radius: 6px; }
+#editor .ce-block.sat-picked > .ce-block__content {
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent);
+}
+#editor .ce-block.sat-picked ::selection { background: transparent; }
+
+/* Перетаскивание за «⋮⋮» */
+.sat-ghost {
+  position: fixed; left: 0; top: 0; z-index: 400; pointer-events: none; opacity: .55; margin: 0;
+  background: var(--bg); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.16); padding: 2px 8px; box-sizing: border-box;
+  max-height: 160px; overflow: hidden; transition: opacity 120ms ease;
+}
+.sat-ghost .ce-toolbar, .sat-ghost .saturn-presence-label { display: none; }
+.sat-drop {
+  position: fixed; left: 0; top: 0; height: 3px; z-index: 401; pointer-events: none; border-radius: 3px;
+  background: var(--accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent);
+  transition: transform 90ms cubic-bezier(.2,.8,.2,1), opacity 90ms;
+}
+.sat-drop.off { opacity: 0; }
+#editor .ce-block.sat-drag-src > .ce-block__content { opacity: .3; }
+
+/* Появление, перенос и Markdown в строке */
+@keyframes sat-born { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes sat-moved { 0% { background: color-mix(in srgb, var(--accent) 16%, transparent); } 100% { background: transparent; } }
+#editor .ce-block.sat-born > .ce-block__content { animation: sat-born 220ms cubic-bezier(.2,.8,.2,1); }
+#editor .ce-block.sat-moved > .ce-block__content { animation: sat-moved 700ms ease-out; }
+
+/* Меню правого клика: то же окно, что у «/», плюс поиск и действия */
+.sl-search {
+  display: flex; align-items: center; gap: 8px; margin: 6px 6px 0; padding: 0 10px; height: 34px; border-radius: 10px;
+  background: var(--btn-on); color: var(--faint);
+}
+.sl-search[hidden] { display: none; }
+.sl-search svg { width: 16px; height: 16px; flex: none; }
+.sl-search input { all: unset; flex: 1; min-width: 0; color: var(--ink); font-size: 14px; }
+.sl-search input::placeholder { color: var(--faint); }
+.sl-item.danger, .sl-item.danger .sl-ic { color: #E5484D; }
+.sl-toast {
+  position: fixed; left: 50%; bottom: 28px; z-index: 500; transform: translate(-50%, 8px); opacity: 0; pointer-events: none;
+  padding: 9px 14px; border-radius: 10px; background: var(--ink); color: var(--bg); font-size: 13px;
+  transition: opacity 180ms ease, transform 180ms cubic-bezier(.2,.8,.2,1);
+}
+.sl-toast.on { opacity: 1; transform: translate(-50%, 0); }
+@media (prefers-reduced-motion: reduce) {
+  #editor .ce-block.sat-born > .ce-block__content, #editor .ce-block.sat-moved > .ce-block__content { animation: none; }
+}
