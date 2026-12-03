@@ -181,6 +181,7 @@
     }
 
     set(data) {
+      if (this.readOnly) return;
       this.data = data;
       this.paint();
       const { src, ...stored } = data || {};
@@ -194,6 +195,7 @@
     }
 
     gallery(anchor) {
+      if (this.readOnly) return;
       const root = document.createElement('div');
       root.className = 'cg';
       const section = (title, list, kind) => `
@@ -250,6 +252,7 @@
 
     /** Перетаскивание картинки по вертикали, как «Reposition» в Notion. */
     reposition() {
+      if (this.readOnly) return;
       if (!this.isImage) return;
       this.el.classList.add('moving');
       const start = this.data.y ?? 50;

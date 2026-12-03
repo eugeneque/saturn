@@ -426,6 +426,9 @@ mark[class^="sc-bg-"] { color: inherit; border-radius: 4px; padding: 0 3px; marg
 .cover-moving { left: 50%; right: auto; transform: translate(-50%, 4px); top: 50%; bottom: auto; align-items: center; padding-left: 12px; gap: 10px; font: 12px var(--sans); color: var(--muted); }
 .cover-moving button { color: var(--ink); background: var(--hover); }
 .cover.moving .cover-actions { display: none; }
+/* Только чтение (публичная ссылка, закрытая страница, просмотр): обложку не меняют. */
+body.read-only .cover-actions, body.read-only .cover-moving { display: none; }
+body.read-only .head-actions { visibility: hidden; pointer-events: none; }
 .cover.moving .cover-moving { opacity: 1; transform: translate(-50%, -50%); pointer-events: auto; }
 .cover.moving .cover-img { cursor: ns-resize; transition: none; }
 

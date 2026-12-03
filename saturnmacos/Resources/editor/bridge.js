@@ -550,7 +550,7 @@
     iconPop.opts.onClose = () => { iconPop = null; $('icon').classList.remove('picking'); };
   }
   $('icon').addEventListener('click', pickIcon);
-  $('addIcon').addEventListener('click', () => setIcon(window.SaturnIconPicker.random()));
+  $('addIcon').addEventListener('click', () => { if (!document.body.classList.contains('read-only')) setIcon(window.SaturnIconPicker.random()); });
 
   // Обложка: «Добавить обложку» ставит случайный градиент, дальше — галерея, своя картинка или ссылка.
   const cover = new P.Cover({ el: $('cover'), onChange: (data) => post({ type: 'cover', data }) });

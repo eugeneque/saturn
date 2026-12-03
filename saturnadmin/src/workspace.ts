@@ -1206,8 +1206,9 @@ ws.on('GET', '/v1/w/public/:token', c => {
     const p = link && pageRow(link.user_id, link.page_id);
     if (!p) throw new HttpError(404, 'Страница недоступна');
     c.res.setHeader('cache-control', 'no-store');
-    const pref = (key: string) => setting(link!.user_id, `page.${link!.page_id}.${key}`) === '1';
-    json(c.res, 200, { title: p.title, icon: p.icon, cover: p.cover, content: publicContent(p.content), wide: pref('wide'), smallText: pref('smallText') });
+    const pref = (key: string) => setting(link!.user_id, `page.${link!.page_id}.${key}`);
+    // «На всю ширину» включено по умолчанию, как в приложении (saturnweb/src/page.js): выключает только явный '0'.
+    json(c.res, 200, { title: p.title, icon: p.icon, cover: p.cover, content: publicContent(p.content), wide: pref('wide') !== '0', smallText: pref('smallText') === '1' });
 });
 
 /** Ссылки из текста страниц: на страницы (#page:, блок «Ссылка на страницу») и задачи (#task:). */
