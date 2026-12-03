@@ -8,6 +8,7 @@ import { confirmBox, html, Icon, menu, popover, promptBox, toast, Toggle } from 
 import * as WF from './workflows.js';
 import * as D from './settingsdraft.js';
 import * as U from './settingsui.js';
+import * as DS from './ds.js';
 
 // MARK: - Справочники
 
@@ -693,8 +694,6 @@ const FlowLine = ({ type, p }) => html`<span class="wi-flow">${statusesOfType(ty
 export function Attributes({ p, can }) {
   const a = p.attributes || {};
   const save = (patch) => D.updateFolder(p.id, { attributes: { customer: '', variant: '', description: '', standards: [], ...a, ...patch } });
-  const [std, setStd] = useState('');
-  const addStd = () => { const v = std.trim(); if (v && !list(a.standards).includes(v)) save({ standards: [...list(a.standards), v] }); setStd(''); };
   const text = (key, label, detail, ph) => html`<${U.Row} title=${label} detail=${detail}>
     <input class="input wi-attr-input" disabled=${!can} defaultValue=${a[key] || ''} key=${a[key] || ''} placeholder=${ph} aria-label=${label}
       onBlur=${(e) => { const v = e.target.value.trim(); if (v !== (a[key] || '')) save({ [key]: v }); }} onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); }} /><//>`;
@@ -702,10 +701,10 @@ export function Attributes({ p, can }) {
       ${text('customer', 'Заказчик', 'Для кого делается изделие', 'Например, «Россети»')}
       ${text('variant', 'Вариант исполнения', 'Модификация или комплектация', 'Например, «трёхфазный, RS-485»')}
     <//>
-    <${U.Group} label="Применимые стандарты" hint="Нажмите на стандарт, чтобы убрать его" flush>
-      <div class="sg-chips">${list(a.standards).map((s) => html`<span key=${s} class=${'tag-chip' + (can ? ' as-btn' : '')} onClick=${can ? () => save({ standards: list(a.standards).filter((x) => x !== s) }) : null} title=${can ? 'Убрать' : s}>${s}${can ? html`<${Icon} name="x" size=${9} />` : null}</span>`)}
-        ${can ? html`<input class="drawer-tag-input" value=${std} placeholder="ГОСТ, IEC… Enter — добавить" aria-label="Новый стандарт" onInput=${(e) => setStd(e.target.value)} onKeyDown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); addStd(); } }} />` : null}
-        ${!can && !list(a.standards).length ? html`<span class="faint">Не заданы</span>` : null}</div>
+    <${U.Group} label="Применимые стандарты" hint="Enter или запятая — добавить, Backspace — убрать последний" flush>
+      <${DS.TokenInput} value=${list(a.standards)} disabled=${!can} placeholder="ГОСТ, IEC…" label="Стандарты"
+        suggestions=${['ГОСТ 31818.11-2012', 'ГОСТ 31819.21-2012', 'ГОСТ 31819.22-2012', 'IEC 62052-11', 'IEC 62053-21', 'IEC 62053-22', 'СТО 34.01-5.1-006-2019']}
+        onChange=${(v) => save({ standards: v })} />
     <//>`;
 }
 
@@ -733,7 +732,7 @@ function TypeSheet({ pid, type, can, close }) {
     ${custom ? html`<${U.Field} label="Название"><div class="row" style="gap:8px">
         <button class="wf-type-icon" style=${{ '--tc': custom.color }} disabled=${!can} title="Сменить значок" aria-label="Сменить значок типа" onClick=${(e) => WF.pickIcon(e.currentTarget, custom.icon, (icon) => patch({ icon }))}><${Icon} name=${custom.icon} size=${15} /></button>
         <input class="input grow" disabled=${!can} defaultValue=${custom.name} key=${custom.name} aria-label="Название типа" maxlength="60" onBlur=${(e) => { const v = e.target.value.trim(); if (v && v !== custom.name) patch({ name: v }); }} onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); }} /></div><//>
-      <${U.Field} label="Цвет"><div class="wf-swatches">${COLORS.map((c) => html`<button key=${c} disabled=${!can} class=${'wf-swatch' + (custom.color === c ? ' on' : '')} style=${{ background: c }} aria-label=${'Цвет ' + c} onClick=${() => patch({ color: c })}></button>`)}</div><//>` : null}
+      <${U.Field} label="Цвет"><${DS.ColorSwatches} colors=${COLORS} value=${custom.color} onChange=${(c) => can && patch({ color: c })} label="Цвет типа" /><//>` : null}
     <${U.SwitchRow} title="Тип включён" detail=${m.custom ? 'Свой тип проекта' : 'Системный тип — одинаков во всех проектах'}>
       <${Toggle} on=${types.includes(type)} disabled=${!can} label=${'Тип ' + m.title} onChange=${toggleType} /><//>
     <${U.Field} label="Таскфлоу" hint="Статусы и переходы, по которым идут элементы этого типа."><${WF.WorkflowPick} p=${p} type=${type} can=${can} bare /><${FlowLine} type=${type} p=${p} /><//>
@@ -868,10 +867,9 @@ export function Categories({ p, can }) {
     const name = await promptBox('Новая категория', '', { ok: 'Добавить', placeholder: 'Функциональная область, например «Метрология»' });
     if (name?.trim()) save([...cats, { id: uidShort(), name: name.trim() }]);
   };
-  return html`<${U.Group} label="Категории" hint="Функциональные области; нажмите на категорию, чтобы удалить" action=${can ? html`<${AddBtn} onClick=${add}>Категория<//>` : null} flush>
-    <div class="sg-chips">${cats.map((c) => html`<span key=${c.id} class=${'tag-chip' + (can ? ' as-btn' : '')} title=${can ? 'Удалить категорию' : c.name}
-      onClick=${can ? async () => { if (await confirmBox('Удалить категорию?', `У элементов категории «${c.name}» она будет снята.`)) save(cats.filter((x) => x.id !== c.id)); } : null}>${c.name}${can ? html`<${Icon} name="x" size=${9} />` : null}</span>`)}
-      ${!cats.length ? html`<span class="faint small">Категорий нет</span>` : null}</div>
+  return html`<${U.Group} label="Категории" hint="Функциональные области элементов" action=${can ? html`<${AddBtn} onClick=${add}>Категория<//>` : null} flush>
+    <${DS.TagGroup} tags=${cats.map((c) => ({ id: c.id, label: c.name }))} empty="Категорий нет"
+      onRemove=${can ? async (id) => { const c = cats.find((x) => x.id === id); if (await confirmBox('Удалить категорию?', `У элементов категории «${c.name}» она будет снята.`)) save(cats.filter((x) => x.id !== id)); } : null} />
   <//>`;
 }
 

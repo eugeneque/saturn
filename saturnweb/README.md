@@ -20,6 +20,21 @@
 кривые, размеры шрифта, serif и курсив в интерфейсе запрещает `saturnadmin/test/design-tokens.test.ts`. Данные живут на сервере `saturnadmin` (`/v1/w/*`), а не в браузере — поэтому одна база видна
 с любого компьютера.
 
+**Компоненты дизайн-системы — собирать новые экраны только из них.** Все компоненты BoardUI перенесены на наши токены;
+витрина с живыми примерами — `#/design` (`src/design.js`), проверка — `saturnadmin/test/ds-components.e2e.ts`.
+
+| Где | Что |
+|---|---|
+| `src/ui.js` | Button, IconButton, Toggle (Switch), `menu` (Dropdown / Context Menu), `popover`, `modal`, `toast` (Notification), Avatar, Spinner, Skeleton, SearchField, EmptyState, Card, Badge; подсказки Tooltip ставятся сами по атрибуту `title` |
+| `src/ds.js` | Badge, StatusDot, Kbd, TagGroup, TokenInput, CheckboxCard, RadioCards, ColorSwatches, NumberField, InputOTP, Combobox, FileUpload, Meter, Pagination, Carousel, Accordion, TreeView, Breadcrumb, Announcement, Divider, SocialButton, HelpTip |
+| `src/settingsui.js` | Страницы настроек (Settings Modal): Group, Row, Empty, Field, SwitchRow и боковая панель `sheet` (Drawer) |
+| `app.css` | Классы без компонента: `.btn` (`primary`, `tinted`, `danger-ghost`, `small`), `.btn-group`, `.link-btn`, `.input`/`.textarea`/`.select`, `.seg` (Segmented Control), `.chip`, `.tag-chip`, `input[type=checkbox\|radio\|range]`, таблицы, календарь |
+
+Правила: свой CSS для кнопки, поля, меню, метки и т. п. не пишем — берём компонент; длинные пояснения — в `HelpTip` или
+пустое состояние, а не абзацем; правка объекта — в `sheet`, а не полями прямо в списке; всё на токенах (`--radius-*`,
+`--text-*`, `--dur-*`, `--ease-out`). Если подходящего компонента нет — добавляем его в `src/ds.js` с классом `ds-*`
+и примером на витрине, а не стилизуем по месту.
+
 ## Запуск локально
 
 ```bash

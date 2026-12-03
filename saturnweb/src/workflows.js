@@ -7,6 +7,7 @@ import * as D from './settingsdraft.js';
 import { confirmBox, html, Icon, menu, modal, popover, promptBox, toast, viewScale } from './ui.js';
 import * as W from './workitems.js';
 import * as U from './settingsui.js';
+import * as DS from './ds.js';
 
 const list = (v) => (Array.isArray(v) ? v : []);
 const uid = (prefix) => prefix + Math.random().toString(36).slice(2, 10);
@@ -444,8 +445,8 @@ function WorkflowEditor({ p, wf, onSave, close, embedded = false }) {
     ${r.conditions.map((c, i) => html`<div key=${i} class="wf-rule-row">
       <select class="input" aria-label="Условие" value=${c.kind} onChange=${(e) => patchRule(r.id, (x) => ({ ...x, conditions: x.conditions.map((y, j) => (j === i ? COND_KINDS.find((k) => k.kind === e.target.value).make() : y)) }))}>
         ${COND_KINDS.map((k) => html`<option key=${k.kind} value=${k.kind}>${k.label}</option>`)}</select>
-      ${c.kind === 'stale' ? html`<span class="row" style="gap:6px"><input class="input wf-days" type="number" min="1" max="3650" aria-label="Дней" value=${c.days}
-        onInput=${(e) => patchRule(r.id, (x) => ({ ...x, conditions: x.conditions.map((y, j) => (j === i ? { ...y, days: clamp(Math.round(Number(e.target.value)) || 1, 1, 3650) } : y)) }), 'days' + i)} /><span class="muted small">${daysText(c.days).replace(/^\d+ /, '')}</span></span>` : null}
+      ${c.kind === 'stale' ? html`<span class="row" style="gap:6px"><${DS.NumberField} label="Дней" width=${118} min=${1} max=${3650} value=${c.days}
+        onChange=${(v) => patchRule(r.id, (x) => ({ ...x, conditions: x.conditions.map((y, j) => (j === i ? { ...y, days: clamp(Math.round(v) || 1, 1, 3650) } : y)) }), 'days' + i)} /><span class="muted small">${daysText(c.days).replace(/^\d+ /, '')}</span></span>` : null}
       ${c.kind === 'priority' ? html`<select class="input" aria-label="Приоритет" value=${c.value} onChange=${(e) => patchRule(r.id, (x) => ({ ...x, conditions: x.conditions.map((y, j) => (j === i ? { ...y, value: e.target.value } : y)) }))}>${priorityOptions()}</select>` : null}
       <button class="icon-btn" title="Убрать условие" aria-label="Убрать условие" disabled=${r.conditions.length < 2} onClick=${() => patchRule(r.id, (x) => ({ ...x, conditions: x.conditions.filter((_, j) => j !== i) }))}><${Icon} name="x" size=${12} /></button>
     </div>`)}
@@ -561,7 +562,7 @@ function WorkflowEditor({ p, wf, onSave, close, embedded = false }) {
         <span class="drawer-label">Блок статуса</span>
         ${selOwn ? html`<input class="input" value=${selOwn.name} aria-label="Название блока" maxlength="60" onInput=${(e) => patchOwn(selOwn.id, { name: e.target.value }, 'own' + selOwn.id)} />
           <span class="drawer-label">Цвет</span>
-          <div class="wf-swatches">${W.COLORS.map((c) => html`<button key=${c} class=${'wf-swatch' + (selOwn.color === c ? ' on' : '')} style=${{ background: c }} aria-label=${'Цвет ' + c} onClick=${() => patchOwn(selOwn.id, { color: c })}></button>`)}</div>
+          <${DS.ColorSwatches} colors=${W.COLORS} value=${selOwn.color} onChange=${(c) => patchOwn(selOwn.id, { color: c })} label="Цвет блока" />
           <span class="drawer-label">Категория</span>
           <select class="input" value=${selOwn.cat} aria-label="Категория статуса" onChange=${(e) => patchOwn(selOwn.id, { cat: e.target.value })}>
             ${Object.entries(W.CATEGORIES).map(([k, v]) => html`<option value=${k}>${v}</option>`)}</select>
@@ -739,7 +740,7 @@ function RoleSheet({ pid, id, can, close }) {
   return html`
     <${U.Field} label="Название"><input class="input" disabled=${!can} defaultValue=${r.name} key=${r.name} aria-label="Название роли" maxlength="60"
       onBlur=${(e) => { const v = e.target.value.trim(); if (v && v !== r.name) patch({ name: v }); else e.target.value = r.name; }} onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); }} /><//>
-    <${U.Field} label="Цвет"><div class="wf-swatches">${W.COLORS.map((c) => html`<button key=${c} disabled=${!can} class=${'wf-swatch' + (r.color === c ? ' on' : '')} style=${{ background: c }} aria-label=${'Цвет ' + c} onClick=${() => patch({ color: c })}></button>`)}</div><//>
+    <${U.Field} label="Цвет"><${DS.ColorSwatches} colors=${W.COLORS} value=${r.color} onChange=${(c) => can && patch({ color: c })} label="Цвет роли" /><//>
     <${U.Field} label=${'Участники · ' + list(r.members).length}>
       <div class="sg-card role-sheet-list">${list(r.members).map((mid) => { const m = who(mid); return html`<${U.Row} key=${mid} icon="user" title=${m ? m.name || m.email : 'Участник покинул пространство'} detail=${m?.name ? m.email : null}>
           ${can ? html`<button class="icon-btn" title="Убрать из роли" aria-label=${'Убрать из роли: ' + (m?.name || m?.email || mid)} onClick=${() => patch({ members: list(r.members).filter((x) => x !== mid) })}><${Icon} name="x" size=${13} /></button>` : null}<//>`; })}
@@ -808,32 +809,6 @@ export async function addCustomType(p, anchor) {
     const cur = D.folder(p.id);
     D.updateFolder(p.id, { customTypes: list(cur.customTypes).map((x) => (x.id === t.id ? { ...x, icon } : x)) });
   });
-}
-
-export function CustomTypeCard({ p, t, can, enabled, onToggle, children }) {
-  const patch = (d) => D.updateFolder(p.id, { customTypes: list(p.customTypes).map((x) => (x.id === t.id ? { ...x, ...d } : x)) });
-  const remove = async () => {
-    const n = S.db.tasks.filter((x) => x.projectId === p.id && x.type === t.id).length;
-    if (n) return toast(`Тип используют элементы (${n}) — сначала смените им тип`, true);
-    if (!(await confirmBox('Удалить тип?', `Тип «${t.name}» исчезнет из проекта.`))) return;
-    D.updateFolder(p.id, { customTypes: list(p.customTypes).filter((x) => x.id !== t.id), types: list(p.types).filter((x) => x !== t.id),
-      templates: list(p.templates).filter((x) => x.type !== t.id) });
-  };
-  return html`<div class=${'wi-type-card' + (enabled ? ' on' : '')}>
-    <div class="wi-type-id">
-      <div class="row" style="gap:8px">
-        <input type="checkbox" disabled=${!can} checked=${enabled} onChange=${onToggle} aria-label=${'Тип ' + t.name} />
-        <button class="wf-type-icon" style=${{ '--tc': t.color }} disabled=${!can} title="Сменить значок" aria-label="Сменить значок типа" onClick=${(e) => pickIcon(e.currentTarget, t.icon, (icon) => patch({ icon }))}>
-          <${Icon} name=${t.icon} size=${15} /></button>
-        <input class="input grow" disabled=${!can} defaultValue=${t.name} key=${t.name} aria-label="Название типа" maxlength="60"
-          onBlur=${(e) => { const v = e.target.value.trim(); if (v && v !== t.name) patch({ name: v }); }} onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); }} />
-        ${can ? html`<button class="icon-btn" title="Удалить тип" onClick=${remove}><${Icon} name="trash-2" size=${14} /></button>` : null}
-      </div>
-      <span class="wi-kind-tag">Свой тип</span>
-      <div class="wf-swatches">${W.COLORS.map((c) => html`<button key=${c} disabled=${!can} class=${'wf-swatch' + (t.color === c ? ' on' : '')} style=${{ background: c }} aria-label=${'Цвет ' + c} onClick=${() => patch({ color: c })}></button>`)}</div>
-    </div>
-    <div class="wi-type-body">${children}</div>
-  </div>`;
 }
 
 /** Выбор таскфлоу для типа: встроенный цикл (только у встроенных типов) или своя схема. */

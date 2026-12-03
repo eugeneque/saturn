@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from '../vendor/preact-htm.js';
 import { api, store, uid } from './api.js';
 import { fromMarkdown, toJson } from './blocks.js';
 import * as S from './store.js';
+import { NumberField } from './ds.js';
 import { confirmBox, ConnectorLogo, EmptyState, html, Icon, initials, menu, modal, Mono, promptBox, relative, SearchField, Serif, Spinner, toast } from './ui.js';
 import { MiraDock } from './mira.js';
 import { open } from './workspace.js';
@@ -122,7 +123,7 @@ function AddMail({ initial, close }) {
       <div><label class="label">Адрес</label><input class="input" type="email" placeholder=${p.placeholder} value=${email} autofocus
         onInput=${(e) => { setEmail(e.target.value); const g = guessProvider(e.target.value); if (g !== provider && g !== 'custom' && !MAIL_PROVIDERS[g].disabled) pick(g); }} /></div>
       ${provider === 'custom' ? html`<div class="row"><div class="grow"><label class="label">Сервер IMAP</label><input class="input" placeholder="imap.example.com" value=${host} onInput=${(e) => setHost(e.target.value.trim())} /></div>
-        <div style="width:90px"><label class="label">Порт</label><input class="input" type="number" value=${port} onInput=${(e) => setPort(+e.target.value)} /></div></div>` : null}
+        <div style="width:132px"><${NumberField} label="Порт" min=${1} max=${65535} value=${port} onChange=${setPort} /></div></div>` : null}
       <div><label class="label">${p.password}</label><input class="input" type="password" placeholder="••••••••" value=${password} onInput=${(e) => setPassword(e.target.value)} />
         <div class="hint">${p.hint} ${p.help ? html`<a href=${p.help} target="_blank">Открыть</a>` : null}</div></div>
       <div class="hint">Пароль хранится на сервере Artifact зашифрованным и обратно в браузер не отдаётся. Почта только читается.</div>
@@ -178,7 +179,7 @@ function EditMail({ id, test, close }) {
         ${Object.entries(TAGS).map(([k, [t, c]]) => html`<button class=${'swatch' + (tag === k ? ' on' : '')} style=${{ background: c }} title=${t} onClick=${() => setTag(k)}></button>`)}</div></div>
       <${Mono}>Подключение · ${MAIL_PROVIDERS[a.provider]?.title || 'IMAP'}<//>
       <div class="row"><div class="grow"><label class="label">Сервер IMAP</label><input class="input" value=${host} onInput=${(e) => setHost(e.target.value.trim())} /></div>
-        <div style="width:90px"><label class="label">Порт</label><input class="input" type="number" value=${port} onInput=${(e) => setPort(+e.target.value)} /></div></div>
+        <div style="width:132px"><${NumberField} label="Порт" min=${1} max=${65535} value=${port} onChange=${setPort} /></div></div>
       <div><label class="label">Логин</label><input class="input" value=${username} onInput=${(e) => setUsername(e.target.value.trim())} /></div>
       <div><label class="label">Новый пароль</label><input class="input" type="password" placeholder="Оставьте пустым, чтобы не менять" value=${password} onInput=${(e) => setPassword(e.target.value)} /></div>
       <div class="row"><button class="btn" disabled=${busy} onClick=${check}>${busy ? html`<${Spinner} />` : null} Проверить соединение</button>

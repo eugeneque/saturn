@@ -11,6 +11,7 @@ import { MCPView } from './mcp.js';
 import { PageView } from './page.js';
 import { ProView } from './pro.js';
 import { SettingsPage } from './settings.js';
+import { DesignView } from './design.js';
 import { OverviewView } from './overview.js';
 import { ProjectSettingsPage, SpaceSettingsPage } from './spacesettings.js';
 import { Sidebar } from './sidebar.js';
@@ -60,6 +61,7 @@ function crumbs(r) {
     case 'mcp': out.push({ title: 'Artifact MCP', icon: 'waypoints' }); break;
     case 'pro': out.push({ title: 'Artifact Pro', icon: 'sparkles' }); break;
     case 'whatsNew': out.push({ title: 'Что нового?', icon: 'gift' }); break;
+    case 'design': out.push({ title: 'Дизайн-система', icon: 'palette' }); break;
     default: { const sp = S.activeSpace(); if (sp) out.push({ title: sp.name, emoji: sp.icon }); out.push({ title: 'Обзор', icon: 'layout-grid' }); }
   }
   return out;
@@ -121,6 +123,7 @@ function Content() {
     case 'pro': return html`<${ProView} />`;
     case 'whatsNew': return html`<${WhatsNewView} focus=${r.id} />`;
     case 'settings': return html`<${SettingsPage} section=${r.id} />`;
+    case 'design': return html`<${DesignView} />`;
   }
   return html`<${Overview} />`;
 }
@@ -137,7 +140,7 @@ function Overview() {
 }
 /** Личный «Обзор» — свой экран во всю высоту, без верхней панели с путём. */
 const isPersonalOverview = (r) => !['space', 'folder', 'docs', 'page', 'wikis', 'wiki', 'wikiPage', 'mail', 'calendar', 'meetings', 'tasks', 'planning',
-  'projectSettings', 'spaceSettings', 'apps', 'mcp', 'pro', 'whatsNew', 'settings'].includes(r.type) && !!S.activeSpace() && S.spaceType(S.activeSpace()) === 'personal';
+  'projectSettings', 'spaceSettings', 'apps', 'mcp', 'pro', 'whatsNew', 'settings', 'design'].includes(r.type) && !!S.activeSpace() && S.spaceType(S.activeSpace()) === 'personal';
 
 /** Настройки проекта и пространства занимают весь экран: без сайдбара и панели вкладок. */
 const isSettingsRoute = (r) => r.type === 'projectSettings' || r.type === 'spaceSettings' || r.type === 'settings';

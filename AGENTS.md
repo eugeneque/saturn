@@ -23,6 +23,12 @@
 | `saturnadmin` | Сервер аккаунтов и админ-панель: Node 24, TypeScript запускается напрямую без сборки, база — встроенный SQLite |
 | `docs` | Документация, в т.ч. `saturn-openapi.json` — спецификация API |
 
+# Интерфейс веб-версии
+
+- Новые экраны и элементы собираются из компонентов дизайн-системы (облик BoardUI): `saturnweb/src/ui.js`, `src/ds.js`, `src/settingsui.js`; витрина — `#/design`, перечень — в [saturnweb/README.md](saturnweb/README.md). Свой CSS для кнопок, полей, меню, меток, карточек не писать.
+- Нет нужного компонента — добавить его в `src/ds.js` (класс `ds-*`, только токены из `editor/tokens.css`) и пример на витрину `src/design.js`.
+- Длинные пояснения — в `HelpTip` или пустое состояние; правка объекта — в боковой панели `sheet`.
+
 # Сборка и проверки
 
 - `saturnadmin`: `npm run check` (tsc --noEmit), `npm test` (`node --test test/*.test.ts`); точечные наборы — `npm run test:metrics`, `npm run test:collaboration`; регрессии редактора — `node --test test/table.e2e.ts test/table-safety.e2e.ts test/table-layout.e2e.ts` (с `TEST_BROWSER=webkit` — в WebKit).

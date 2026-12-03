@@ -174,7 +174,7 @@ const initialsOf = (u) => (u?.name || u?.email || '?').trim().split(/\s+/).map((
 
 /** Аватар участника: инициалы из имени на цветной плашке; пустой — с иконкой пользователя. */
 export const MemberAvatar = ({ user, size = 22 }) => user
-  ? html`<span class="avatar" style=${{ width: size + 'px', height: size + 'px', background: avatarColor(user.id), fontSize: Math.round(size * 0.42) + 'px' }} title=${user.name || user.email}>${initialsOf(user)}</span>`
+  ? html`<span class="avatar" style=${{ width: size + 'px', height: size + 'px', '--av': avatarColor(user.id), fontSize: Math.round(size * 0.42) + 'px' }} title=${user.name || user.email}>${initialsOf(user)}</span>`
   : html`<span class="avatar none" style=${{ width: size + 'px', height: size + 'px' }} title="Исполнитель не назначен"><${Icon} name="user" size=${Math.round(size * 0.6)} /></span>`;
 
 const TAG_COLORS = ['var(--teal)', 'var(--indigo)', 'var(--orange)', 'var(--blue)', '#C94F7C'];

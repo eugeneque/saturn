@@ -163,7 +163,9 @@ function installTooltips() {
     timer = setTimeout(() => { if (owner === el && el.isConnected) show(el, text); }, Date.now() < warmUntil ? 0 : 450);
   }, true);
   document.addEventListener('pointerout', (e) => { if (owner && !owner.contains(e.relatedTarget)) hide(); }, true);
-  for (const type of ['pointerdown', 'keydown', 'scroll', 'wheel']) document.addEventListener(type, hide, true);
+  for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, hide, true);
+  // Прокрутка уводит якорь — показанную подсказку прячем; ещё не показанная встанет уже на новое место.
+  for (const type of ['scroll', 'wheel']) document.addEventListener(type, () => { if (tip) hide(); }, true);
   addEventListener('blur', hide);
 }
 installTooltips();
@@ -373,9 +375,10 @@ export function initials(name) {
 }
 
 export function Avatar({ name, color = 'sky', photo, size = 28, pro }) {
+  // BoardUI Avatar: мягкая заливка цвета и тёмные инициалы того же тона (фото — во весь круг).
   const c = paintHex(color);
-  const style = { width: size + 'px', height: size + 'px', fontSize: size * 0.38 + 'px',
-    background: photo ? `center/cover url("${photo}")` : `linear-gradient(135deg, ${c}, color-mix(in srgb, ${c} 70%, transparent))` };
+  const style = { width: size + 'px', height: size + 'px', fontSize: Math.round(size * 0.4) + 'px', '--av': c,
+    ...(photo ? { background: `center/cover url("${photo}")` } : {}) };
   return html`<span class=${'avatar' + (pro ? ' pro' : '')} style=${style}>${photo ? '' : initials(name)}</span>`;
 }
 

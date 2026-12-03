@@ -8,6 +8,7 @@ import * as D from './settingsdraft.js';
 import * as S from './store.js';
 import { confirmBox, html, Icon, menu, modal, pickFile, toast, Toggle } from './ui.js';
 import * as U from './settingsui.js';
+import * as DS from './ds.js';
 import { ProjectTile } from './project-tile.js';
 import { open, prune } from './workspace.js';
 import * as W from './workitems.js';
@@ -106,8 +107,8 @@ export const newProjectDialog = (spaceId, onCreated) => modal((close) => html`<$
 
 
 function General({ s, owner, close }) {
-  const uploadSvg = async () => {
-    const file = await pickFile('.svg,image/svg+xml');
+  const uploadSvg = async (picked) => {
+    const file = picked || await pickFile('.svg,image/svg+xml');
     if (!file) return;
     if (file.size > SVG_LIMIT) return toast('SVG больше 64 КБ — упростите файл', true);
     const text = await file.text();
@@ -133,9 +134,9 @@ function General({ s, owner, close }) {
           <input class="input" value=${s.name} disabled=${!owner} maxlength="120" onInput=${(e) => D.updateSpace(s.id, { name: e.target.value })} aria-label="Название пространства" />
           <span class="muted small">${team ? 'Общее: участники видят открытые им проекты' : 'Личное: доступ только у вас'}</span></div></div>
     <//>
-    ${owner ? html`<${U.Group} label="Иконка" hint="Эмодзи или свой SVG до 64 КБ" flush action=${html`${s.iconImage ? html`<button class="btn small" onClick=${() => D.updateSpace(s.id, { iconImage: '' })}>Убрать SVG</button>` : null}
-        <button class="btn small" onClick=${uploadSvg}><${Icon} name="upload" size=${13} />Загрузить SVG</button>`}>
-      <div class="space-icon-pick">${['🪐', '💼', '🏠', '🚀', '📚', '🎯', '🌿', '🧪', '🎨', '🛠️'].map((i) => html`<button type="button" key=${i} aria-label=${i} class=${'space-icon' + (s.icon === i && !s.iconImage ? ' on' : '')} onClick=${() => D.updateSpace(s.id, { icon: i, iconImage: '' })}>${i}</button>`)}</div><//>` : null}
+    ${owner ? html`<${U.Group} label="Иконка" hint="Эмодзи или свой SVG до 64 КБ" flush action=${s.iconImage ? html`<button class="btn small" onClick=${() => D.updateSpace(s.id, { iconImage: '' })}>Убрать SVG</button>` : null}>
+      <div class="space-icon-pick">${['🪐', '💼', '🏠', '🚀', '📚', '🎯', '🌿', '🧪', '🎨', '🛠️'].map((i) => html`<button type="button" key=${i} aria-label=${i} class=${'space-icon' + (s.icon === i && !s.iconImage ? ' on' : '')} onClick=${() => D.updateSpace(s.id, { icon: i, iconImage: '' })}>${i}</button>`)}</div>
+      <div class="cfg-upload"><${DS.FileUpload} compact accept=".svg,image/svg+xml" title="Перетащите SVG или нажмите, чтобы выбрать" hint="До 64 КБ" onFiles=${(f) => uploadSvg(f[0])} /></div><//>` : null}
     ${owner && !team ? html`<${U.Group} label="Тип"><${U.Row} icon="users" title="Сделать общим" detail="Появятся участники, приглашения и доступы к проектам">
       <button class="btn small" onClick=${() => D.updateSpace(s.id, { type: 'team' })}>Сделать общим</button><//><//>` : null}
     <${U.Group} label="Опасная зона" class="danger-zone"><${U.Row} icon=${owner ? 'trash-2' : 'log-out'} tone="var(--red)" title=${owner ? 'Удалить пространство' : 'Покинуть пространство'}
@@ -151,9 +152,8 @@ function AccessPicker({ spaceId, value, onChange }) {
   return html`<div class="access-pick">
     <div class="seg"><button type="button" class=${all ? 'on' : ''} onClick=${() => onChange(null)}>Всё пространство</button>
       <button type="button" class=${!all ? 'on' : ''} disabled=${!projects.length} onClick=${() => onChange(value || [])}>Выбранные проекты</button></div>
-    ${!all ? html`<div class="access-list">${projects.map((p) => html`<label key=${p.id} class="access-row">
-      <input type="checkbox" checked=${value.includes(p.id)} onChange=${() => toggle(p.id)} />
-      <${Icon} name="kanban" /><span class="grow ellipsis">${p.name}</span>${p.code ? html`<span class="proj-code">${p.code}</span>` : null}</label>`)}
+    ${!all ? html`<div class="access-list ds-choices">${projects.map((p) => html`<${DS.CheckboxCard} key=${p.id} icon=${html`<${ProjectTile} p=${p} size=${22} />`}
+      title=${p.name} detail=${p.code ? 'Задачи ' + p.code + '-…' : null} checked=${value.includes(p.id)} onChange=${() => toggle(p.id)} />`)}
       ${!value.length ? html`<div class="field-error">Отметьте хотя бы один проект</div>` : null}</div>` : null}
   </div>`;
 }
@@ -376,9 +376,9 @@ function SettingsLayout({ kind, id, icon, title, subtitle, sections, tab, go, on
 const AVATARS = ['🪐', '💼', '🏠', '🚀', '📚', '🎯', '🌿', '🧪', '🎨', '🛠️'];
 
 function ProjectGeneral({ p, owner, can }) {
-  const uploadSvg = async () => {
+  const uploadSvg = async (picked) => {
     try {
-      const file = await pickFile('.svg,image/svg+xml');
+      const file = picked || await pickFile('.svg,image/svg+xml');
       if (!file) return;
       if (file.size > SVG_LIMIT) return toast('SVG больше 64 КБ — упростите файл', true);
       const text = await file.text();
@@ -391,12 +391,12 @@ function ProjectGeneral({ p, owner, can }) {
   return html`<${U.Group} label="Проект" flush>
       <div class="cfg-identity"><${ProjectTile} p=${p} size=${48} /><div class="grow col" style="gap:12px;min-width:0"><${ProjectFields} p=${p} owner=${owner} /></div></div>
     <//>
-    ${owner ? html`<${U.Group} label="Аватарка" hint="Эмодзи, свой SVG до 64 КБ или первая буква названия" flush
-        action=${html`<button class="btn small" onClick=${uploadSvg}><${Icon} name="upload" size=${13} />Загрузить SVG</button>`}>
+    ${owner ? html`<${U.Group} label="Аватарка" hint="Эмодзи, свой SVG до 64 КБ или первая буква названия" flush>
       <div class="space-icon-pick">
         <button type="button" aria-label="Буква названия" title="Буква названия" class=${'space-icon cfg-letter' + (letter ? ' on' : '')} onClick=${() => D.updateFolder(p.id, { icon: '', iconImage: '' })}>${(p.name || '?').trim().charAt(0).toUpperCase()}</button>
         ${AVATARS.map((i) => html`<button type="button" aria-label=${i} class=${'space-icon' + (p.icon === i && !p.iconImage ? ' on' : '')} onClick=${() => D.updateFolder(p.id, { icon: i, iconImage: '' })}>${i}</button>`)}
-      </div><//>` : html`<span class="muted small">Основные настройки меняет Архитектор пространства</span>`}
+      </div>
+      <div class="cfg-upload"><${DS.FileUpload} compact accept=".svg,image/svg+xml" title="Перетащите SVG или нажмите, чтобы выбрать" hint="До 64 КБ" onFiles=${(f) => uploadSvg(f[0])} /></div><//>` : html`<span class="muted small">Основные настройки меняет Архитектор пространства</span>`}
     ${can ? html`<${U.Group} label="Шаблон"><${U.Row} icon="copy" title="Шаблон проекта" detail="Новые проекты можно будет создать с его типами, таскфлоу, полями и правилами">
       <${Toggle} on=${!!p.template} label="Шаблон проекта" onChange=${(v) => D.updateFolder(p.id, { template: v })} /><//><//>` : null}
     ${owner ? html`<${U.Group} label="Опасная зона" class="danger-zone"><${U.Row} icon="trash-2" tone="var(--red)" title="Удалить проект" detail="Страницы и папки проекта удалятся без возможности восстановления">
