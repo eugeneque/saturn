@@ -2,7 +2,7 @@
 // Запись: волна по настоящей громкости обеих дорожек, REC и таймер, кнопки «микрофон», «стоп», «пауза».
 // Расшифровка: этап и прогресс. Готово: длительность и «Открыть». Тёмная в обеих темах — как «остров» поверх интерфейса.
 import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
-import { dismissDone, elapsed, level, stopRecording, toggleMute, togglePause, useRecorder } from './meetings.js';
+import { cancelRecording, dismissDone, elapsed, level, stopRecording, toggleMute, togglePause, useRecorder } from './meetings.js';
 import * as S from './store.js';
 import { html, Icon } from './ui.js';
 import { open } from './workspace.js';
@@ -88,6 +88,7 @@ export function LiveActivity() {
         </div>
         <button class=${'la-btn' + (r.muted ? ' on' : '')} title=${r.muted ? 'Включить микрофон' : 'Выключить микрофон'} aria-label=${r.muted ? 'Включить микрофон' : 'Выключить микрофон'} aria-pressed=${r.muted} onClick=${toggleMute}>
           <${Icon} name=${r.muted ? 'mic-off' : 'mic'} /></button>
+        <button class="la-btn" title="Отменить запись — записанное не сохранится" aria-label="Отменить запись" onClick=${() => cancelRecording()}><${Icon} name="x" /></button>
         <button class="la-btn" title="Остановить и расшифровать" aria-label="Остановить запись" onClick=${stopRecording}><span class="la-stop"></span></button>
         <button class="la-btn la-main" title=${paused ? 'Продолжить' : 'Пауза'} aria-label=${paused ? 'Продолжить запись' : 'Поставить на паузу'} onClick=${togglePause}>
           <${Icon} name=${paused ? 'play' : 'pause'} /></button>

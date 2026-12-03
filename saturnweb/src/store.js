@@ -462,6 +462,13 @@ export async function appendToPage(id, markdown, heading) {
   serverUpdated.set(id, p.updated); Object.assign(page(id) || {}, p); changed();
   remoteListeners.forEach(fn => fn(new Set([id])));
 }
+/**
+ * Страницу переписали из фона (саммари встречи, имена голосов): открытый редактор перечитывает её целиком.
+ * Сам он об этом не узнает — правка ушла через ту же очередь, и он продолжал бы показывать старое («Пишу саммари…»).
+ */
+const rewriteListeners = new Set();
+export const onPageRewritten = (fn) => { rewriteListeners.add(fn); return () => rewriteListeners.delete(fn); };
+export const pageRewritten = (id) => rewriteListeners.forEach((fn) => fn(id));
 
 // Настройки
 export const setting = (key) => db.settings[key];

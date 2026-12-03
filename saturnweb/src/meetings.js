@@ -11,7 +11,7 @@ import { calendars } from './calendar/center.js';
 import { addEventSheet } from './calendar/sheets.js';
 import { parse as parseDate } from './dates.js';
 import * as S from './store.js';
-import { confirmBox, html, Icon, Spinner, toast } from './ui.js';
+import { alertBox, confirmBox, html, Icon, Spinner, toast } from './ui.js';
 import { open } from './workspace.js';
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -128,25 +128,71 @@ function recordStream(stream, speaker) {
   return { speaker, rec, stream, chunks, type: rec.mimeType || 'audio/webm' };
 }
 
+const stopStream = (stream) => stream?.getTracks().forEach((t) => t.stop());
+const liveAudio = (stream) => !!stream?.getAudioTracks().some((t) => t.readyState === 'live');
+let starting = false;
+
+/**
+ * Запись начинается, только когда есть всё нужное: доступ к микрофону и — для звонка — вкладка или экран со звуком.
+ * Не дали микрофон, закрыли окно выбора или выбрали область без звука — запись не начинается, а человек видит почему.
+ */
 export async function startRecording({ withTab = true } = {}) {
-  if (recorder.phase !== 'idle') return;
-  let mic;
-  try { mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
-  catch { return toast('Нет доступа к микрофону — разрешите его в настройках сайта', true); }
-  recorder.tracks = [recordStream(mic, 'me')];
-  if (withTab) {
-    try {
-      const display = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true, systemAudio: 'include' });
+  if (recorder.phase !== 'idle' || starting) return;
+  starting = true;
+  let mic = null, display = null;
+  try {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      return alertBox('Запись недоступна', 'Этот браузер не умеет записывать звук. Откройте Artifact в Chrome, Edge или Safari.');
+    }
+    try { mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+    catch (e) {
+      return alertBox('Запись не началась', e?.name === 'NotFoundError' ? 'Микрофон не найден — подключите его и попробуйте снова.'
+        : 'Нет доступа к микрофону. Разрешите его в настройках сайта (значок слева от адреса) и попробуйте снова.');
+    }
+    if (!liveAudio(mic)) { stopStream(mic); return alertBox('Запись не началась', 'Микрофон не отдаёт звук — проверьте, что он подключён и не занят другой программой.'); }
+    if (withTab) {
+      if (!navigator.mediaDevices.getDisplayMedia) {
+        stopStream(mic);
+        return alertBox('Запись не началась', 'Этот браузер не даёт записывать звук вкладки со встречей. Откройте Artifact в Chrome или Edge.');
+      }
+      try { display = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true, systemAudio: 'include' }); }
+      catch {
+        stopStream(mic);
+        return alertBox('Запись отменена', 'Не выбрана вкладка со встречей. Нажмите «Записать встречу» ещё раз и выберите вкладку со звонком.');
+      }
       display.getVideoTracks().forEach((t) => t.stop());
-      if (display.getAudioTracks().length) {
-        recorder.tracks.push(recordStream(display, 'others'));
-        display.getAudioTracks()[0].addEventListener('ended', () => recorder.phase === 'recording' && stopRecording());
-      } else toast('Звук вкладки не выбран — пишу только микрофон');
-    } catch { /* человек отказался делиться — пишем только микрофон */ }
+      if (!liveAudio(display)) {
+        stopStream(mic); stopStream(display);
+        return alertBox('Запись отменена', 'В выбранной области нет звука. Выберите вкладку со звонком и включите «Поделиться звуком вкладки» внизу окна выбора.');
+      }
+    }
+    recorder.tracks = [recordStream(mic, 'me')];
+    if (display) {
+      recorder.tracks.push(recordStream(display, 'others'));
+      display.getAudioTracks()[0].addEventListener('ended', () => recorder.phase === 'recording' && stopRecording());
+    }
+    listen(recorder.tracks.map((t) => t.stream));
+    Object.assign(recorder, { started: Date.now(), pausedAt: 0, pausedTotal: 0, muted: false, done: null, progress: null, phase: 'recording' });
+    emit();
+  } finally { starting = false; }
+}
+
+/** Отменить запись: дорожки останавливаются, записанное выбрасывается — ни страницы, ни расшифровки. */
+export async function cancelRecording({ ask = true } = {}) {
+  if (recorder.phase !== 'recording') return false;
+  if (ask && !await confirmBox('Отменить запись?', 'Записанное будет удалено — страница записи и расшифровка не появятся.', { ok: 'Отменить запись' })) return false;
+  if (recorder.phase !== 'recording') return false;
+  for (const t of recorder.tracks) {
+    t.rec.ondataavailable = null;
+    if (t.rec.state !== 'inactive') t.rec.stop();
+    stopStream(t.stream);
   }
-  listen(recorder.tracks.map((t) => t.stream));
-  Object.assign(recorder, { started: Date.now(), pausedAt: 0, pausedTotal: 0, muted: false, done: null, progress: null, phase: 'recording' });
+  audio?.close().catch(() => {});
+  audio = analyser = null;
+  Object.assign(recorder, { phase: 'idle', note: '', progress: null, tracks: [], started: 0, pausedAt: 0, pausedTotal: 0, muted: false, done: null });
   emit();
+  toast('Запись отменена');
+  return true;
 }
 
 /** Пауза и продолжение: обе дорожки останавливаются вместе, время паузы в длительность не входит. */
@@ -196,17 +242,19 @@ export async function stopRecording() {
 
 /** Ставит расшифровку обеих дорожек одной задачей и ждёт её, показывая прогресс в сайдбаре.
  *  Сервер сам выбирает облако (RouterAI) или свой Whisper, делит собеседников по голосам и убирает эхо. */
-async function transcribe(tracks, prompt) {
+async function transcribe(tracks, prompt, report = (state, text) => { recorder.progress = state; recorder.note = text; emit(); }) {
   const { job } = await api('/v1/w/ai/transcribe', { tracks, lang: 'ru', prompt: prompt || undefined });
+  let fails = 0;
   for (;;) {
     await new Promise((r) => setTimeout(r, 1500));
-    const r = await api(`/v1/w/ai/transcribe/${job}`);
+    let r;
+    // Сбой связи или перезапуск прокси — не повод бросать расшифровку, которая идёт на сервере: спрашиваем снова.
+    try { r = await api(`/v1/w/ai/transcribe/${job}`); fails = 0; }
+    catch (e) { if ((e.status && e.status < 500) || ++fails > 20) throw e; continue; }
     if (r.state === 'done') return r;
     if (r.state === 'error') throw new Error(r.error);
-    recorder.progress = r.state === 'running' ? r.progress : null;
-    recorder.note = r.state === 'queued' ? `Расшифровка в очереди${r.ahead ? ` (${r.ahead})` : ''}…`
-      : r.state === 'preparing' ? 'Готовлю запись…' : r.state === 'voices' ? 'Различаю голоса…' : `Расшифровываю${r.engine === 'cloud' ? ' в облаке' : ''}: ${Math.round(r.progress * 100)}%`;
-    emit();
+    report(r.state === 'running' ? r.progress : null, r.state === 'queued' ? `Расшифровка в очереди${r.ahead ? ` (${r.ahead})` : ''}…`
+      : r.state === 'preparing' ? 'Готовлю запись…' : r.state === 'voices' ? 'Различаю голоса…' : `Расшифровываю${r.engine === 'cloud' ? ' в облаке' : ''}: ${Math.round(r.progress * 100)}%`);
   }
 }
 
@@ -237,12 +285,10 @@ async function process(tracks, started, ended) {
   if (jobs.length) {
     try {
       const r = await transcribe(jobs, hint(event));
-      phrases = (r.phrases || []).map((p) => ({ start: p.start, end: p.end, speaker: p.speaker, text: String(p.text || '').trim(), ...(p.voice != null ? { voice: p.voice } : {}) })).filter((p) => p.text);
+      phrases = phrasesOf(r);
       if (r.note) note = r.note;
     } catch (e) { note = `Расшифровка не удалась: ${e.message}`; }
   }
-  phrases.sort((a, b) => a.start - b.start);
-  dropLoops(phrases);
 
   const now = new Date(started);
   const meta = { service: event?.link ? new URL(event.link).hostname.replace(/^www\./, '') : 'Встреча', started, ended, calendarTitle: event?.title || null, attendees: event?.attendees || [] };
@@ -268,8 +314,61 @@ async function process(tracks, started, ended) {
   await S.put('meeting', { id, pageId, ...meta, spaceId: context, phrases, audio, transcript, summary: null, commentable: false });
   await S.flushPages();
   open({ type: 'page', id: pageId });
-  if (analyze) summarize(id).catch((e) => toast(`Саммари не получилось: ${e.message}`, true));
+  if (analyze) summarize(id).catch((e) => {
+    toast(`Саммари не получилось: ${e.message}`, true);
+    // Иначе на странице навсегда остаётся «Пишу саммари…».
+    replaceSection(pageId, 'Кратко', [para(`<i>Саммари не получилось: ${esc(e.message)}</i>`)]).catch(() => {});
+  });
   return pageId;
+}
+
+/** Реплики из ответа расшифровки: без пустых, по времени, без зацикленных повторов. */
+function phrasesOf(r) {
+  const phrases = (r.phrases || []).map((p) => ({ start: p.start, end: p.end, speaker: p.speaker, text: String(p.text || '').trim(), ...(p.voice != null ? { voice: p.voice } : {}) })).filter((p) => p.text);
+  phrases.sort((a, b) => a.start - b.start);
+  dropLoops(phrases);
+  return phrases;
+}
+
+/** Можно ли разобрать запись ещё раз: есть реплики или хотя бы аудио, которое можно расшифровать. */
+export const canReanalyze = (pageId) => { const m = meetingOf(pageId); return !!m && (!!m.phrases?.length || !!m.audio?.length); };
+
+/**
+ * «Суммаризировать» в меню записи: разобрать её ещё раз. Реплики есть — заново пишется саммари (и имена голосов,
+ * если их ещё нет). Реплик нет (расшифровка не удалась) — сначала заново расшифровывается сохранённое аудио.
+ * report(text) — что происходит сейчас, для подписи на странице.
+ */
+export async function reanalyze(pageId, report = () => {}) {
+  const m = meetingOf(pageId);
+  if (!m) throw new Error('Запись встречи не найдена');
+  if (!hasModel()) throw new Error('Саммари пишет подключённая модель — подключите её в «Приложениях».');
+  let phrases = m.phrases || [];
+  if (!phrases.length) {
+    const jobs = (m.audio || []).map((a) => ({ file: String(a.url).split('/').pop(), speaker: a.speaker === 'others' ? 'others' : 'me' }));
+    if (!jobs.length) throw new Error('В записи нет ни расшифровки, ни аудио — разбирать нечего.');
+    if (jobs.length === 1 && jobs[0].speaker === 'me') jobs[0].diarize = true;
+    report('Расшифровываю запись…');
+    await replaceSection(pageId, 'Кратко', [para('<i>Расшифровываю запись…</i>')]);
+    let r;
+    try { r = await transcribe(jobs, hint({ title: m.calendarTitle, attendees: m.attendees }), (_, text) => report(text)); }
+    catch (e) { await replaceSection(pageId, 'Кратко', [para(`<i>Расшифровка не удалась: ${esc(e.message)}</i>`)]); throw new Error(`Расшифровка не удалась: ${e.message}`); }
+    phrases = phrasesOf(r);
+    if (!phrases.length) {
+      await replaceSection(pageId, 'Кратко', [para('<i>Нечего пересказывать.</i>')]);
+      throw new Error('Речь в записи не распознана.');
+    }
+    const transcript = await uploadTranscript(m, S.title(S.page(pageId)), phrases).catch(() => m.transcript || null);
+    await S.put('meeting', { ...(meetingOf(pageId) || m), phrases, transcript, summary: null });
+    await replaceSection(pageId, 'Подробно', detailFromPhrases(phrases, r.note || null));
+    await replaceSection(pageId, 'Файлы', fileBlocks(transcript, m.audio || []));
+  }
+  report('Пишу саммари…');
+  await replaceSection(pageId, 'Кратко', [para('<i>Пишу саммари…</i>')]);
+  try { await summarize(m.id); }
+  catch (e) {
+    await replaceSection(pageId, 'Кратко', [para(`<i>Саммари не получилось: ${esc(e.message)}</i>`)]).catch(() => {});
+    throw e;
+  }
 }
 
 /** Whisper иногда зацикливается и пишет одну фразу много раз подряд — оставляем первую (как Transcriber.dropLoops в macOS). */
@@ -498,10 +597,9 @@ export async function summarize(meetingId) {
   })));
   if (s.questions?.length) blocks.push(header('Открытые вопросы', 3), list(s.questions.map((q) => highlight(q, names))));
   // Новые страницы: «Кратко» и «Подробно»; старые — всё в «Саммари».
-  if (!await replaceSection(m.pageId, 'Кратко', brief)) await replaceSection(m.pageId, 'Саммари', [...brief, ...blocks]);
-  else await replaceSection(m.pageId, 'Подробно', blocks);
-  if (s.title && !m.calendarTitle) S.savePage(m.pageId, { title: s.title });
-  await S.flushPages();
+  const meta = s.title && !m.calendarTitle ? { title: s.title } : {};
+  if (await replaceSection(m.pageId, 'Кратко', brief)) await replaceSection(m.pageId, 'Подробно', blocks, meta);
+  else await replaceSection(m.pageId, 'Саммари', [...brief, ...blocks], meta);
 }
 
 /** Реплики подряд одного говорящего — одна реплика разговора; у каждой номер для модели. */
@@ -638,20 +736,23 @@ export function MeetingVoicesBar({ pageId, onChanged }) {
   </div>`;
 }
 
-/** Заменяет содержимое раздела «## title» до следующего заголовка второго уровня. */
-async function replaceSection(pageId, title, fresh) {
+/** Заменяет содержимое раздела «## title» до следующего заголовка второго уровня; открытая страница перечитывается (пишем из фона). */
+async function replaceSection(pageId, title, fresh, meta = {}) {
   await S.flushPages();
   const doc = await S.loadPage(pageId);
   const list = parseBlocks(doc.content);
   const isH2 = (b, t) => b.type === 'header' && b.data?.level === 2 && (t == null || b.data.text === t);
   const at = list.findIndex((b) => isH2(b, title));
-  if (at < 0) return false;
-  let end = list.findIndex((b, i) => i > at && isH2(b));
-  if (end < 0) end = list.length;
-  list.splice(at + 1, end - at - 1, ...fresh);
-  S.savePage(pageId, { content: toJson(list) });
+  if (at >= 0) {
+    let end = list.findIndex((b, i) => i > at && isH2(b));
+    if (end < 0) end = list.length;
+    list.splice(at + 1, end - at - 1, ...fresh);
+  }
+  if (at < 0 && !Object.keys(meta).length) return false;
+  S.savePage(pageId, { ...meta, ...(at >= 0 ? { content: toJson(list) } : {}) });
   await S.flushPages();
-  return true;
+  S.pageRewritten(pageId);
+  return at >= 0;
 }
 
 /** Вопрос о встрече: модели — суть и расшифровка целиком (облачным моделям она помещается). */

@@ -9,7 +9,7 @@ import { calendars, useCalendars } from './calendar/center.js';
 import { addEventSheet } from './calendar/sheets.js';
 import { detect, fallbackTitle, label as dateLabel } from './dates.js';
 import { digestData } from './digest.js';
-import { commentsLocked, grantMentionedMeetings, upgradeLegacyPage, MeetingAskBar, MeetingDatesBar, meetingOf, MeetingVoicesBar, movePageChecked } from './meetings.js';
+import { canReanalyze, commentsLocked, grantMentionedMeetings, upgradeLegacyPage, MeetingAskBar, MeetingDatesBar, meetingOf, MeetingVoicesBar, movePageChecked, reanalyze } from './meetings.js';
 import * as S from './store.js';
 import { openTask, taskIndex } from './tasks.js';
 import { accentFor, alertBox, confirmBox, html, Icon, menu, modal, relative, Spinner, toast } from './ui.js';
@@ -89,6 +89,7 @@ export function PageView({ id, bare }) {
   const sentTasks = useRef('');
   const sentFolders = useRef('');
   const [processing, setProcessing] = useState(null);
+  const [meetingNote, setMeetingNote] = useState('');
   const [participants, setParticipants] = useState([]);
   // Правка: страница открывается «запечённой», «Редактировать» включает правку (новая пустая — сразу в правке).
   const [editing, setEditingState] = useState(!!bare);
@@ -96,6 +97,7 @@ export function PageView({ id, bare }) {
   const history = useRef('');
   const seenSave = useRef(null);
   const presenceSession = useRef(uid());
+  const loadSeq = useRef(0);
   const currentBlock = useRef('');
   const p = S.page(id);
   // Страницы нет в загруженной базе (ссылку открыл другой человек, или база ещё не догрузилась) — спрашиваем сервер.
@@ -117,12 +119,13 @@ export function PageView({ id, bare }) {
   const reply = (rid, value) => call('reply', rid, value);
 
   async function load(supplied = null, remote = false) {
+    const seq = ++loadSeq.current;
     let doc = supplied || await S.loadPage(id).catch((e) => { toast(e.message, true); return null; });
     // Старая запись встречи («Саммари» / «Расшифровка») перестраивается в «Кратко / Подробно / Файлы».
     if (!supplied && doc && meetingOf(id)) doc = (await upgradeLegacyPage(id, doc)) || doc;
     const info = S.page(id);
-    // Пока страница грузилась, её могли закрыть: редактора уже нет.
-    if (!doc || !info || !frame.current) return;
+    // Пока страница грузилась, её могли закрыть: редактора уже нет. Или уже пошла загрузка новее — старая её не перебивает.
+    if (!doc || !info || !frame.current || seq !== loadSeq.current) return;
     if (bare) bareFrame(frame.current);
     installPolygonMetrics(frame.current.contentWindow);
     const index = pageIndex();
@@ -319,6 +322,14 @@ export function PageView({ id, bare }) {
     return () => { disposed = true; clearTimeout(timer); unsub(); };
   }, [id]);
 
+  // Страницу переписали из фона (саммари записи встречи) — показываем новую версию целиком.
+  // Несколько правок подряд (имена голосов, «Кратко», «Подробно») — одно перечитывание.
+  useEffect(() => {
+    let timer;
+    const off = S.onPageRewritten((pageId) => { if (pageId === id) { clearTimeout(timer); timer = setTimeout(() => { if (ready.current) load(); }, 150); } });
+    return () => { clearTimeout(timer); off(); };
+  }, [id]);
+
   function dateAdd(body) {
     const own = body.context || '', around = body.around || '';
     const context = around ? `Абзац с датой:\n${own}\n\nСоседние абзацы (только для понимания):\n${around}` : own;
@@ -443,6 +454,19 @@ export function PageView({ id, bare }) {
     };
     modal(close => html`<${ShareDialog} close=${close} />`);
   };
+  /** «Суммаризировать» у записи встречи: разобрать её ещё раз — после подтверждения. */
+  async function summarizeMeeting() {
+    if (!await confirmBox('Суммаризировать запись?', 'Запись будет разобрана ещё раз. Разобрать?', { ok: 'Разобрать', danger: false })) return;
+    setProcessing('meeting'); setMeetingNote('Разбираю запись…');
+    try {
+      await call('flushLocal');
+      await reanalyze(id, (text) => setMeetingNote(text));
+      toast('Запись разобрана');
+    } catch (e) {
+      alertBox('Запись не разобралась', e.message);
+    }
+    setProcessing(null); setMeetingNote('');
+  }
   const shareMenu = copyLink;
   const toggle = async key => {
     await call('flushLocal');
@@ -490,6 +514,7 @@ export function PageView({ id, bare }) {
       { label: (pref('wide') ? '✓ ' : '') + 'На всю ширину', action: () => toggle('wide') },
       { label: (pref('smallText') ? '✓ ' : '') + 'Мелкий текст', action: () => toggle('smallText') },
     ] },
+    meetingOf(id) && !p.readOnly && { label: 'Суммаризировать', icon: 'list-minus', disabled: locked || !!processing || !canReanalyze(id), action: summarizeMeeting },
     { label: 'Использовать ИИ', icon: 'sparkles', disabled: locked || !!processing, items: [
       ...Object.entries(ACTIONS).filter(([a]) => defaultModel() && permission(a, defaultModel().provider) !== 'off').map(([a, x]) => ({ label: x.title, action: () => run(a) })),
       { label: 'Модели…', action: () => open({ type: 'apps' }) },
@@ -526,7 +551,7 @@ export function PageView({ id, bare }) {
     <div style="flex:1;position:relative;min-height:0;display:flex">
       <iframe ref=${frame} class="editor-frame" src="editor/index.html" title="Редактор"></iframe>
       ${processing ? html`<div class="floating row" style="top:12px;left:50%;transform:translateX(-50%);padding:0 14px;height:34px;border-radius:17px">
-        <${Spinner} /><span style="font-size:12.5px">${modelTitle(model)} · ${ACTIONS[processing].title.toLowerCase()}…</span></div>` : null}
+        <${Spinner} /><span style="font-size:12.5px">${processing === 'meeting' ? meetingNote : `${modelTitle(model)} · ${ACTIONS[processing].title.toLowerCase()}…`}</span></div>` : null}
       ${meetingOf(id) ? html`<${MeetingAskBar} pageId=${id} onAdded=${load} /><${MeetingDatesBar} pageId=${id} />` : null}
     </div>
   </div>`;
