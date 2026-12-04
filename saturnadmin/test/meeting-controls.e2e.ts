@@ -138,6 +138,23 @@ test('запись встречи: проверки перед стартом, �
         await page.locator('.modal-foot button', { hasText: 'Разобрать' }).click();
         await expect(page.locator('.toast', { hasText: 'Запись разобрана' })).toBeVisible({ timeout: 15_000 });
         assert.equal(transcribed, 1);
+
+        // Запись из macOS без записи встречи в базе: пункт есть, реплики берутся со страницы, аудио не нужно.
+        await api('/v1/w/pages/macpage', { spaceId: 'home', title: 'Созвон из macOS', icon: '🎙️', content: JSON.stringify({ blocks: [
+            para('<b>Zoom</b> · 3 декабря'), header('Саммари'), para('<i>Пишу саммари…</i>'), header('Расшифровка'),
+            para('<b>Я</b> <code class="inline-code">0:01</code> Обсудим бюджет на март.'),
+            para('<b>Олег</b> <code class="inline-code">0:05</code> Бюджет вырос на десять процентов.')] }) });
+        await page.evaluate(async () => { const p = '/app/src/store.js'; await (await import(p)).reload(); });
+        await page.evaluate(async () => { const p = '/app/src/workspace.js'; (await import(p)).open({ type: 'page', id: 'macpage' }); });
+        await expect(editor.locator('.title')).toHaveText('Созвон из macOS');
+        await page.getByRole('button', { name: 'Действия с записью' }).click();
+        await page.getByRole('menuitem', { name: 'Суммаризировать' }).click();
+        await page.locator('.modal-foot button', { hasText: 'Разобрать' }).click();
+        await expect(editor.locator('.codex-editor')).toContainText('Разобрали бюджет', { timeout: 15_000 });
+        assert.equal(transcribed, 1);
+        const mac = (await api('/v1/w/bootstrap')).meeting.find((x: any) => x.pageId === 'macpage');
+        assert.deepEqual(mac.phrases.map((x: any) => [x.speaker, x.start, x.name ?? null]), [['me', 1, null], ['others', 5, 'Олег']]);
+        assert.match(mac.summary.summary, /десять процентов/);
         assert.deepEqual(errors, []);
     } finally {
         await browser.close();

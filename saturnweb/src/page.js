@@ -9,7 +9,7 @@ import { calendars, useCalendars } from './calendar/center.js';
 import { addEventSheet } from './calendar/sheets.js';
 import { detect, fallbackTitle, label as dateLabel } from './dates.js';
 import { digestData } from './digest.js';
-import { canReanalyze, commentsLocked, grantMentionedMeetings, upgradeLegacyPage, MeetingAskBar, MeetingDatesBar, meetingOf, MeetingVoicesBar, movePageChecked, reanalyze } from './meetings.js';
+import { commentsLocked, isRecordPage, grantMentionedMeetings, upgradeLegacyPage, MeetingAskBar, MeetingDatesBar, meetingOf, MeetingVoicesBar, movePageChecked, reanalyze } from './meetings.js';
 import * as S from './store.js';
 import { openTask, taskIndex } from './tasks.js';
 import { accentFor, alertBox, confirmBox, html, Icon, menu, modal, relative, Spinner, toast } from './ui.js';
@@ -514,7 +514,7 @@ export function PageView({ id, bare }) {
       { label: (pref('wide') ? '✓ ' : '') + 'На всю ширину', action: () => toggle('wide') },
       { label: (pref('smallText') ? '✓ ' : '') + 'Мелкий текст', action: () => toggle('smallText') },
     ] },
-    meetingOf(id) && !p.readOnly && { label: 'Суммаризировать', icon: 'list-minus', disabled: locked || !!processing || !canReanalyze(id), action: summarizeMeeting },
+    isRecordPage(id) && !p.readOnly && { label: 'Суммаризировать', icon: 'list-minus', disabled: locked || !!processing, action: summarizeMeeting },
     { label: 'Использовать ИИ', icon: 'sparkles', disabled: locked || !!processing, items: [
       ...Object.entries(ACTIONS).filter(([a]) => defaultModel() && permission(a, defaultModel().provider) !== 'off').map(([a, x]) => ({ label: x.title, action: () => run(a) })),
       { label: 'Модели…', action: () => open({ type: 'apps' }) },

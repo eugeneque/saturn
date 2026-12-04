@@ -331,7 +331,41 @@ function phrasesOf(r) {
 }
 
 /** Можно ли разобрать запись ещё раз: есть реплики или хотя бы аудио, которое можно расшифровать. */
-export const canReanalyze = (pageId) => { const m = meetingOf(pageId); return !!m && (!!m.phrases?.length || !!m.audio?.length); };
+/** Страница записи встречи: со своей записью в базе или со значком 🎙️ (записи из macOS бывают и без неё). */
+export const isRecordPage = (pageId) => !!meetingOf(pageId) || S.page(pageId)?.icon === '🎙️';
+
+/**
+ * Реплики со страницы записи — для записей без расшифровки в базе (macOS, старые страницы): абзацы
+ * «<b>Кто</b> <code>м:сс</code> текст» из разделов «Расшифровка» и «Подробно».
+ */
+async function phrasesFromPage(pageId) {
+  await S.flushPages();
+  const doc = await S.loadPage(pageId);
+  const plain = (t) => String(t ?? '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
+  const seconds = (t) => String(t).split(':').reduce((a, x) => a * 60 + (Number(x) || 0), 0);
+  let section = '';
+  const out = [];
+  for (const b of parseBlocks(doc.content)) {
+    if (b.type === 'header' && b.data?.level === 2) { section = plain(b.data.text); continue; }
+    if (b.type !== 'paragraph' || !['Расшифровка', 'Подробно'].includes(section)) continue;
+    const mm = /^<b>(.*?)<\/b>\s*<code[^>]*>(.*?)<\/code>\s*([\s\S]*)$/.exec(b.data?.text || '');
+    if (!mm || !plain(mm[3])) continue;
+    const who = plain(mm[1]), start = seconds(plain(mm[2]));
+    const voice = /^Собеседник (\d+)$/.exec(who);
+    out.push({ start, end: start, speaker: who === 'Я' ? 'me' : 'others', text: plain(mm[3]),
+      ...(voice ? { voice: Number(voice[1]) - 1 } : who !== 'Я' && who !== 'Собеседники' ? { name: who } : {}) });
+  }
+  return out;
+}
+
+/** Запись встречи для страницы: своя, а у страниц без неё (macOS) — заводим по тексту страницы. */
+async function meetingFor(pageId) {
+  const m = meetingOf(pageId);
+  if (m) return m;
+  const at = S.page(pageId)?.created || Date.now();
+  await S.put('meeting', { id: uid(), pageId, service: 'Встреча', started: at, ended: at, attendees: [], phrases: [], audio: [], summary: null, commentable: false, source: 'macos' });
+  return meetingOf(pageId);
+}
 
 /**
  * «Суммаризировать» в меню записи: разобрать её ещё раз. Реплики есть — заново пишется саммари (и имена голосов,
@@ -339,13 +373,18 @@ export const canReanalyze = (pageId) => { const m = meetingOf(pageId); return !!
  * report(text) — что происходит сейчас, для подписи на странице.
  */
 export async function reanalyze(pageId, report = () => {}) {
-  const m = meetingOf(pageId);
-  if (!m) throw new Error('Запись встречи не найдена');
   if (!hasModel()) throw new Error('Саммари пишет подключённая модель — подключите её в «Приложениях».');
+  let m = await meetingFor(pageId);
   let phrases = m.phrases || [];
+  // Ни расшифровки, ни аудио (запись из macOS) — реплики берём с самой страницы.
+  if (!phrases.length && !m.audio?.length) {
+    phrases = await phrasesFromPage(pageId);
+    if (!phrases.length) throw new Error('В записи нет ни расшифровки, ни аудио — разбирать нечего.');
+    await S.put('meeting', { ...m, phrases });
+    m = meetingOf(pageId);
+  }
   if (!phrases.length) {
     const jobs = (m.audio || []).map((a) => ({ file: String(a.url).split('/').pop(), speaker: a.speaker === 'others' ? 'others' : 'me' }));
-    if (!jobs.length) throw new Error('В записи нет ни расшифровки, ни аудио — разбирать нечего.');
     if (jobs.length === 1 && jobs[0].speaker === 'me') jobs[0].diarize = true;
     report('Расшифровываю запись…');
     await replaceSection(pageId, 'Кратко', [para('<i>Расшифровываю запись…</i>')]);
