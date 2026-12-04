@@ -1,4 +1,4 @@
-// Сайдбар без «Обзора»: «домой» — корень пространства, в проекте — только «назад в пространство» (выбор и создание
+// Сайдбар: «Обзор» пространства, в проекте — только «назад в пространство» (выбор и создание
 // проектов — из пространства), меню логотипа; мастер нового пространства: «для чего» → название и аватар.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -37,10 +37,10 @@ test('сайдбар и мастер нового пространства', { t
     page.on('pageerror', e => errors.push(e.message));
     await page.goto(origin + '/app/#/dashboard');
 
-    // «Домой» — корень пространства, «Обзора» больше нет.
-    await expect(page).toHaveURL(/#\/space\/s1$/);
-    await expect(page.locator('.ds-navpill[aria-label="Обзор"]')).toHaveCount(0);
-    await expect(page.locator('.ds-navpill')).toHaveCount(3);
+    // «Обзор» пространства на месте: фон, капсула, вкладка в навигации.
+    await expect(page.locator('.ov')).toBeVisible();
+    await expect(page.locator('.ds-navpill.on[aria-label="Обзор"]')).toBeVisible();
+    await expect(page.locator('.ds-navpill')).toHaveCount(4);
     await expect(page.locator('.side-brand .icon-btn')).toHaveCount(2);
     await page.screenshot({ path: join(process.env.SHOTS || tmpdir(), 'space.png') });
 
@@ -55,7 +55,8 @@ test('сайдбар и мастер нового пространства', { t
     await expect(page.locator('.ctx-switcher')).toHaveCount(0);
     await page.screenshot({ path: join(process.env.SHOTS || tmpdir(), 'project.png') });
     await page.locator('.ctx-back').click();
-    await expect(page).toHaveURL(/#\/space\/s1$/);
+    await expect(page).toHaveURL(/#\/dashboard$/);
+    await expect(page.locator('.ov')).toBeVisible();
     await expect(page.locator('.ctx-card')).toHaveCount(0);
     await expect(page.locator('.proj-row', { hasText: 'Каталог продукции' })).toBeVisible();
 
@@ -85,7 +86,8 @@ test('сайдбар и мастер нового пространства', { t
     assert.equal(created.type, 'team');
     assert.equal(created.icon, '🚀');
     assert.equal(created.purpose, 'work');
-    await expect(page).toHaveURL(new RegExp(`#/space/${created.id}$`));
+    await expect(page).toHaveURL(/#\/dashboard$/);
+    await expect(page.locator('.ov')).toBeVisible();
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

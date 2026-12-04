@@ -16,12 +16,13 @@ import { spaceSettings, SpaceIcon } from './spacesettings.js';
 import * as S from './store.js';
 import { Avatar, confirmBox, html, Icon, menu, PAINTS, paintHex, pickFile, promptBox, relative, Spinner, toast, Toggle } from './ui.js';
 import { closeSettings, open } from './workspace.js';
+import { BgPicker } from './overview-bg.js';
 
 /** Разделы настроек группами, как в навигации слева: [id, название, значок, описание, слова для поиска]. */
 const GROUPS = [
   { title: 'Аккаунт', items: [
     ['profile', 'Аккаунт', 'circle-user', 'Профиль, вход и устройства.', 'аватар фото имя никнейм почта email цвет аккаунт безопасность сеансы устройства выйти'],
-    ['general', 'Предпочтения', 'palette', 'Тема и цвет акцента.', 'тема светлая тёмная системная акцент цвет горячие клавиши'],
+    ['general', 'Предпочтения', 'palette', 'Тема, цвет акцента и фон «Обзора».', 'тема светлая тёмная системная акцент цвет фон обзор горячие клавиши'],
     ['notifications', 'Уведомления', 'bell', 'Что и как сообщает Artifact.', 'уведомления браузер напоминания фокус'],
     ['mail', 'Почта и календарь', 'mail', 'Подключённые ящики, проверка почты и календари.', 'ящик imap письма календарь caldav'],
   ] },
@@ -112,6 +113,9 @@ export function SettingsPage({ section }) {
         <div class="set-themes">${THEMES.map(([k, t, i]) => html`<button class=${'set-theme' + ((S.setting('appearance.theme') || '') === k ? ' on' : '')} onClick=${() => setTheme(k)}>
           <span class=${'set-theme-prev t-' + (k || 'system')}><i></i><i></i><i></i></span><span class="row" style="gap:7px"><${Icon} name=${i} />${t}</span></button>`)}</div>
         <${Row} title="Цвет акцента" detail="Кнопки, ссылки и выделение"><${Swatches} k="saturn.planet" def="sky" /><//>
+      <//>
+      <${Section} title="Фон «Обзора»" detail="Градиент, готовый фон или своё фото за приветствием и виджетами личного пространства.">
+        <div class="set-bgp"><${BgPicker} /></div>
       <//>
       <${Section} title="Клавиатура">
         <${Row} title="Горячие клавиши" detail="⌘K — поиск, ⌘. — настройки, ⌘\\ — сайдбар, ⌃1…⌃9 — пространства" />
@@ -442,11 +446,13 @@ function SidebarPresets() {
           </div>
           ${cur.builtin ? html`<div class="st-editor-note">Готовые пресеты не редактируются — сделайте копию.</div>` : null}
           ${preview ? html`<div class="st-preview">
+              <div class="st-prev-row"><${Icon} name="layout-grid" />Обзор</div>
               ${Object.entries(SIDEBAR_GROUPS).map(([g, title]) => { const items = SIDEBAR_ITEMS.filter((i) => i.group === g && cur.shown.includes(i.id)); return items.length ? html`
                 <div class="st-prev-h">${title}</div>${items.map((i) => html`<div class="st-prev-row"><${Icon} name=${i.icon} />${i.title}</div>`)}` : null; })}
               <div class="st-prev-sep"></div>
               <div class="st-prev-row"><${Icon} name="settings" />Настройки</div>
             </div>` : html`<div class="st-editor-list">
+              <div class="st-prev-row muted"><${Icon} name="layout-grid" />Обзор<span class="grow"></span><span class="st-sub">всегда</span></div>
               ${cur.shown.map(itemOf).filter(Boolean).map((i) => html`<div key=${i.id} class="st-editor-item"><${Icon} name=${i.icon} /><span class="grow ellipsis">${i.title}</span>
                 ${cur.builtin ? null : html`<button class="icon-btn" title="Убрать" aria-label=${'Убрать «' + i.title + '»'} onClick=${() => edit({ shown: cur.shown.filter((x) => x !== i.id) })}><${Icon} name="x" /></button>`}</div>`)}
               ${cur.builtin ? null : html`<button class="st-editor-add" onClick=${addSection}><${Icon} name="plus" />Добавить раздел</button>`}
@@ -462,7 +468,7 @@ function SidebarPresets() {
       actions=${html`<button class="btn" disabled=${visible.length === allIds().length} onClick=${() => setSidebarHidden([])}>Показать всё</button>`}>
       ${SIDEBAR_ITEMS.map((i) => html`<${Row} key=${i.id} title=${html`<span class="row" style="gap:8px"><${Icon} name=${i.icon} />${i.title}</span>`} detail=${SIDEBAR_GROUPS[i.group]}>
         <${Toggle} on=${visible.includes(i.id)} label=${i.title} onChange=${(v) => setSidebarHidden(allIds().filter((id) => (id === i.id ? !v : !visible.includes(id))))} /><//>`)}
-      <${Row} title="Настройки" detail="Всегда на месте: через них всё возвращают." />
+      <${Row} title="Обзор и настройки" detail="Всегда на месте: через них всё возвращают." />
     <//>`;
 }
 

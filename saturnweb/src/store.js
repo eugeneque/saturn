@@ -154,8 +154,32 @@ export function homePage(project) {
   api(`/v1/w/projects/${project.id}/home`, {}).then(() => reload()).catch(() => homeAsked.delete(id));
   return id;
 }
-/** Старые «Обзоры» пространств (home-<spaceId>) остались в базе — в списках их не показываем. */
+/**
+ * «Обзор» личного пространства — страница с Widget Polygon и предсказуемым id (home-<spaceId>, в списках не видна).
+ * Виджеты по умолчанию смотрят на все проекты всех пространств, к которым есть доступ; проект меняется в ⋯ виджета.
+ */
 export const overviewPageId = (spaceId) => 'home-' + spaceId;
+const overviewMade = new Set();
+export function overviewPage(sp) {
+  const id = overviewPageId(sp.id);
+  if (page(id) || overviewMade.has(id)) return id;
+  overviewMade.add(id);
+  createPage(sp.id, null, 'Обзор', overviewContent(), id);
+  return id;
+}
+function overviewContent() {
+  return JSON.stringify({ time: Date.now(), version: '2.31.7', blocks: [
+    { id: 'intro', type: 'paragraph', data: { text: 'Ваш личный обзор: задачи и сроки из всех проектов, к которым у вас есть доступ. Нажмите «Изменить» на сетке, чтобы добавить виджеты, а в ⋯ виджета выберите проект из любого пространства.' } },
+    { id: 'grid', type: 'polygon', data: { rows: 6, widgets: [
+      { id: 'w-tasks', kind: 'tasks', x: 0, y: 0, w: 6, h: 4 },
+      { id: 'w-progress', kind: 'progress', x: 6, y: 0, w: 3, h: 2 },
+      { id: 'w-countdown', kind: 'countdown', x: 9, y: 0, w: 3, h: 2 },
+      { id: 'w-deadlines', kind: 'deadlines', x: 6, y: 2, w: 6, h: 2 },
+      { id: 'w-note', kind: 'note', x: 0, y: 4, w: 12, h: 2 },
+    ] } },
+    { id: 'after', type: 'paragraph', data: { text: '' } },
+  ] });
+}
 export const recent = () => db.pages.filter((p) => p.id !== overviewPageId(p.spaceId)).sort((a, b) => b.updated - a.updated);
 export const title = (p) => (p?.title ? p.title : 'Без названия');
 

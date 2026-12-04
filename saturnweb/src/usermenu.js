@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
 import { api } from './api.js';
 import { signOut, useAccount } from './account.js';
 import { SpaceIcon } from './spacesettings.js';
+import { BgPicker } from './overview-bg.js';
 import { setTheme, THEMES } from './settings.js';
 import { dateTitle, latest, SEEN_KEY } from './changelog.js';
 import * as S from './store.js';
@@ -92,7 +93,7 @@ function Invitations({ close }) {
 }
 export const openInvitations = () => modal((c) => html`<${Invitations} close=${c} />`);
 
-/** Подменю «Оформление»: тема — как Appearance в меню Lovable. */
+/** Подменю «Оформление»: тема и фон «Обзора» — как Appearance в меню Lovable. */
 function Appearance() {
   S.useData();
   const theme = S.setting('appearance.theme') || '';
@@ -100,12 +101,15 @@ function Appearance() {
     <div class="um-h">Тема</div>
     ${THEMES.map(([k, t, i]) => html`<button key=${k} class="um-item" onClick=${() => setTheme(k)}>
       <span class="um-ico"><${Icon} name=${i} /></span><span class="grow">${t}</span>${theme === k ? html`<${Icon} name="check" class="um-check" />` : null}</button>`)}
+    <div class="um-sep"></div>
+    <div class="um-h">Фон «Обзора»</div>
+    <${BgPicker} compact />
   </div>`;
 }
 
 /**
  * Меню пользователя внизу сайдбара: кто вы, пространства (переключение, ⌃1…⌃9, «+» у заголовка — новое), входящие, настройки,
- * оформление (подменю: тема), приглашения и выход.
+ * оформление (подменю: тема и фон «Обзора»), приглашения и выход.
  */
 function UserMenu({ close, anchor, spaces, activeId, subtitle, pickSpace, newSpace }) {
   const db = S.useData();

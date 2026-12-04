@@ -1,5 +1,5 @@
 // Сайдбар: вверху логотип Artifact — меню (приложения, Artifact MCP, «Что нового?», настройки), справа «Создать» (страница,
-// Мира, запись встречи) и «скрыть» по наведению; под ним — навигация «Почта · Календарь · Записи». В проекте — кнопка
+// Мира, запись встречи) и «скрыть» по наведению; под ним — навигация «Обзор · Почта · Календарь · Записи». В проекте — кнопка
 // «назад в пространство» и плашка проекта: другой проект выбирают и создают только в пространстве. Внизу — пользователь:
 // по клику меню с пространствами (⌃1…⌃9), входящими и настройками. Ниже — разделы выбранного проекта или пространства
 // («⋯» у заголовка пространства: пригласить, настройки, удалить) и, в пространстве, список проектов.
@@ -28,7 +28,7 @@ const isOn = (r, type, id) => r.type === type && (id == null || r.id === id);
 // MARK: - Что можно спрятать
 
 const GROUPS = { general: 'Общее', events: 'Ближайшие события', projects: 'Проекты', spaces: 'Документация', ext: 'Сторонние' };
-/** Настройки не прячутся: через них всё возвращают. Встречи, приложения, MCP — в «⋯» группы «Общее». */
+/** «Обзор» и настройки не прячутся: через них всё возвращают. Встречи, приложения, MCP — в «⋯» группы «Общее». */
 const ITEMS = [
   { id: 'mail', group: 'general', icon: 'mail', title: 'Почта' },
   { id: 'calendar', group: 'general', icon: 'calendar', title: 'Календарь' },
@@ -76,7 +76,7 @@ function Customizer() {
         <${Toggle} on=${!h.has(i.id)} onChange=${(v) => setVisible([i.id], v)} />
       </label>`)}`)}
     <div class="row" style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px">
-      <span class="grow faint" style="font-size:11.5px">Настройки всегда на месте</span>
+      <span class="grow faint" style="font-size:11.5px">Обзор и настройки всегда на месте</span>
       <button class="btn small" disabled=${!h.size} onClick=${() => save('sidebar.hidden', new Set())}>Показать всё</button>
     </div>
     <button class="link-btn" style="margin-top:8px" onClick=${() => open({ type: 'settings', id: 'sidebar' })}>Пресеты и предпросмотр…</button>
@@ -387,8 +387,9 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
   };
 
   /** Навигация вверху: у выбранного раздела раскрывается подпись, остальные — значки. */
-  const navActive = ['mail', 'calendar', 'meetings'].includes(route.type) ? route.type : null;
+  const navActive = ['dashboard', 'mail', 'calendar', 'meetings'].includes(route.type) ? route.type : null;
   const topNav = () => html`<${NavPills} label="Разделы" active=${navActive} items=${[
+    { id: 'dashboard', icon: 'house', label: 'Обзор', onClick: () => go({ type: 'dashboard' }) },
     shows('mail') && { id: 'mail', icon: 'mail', label: 'Почта', count: mail.unread(), onClick: () => go({ type: 'mail' }) },
     shows('calendar') && { id: 'calendar', icon: 'calendar', label: 'Календарь', onClick: () => go({ type: 'calendar' }) },
     shows('records') && { id: 'meetings', icon: 'audio-lines', label: 'Записи', onClick: () => go({ type: 'meetings' }) },
