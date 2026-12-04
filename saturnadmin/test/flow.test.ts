@@ -162,6 +162,21 @@ test('никнейм уникален; ручное добавление сра�
     assert.equal((await taken.json()).code, 'nickname_taken');
 });
 
+test('код входа из админки, когда письмо не дошло: без письма, сразу после запроса, один раз', async () => {
+    await form('/admin/users', { _csrf: csrf, email: 'bounced@mail.test', approve: '1' }, cookie);
+    assert.equal((await post('/v1/auth/request', { email: 'bounced@mail.test' })).status, 200);
+    const sent = outbox.length;
+    const userId = /href="\/admin\/users\/([^"]+)">bounced@mail.test/.exec(await (await fetch(base + '/admin/users?q=bounced', { headers: { cookie } })).text())![1];
+    const page = await form(`/admin/users/${userId}/code`, { _csrf: csrf }, cookie);
+    assert.equal(page.status, 200);
+    const code = /<code>(\d{6})<\/code>/.exec(await page.text())![1];
+    assert.equal(outbox.length, sent, 'код не уходит письмом');
+    assert.equal((await post('/v1/auth/verify', { email: 'bounced@mail.test', code: lastCode('bounced@mail.test') })).status, 400, 'код из письма заменён');
+    assert.equal((await post('/v1/auth/verify', { email: 'bounced@mail.test', code })).status, 200);
+    assert.notEqual((await post('/v1/auth/verify', { email: 'bounced@mail.test', code })).status, 200, 'код одноразовый');
+    assert.match(await (await fetch(base + `/admin/users/${userId}`, { headers: { cookie } })).text(), /Выдан код входа вручную/);
+});
+
 test('HTML в данных экранируется', async () => {
     const { html } = await import('../src/admin/html.ts');
     assert.equal(html`<b title="${'"x'}">${'<script>'}</b>`.value, '<b title="&quot;x">&lt;script&gt;</b>');

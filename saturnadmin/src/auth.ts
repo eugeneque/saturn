@@ -29,10 +29,10 @@ export async function requestCode(email: string, purpose: Purpose) {
 }
 
 /** Новый код вместо старого. Письмо отправляет вызывающий: приложению в нём нужна ещё и ссылка. */
-export function issueCode(email: string, purpose: Purpose) {
+export function issueCode(email: string, purpose: Purpose, force = false) {
     const now = Date.now();
     const prev = one<{ sent_at: number }>('SELECT sent_at FROM login_codes WHERE email = ? AND purpose = ?', email, purpose);
-    if (prev && now - prev.sent_at < RESEND_AFTER) throw new HttpError(429, 'Код уже отправлен — новый можно запросить через минуту');
+    if (!force && prev && now - prev.sent_at < RESEND_AFTER) throw new HttpError(429, 'Код уже отправлен — новый можно запросить через минуту');
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
     run(
         `INSERT INTO login_codes (email, purpose, code_hash, expires_at, attempts, sent_at) VALUES (?, ?, ?, ?, 0, ?)

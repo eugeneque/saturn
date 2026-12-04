@@ -1,6 +1,6 @@
 import type { ServerResponse } from 'node:http';
 import { config, isAdminEmail, secureCookies } from '../config.ts';
-import { createSession, deleteSession, findSession, requestCode, verifyCode } from '../auth.ts';
+import { createSession, deleteSession, findSession, issueCode, requestCode, verifyCode } from '../auth.ts';
 import { run } from '../db.ts';
 import { cookies, email, HttpError, limit, redirect, Router, str, type Ctx } from '../http.ts';
 import { approvedMail, sendMail } from '../mail.ts';
@@ -332,6 +332,11 @@ admin.on('GET', '/admin/users/:id', (c) => {
       <form method="post" action="/admin/users/${u.id}/sessions/revoke">${csrfField(a)}<button data-confirm="Завершить все сеансы пользователя?">Завершить все сеансы</button></form>`
         : html`<p class="muted">Нет активных входов.</p>`}
     <hr>
+    <form method="post" action="/admin/users/${u.id}/code" class="stack">${csrfField(a)}
+      <p class="muted">Письма не доходят (почтовый сервер получателя отклоняет их)? Выдайте код входа и передайте его человеку сами — он вводится в поле «Код из письма». Действует 10 минут, прежний код перестаёт работать.</p>
+      <div><button data-confirm="Выдать код входа для ${u.email}? Любой, у кого он окажется, войдёт в этот аккаунт.">Выдать код входа</button></div>
+    </form>
+    <hr>
     <form method="post" action="/admin/users/${u.id}/block">${csrfField(a)}
       <input type="hidden" name="blocked" value="${u.blocked ? '0' : '1'}">
       ${u.blocked
@@ -387,6 +392,22 @@ admin.on('POST', '/admin/users/:id/sessions/revoke', (c) => {
     redirect(c.res, `/admin/users/${u.id}?done=sessions`);
 });
 
+/** Запасной вход, когда почта получателя отвергает наши письма: код показывается один раз и не отправляется. */
+admin.on('POST', '/admin/users/:id/code', (c) => {
+    const a = requireAdmin(c);
+    const u = userOr404(c.params.id);
+    if (u.blocked) throw new HttpError(409, 'Пользователь заблокирован — сначала разблокируйте');
+    const code = issueCode(u.email, 'app', true);
+    audit(a.email, 'user.code', u.id);
+    const body = html`
+<div class="head"><div><a href="/admin/users/${u.id}" class="muted">← ${u.email}</a><h1>Код входа</h1></div></div>
+<section class="card">
+  <p class="big-status"><code>${code}</code></p>
+  <p>Передайте код ${u.email} — его вводят в поле «Код из письма» на экране входа или приглашения. Код действует 10 минут, после входа гаснет. Страница больше его не покажет.</p>
+</section>`;
+    send(c.res, 200, page('Код входа', body, a, 'users'));
+});
+
 admin.on('POST', '/admin/users/:id/block', (c) => {
     const a = requireAdmin(c);
     const u = userOr404(c.params.id);
@@ -411,6 +432,7 @@ const ACTIONS: Record<string, string> = {
     'user.edit': 'Изменён профиль',
     'user.profile': 'Заполнил профиль в приложении',
     'user.sessions.revoke': 'Завершены сеансы',
+    'user.code': 'Выдан код входа вручную',
     'user.block': 'Заблокирован',
     'user.unblock': 'Разблокирован',
     'db.insert': 'Добавлена строка в базу',
