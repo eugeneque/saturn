@@ -1,6 +1,7 @@
-// Сайдбар: вверху логотип Artifact и кнопка «скрыть», в проекте под ним — плашка проекта (другой проект или всё
-// пространство). Внизу — пользователь: по клику меню с пространствами (⌃1…⌃9), входящими и настройками. Ниже — «Общее» (главная, почта, календарь; в «⋯» — встречи, приложения,
-// Artifact MCP, «Что нового?»), разделы выбранного проекта или пространства и, в пространстве, список проектов.
+// Сайдбар: вверху логотип Artifact, «⋯» (встречи, приложения, Artifact MCP, «Что нового?», настройки) и «скрыть»; под ним —
+// навигация «Обзор · Почта · Календарь · ИИ», в проекте — плашка проекта (другой проект или всё пространство). Внизу —
+// пользователь: по клику меню с пространствами (⌃1…⌃9), входящими и настройками. Ниже — разделы выбранного проекта или
+// пространства («⋯» у заголовка пространства: пригласить, настройки, удалить) и, в пространстве, список проектов.
 // Документация и Wiki раскрываются деревом прямо на месте — без отдельных экранов сайдбара и кнопок «назад».
 // Любой пункт и группу можно спрятать (правый клик или «Настроить сайдбар»); выбор хранится в аккаунте.
 import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
@@ -11,9 +12,12 @@ import { FirstSteps } from './firststeps.js';
 import { mail, useMail } from './mail.js';
 import { isMeetingPage, startRecording, stopRecording, useRecorder } from './meetings.js';
 import { DATABASE } from './seed.js';
-import { newProjectDialog, removeFolder, spaceSettings, projectSettings, SpaceIcon } from './spacesettings.js';
+import { deleteSpaceAsk, leaveSpaceAsk, newProjectDialog, removeFolder, spaceSettings, projectSettings, SpaceIcon } from './spacesettings.js';
+import { AISpark, NavPills } from './ds.js';
+import { canInvite, openInviteDialog } from './invite.js';
+import { openAgent, useAgentOpen } from './mira.js';
 import * as S from './store.js';
-import { html, Icon, menu, modal, popover, promptBox, Toggle } from './ui.js';
+import { html, Icon, menu, modal, popover, promptBox, toast, Toggle } from './ui.js';
 import { activeRoute, open, prune, useWorkspace } from './workspace.js';
 import { WikiTree } from './wiki.js';
 import { LiveActivity } from './liveactivity.js';
@@ -465,15 +469,27 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
     });
   };
 
-  const general = () => {
-    if (actTeam) return null;
-    return html`<${GroupHead} group="general" ids=${[]} >
-      <button class="icon-btn" style="width:22px;height:20px" title="Ещё: встречи, приложения, Artifact MCP" onClick=${more}><${Icon} name="ellipsis" />${S.setting(SEEN_KEY) !== latest.version ? html`<span class="more-dot"></span>` : null}</button><//>
-    <${Fold} open=${!folded().has('general')}>
-      ${navRow('dashboard', 'layout-grid', 'Обзор')}
-      ${shows('mail') ? navRow('mail', 'mail', 'Почта', mail.unread()) : null}
-      ${shows('calendar') ? navRow('calendar', 'calendar', 'Календарь') : null}
-    <//>`;
+  /** Навигация вверху: выбранный раздел — пилюля с подписью, остальные — значки. ИИ открывает агента Миру в почте. */
+  const agentOpen = useAgentOpen();
+  const navActive = route.type === 'mail' && agentOpen && db.mailAccounts.length ? 'ai' : ['dashboard', 'mail', 'calendar'].includes(route.type) ? route.type : null;
+  const topNav = () => html`<${NavPills} label="Разделы" active=${navActive} items=${[
+    { id: 'dashboard', icon: 'house', label: 'Обзор', onClick: () => go({ type: 'dashboard' }) },
+    shows('mail') && { id: 'mail', icon: 'mail', label: 'Почта', count: mail.unread(), onClick: () => go({ type: 'mail' }) },
+    shows('calendar') && { id: 'calendar', icon: 'calendar', label: 'Календарь', onClick: () => go({ type: 'calendar' }) },
+    { id: 'ai', glyph: html`<${AISpark} />`, label: 'Мира', onClick: () => { go({ type: 'mail' }); openAgent(); if (!db.mailAccounts.length) toast('Мира работает с письмами — подключите почту'); } },
+  ].filter(Boolean)} />`;
+
+  /** «⋯» пространства, как в Notion: пригласить, настройки, удалить (участнику — «Покинуть»). */
+  const spaceMenu = (e) => {
+    const team = S.spaceType(act) === 'team', inviter = team && canInvite(act);
+    menu(e.currentTarget, [
+      { label: 'Пригласить', icon: 'user-plus', disabled: !inviter, note: !team ? 'Только в общем' : !inviter ? 'Нет прав' : undefined,
+        action: () => openInviteDialog({ spaceId: act.id }) },
+      { label: owner ? 'Настройки' : 'О пространстве', icon: 'settings', action: () => spaceSettings(act.id) },
+      '-',
+      owner ? { label: 'Удалить', icon: 'trash-2', danger: true, action: async () => { if (await deleteSpaceAsk(act)) go({ type: 'dashboard' }); } }
+        : { label: 'Покинуть', icon: 'log-out', danger: true, action: async () => { if (await leaveSpaceAsk(act)) go({ type: 'dashboard' }); } },
+    ], { width: 220 });
   };
 
   /** Разделы выбранного проекта или пространства — плоско, без отдельных экранов сайдбара. */
@@ -491,12 +507,12 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
           ${shows('wiki') ? wikiSection() : null}
         <//>`;
     }
-    return html`<${GroupHead} group="context" ids=${[]} title=${act.name} />
+    return html`<${GroupHead} group="context" ids=${[]} title=${act.name}>
+        <button class="icon-btn" style="width:22px;height:20px" title="Пригласить, настройки, удалить" aria-label="Действия с пространством" aria-haspopup="menu" onClick=${spaceMenu}><${Icon} name="ellipsis" /></button><//>
       <${Fold} open=${!folded().has('context')}>
         ${shows('spaces') && !limited ? docsSection() : null}
         ${shows('wiki') && !limited ? wikiSection() : null}
         ${shows('records') && !actTeam && owner ? recordsSection() : null}
-        ${navRow('space-settings', 'users', owner ? 'Настройки пространства' : 'О пространстве', 0, () => spaceSettings(act.id, actTeam ? 'members' : 'general'), false)}
       <//>`;
   };
 
@@ -536,7 +552,6 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
       <//>` : null;
 
   const body = () => html`
-    ${general()}
     ${contextGroup()}
     ${projectsGroup()}
     ${shows('ext') && db.sharedPages.length ? html`<${GroupHead} group="ext" ids=${['ext']} />
@@ -559,8 +574,10 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
       <div class="side-brand">
         <span class="side-logo" aria-hidden="true"></span><span class="side-wordmark">Artifact</span>
         <span class="grow"></span>
+        <button class="icon-btn side-more" title="Ещё: встречи, приложения, Artifact MCP, настройки" aria-label="Ещё" aria-haspopup="menu" onClick=${more}><${Icon} name="ellipsis" />${S.setting(SEEN_KEY) !== latest.version ? html`<span class="more-dot"></span>` : null}</button>
         <button class="icon-btn side-collapse" title="Скрыть сайдбар (⌘\\)" aria-label="Скрыть сайдбар" onClick=${onCollapse}><${Icon} name="chevrons-left" /></button>
       </div>
+      <div class="side-nav">${topNav()}</div>
       ${ctx ? html`<button class="ctx-card" onClick=${switchCtx} title="Другой проект или всё пространство" aria-haspopup="dialog">
         <${ProjectTile} p=${ctx} size=${24} />
         <span class="grow ctx-text">

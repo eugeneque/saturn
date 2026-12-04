@@ -188,6 +188,10 @@ function useAgent() {
   useEffect(() => { listeners.add(set); return () => listeners.delete(set); }, []);
   return agent;
 }
+/** Открыть панель агента (кнопка ИИ в сайдбаре): панель живёт в почте, поэтому вызывающий открывает и почту. */
+export const openAgent = () => { agent.open = true; emit(); };
+/** Открыта ли панель агента — для подсветки кнопки ИИ. */
+export const useAgentOpen = () => useAgent().open;
 let moodTimer;
 function setMood(mood, back) {
   clearTimeout(moodTimer);

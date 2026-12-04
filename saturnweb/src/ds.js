@@ -246,6 +246,29 @@ export const Breadcrumb = ({ items }) => html`<nav class="ds-crumbs" aria-label=
   ${i < items.length - 1 && it.onClick ? html`<button type="button" class="ds-crumb" onClick=${it.onClick}>${it.icon ? html`<${Icon} name=${it.icon} size=${14} />` : null}${it.label}</button>`
     : html`<span class=${cx('ds-crumb', i === items.length - 1 && 'current')} aria-current=${i === items.length - 1 ? 'page' : null}>${it.icon ? html`<${Icon} name=${it.icon} size=${14} />` : null}${it.label}</span>`}`)}</nav>`;
 
+/**
+ * NavPills: компактная навигация из кнопок-значков (BoardUI Icon Tabs). Выбранная кнопка — «пилюля» со значком и подписью,
+ * остальные — только значок с подсказкой. items — [{ id, icon, label, onClick, count?, glyph? }]; glyph заменяет значок.
+ */
+export const NavPills = ({ items, active, label = 'Навигация' }) => html`<nav class="ds-navpills" aria-label=${label}>${items.map((it) => {
+  const on = it.id === active;
+  return html`<button type="button" key=${it.id} class=${cx('ds-navpill', on && 'on')} onClick=${it.onClick} title=${on ? null : it.label}
+    aria-label=${it.label} aria-current=${on ? 'page' : null}>
+    ${it.glyph || html`<${Icon} name=${it.icon} />`}${on ? html`<span class="ds-navpill-label">${it.label}</span>` : null}
+    ${it.count ? html`<span class="ds-navpill-dot" aria-hidden="true"></span>` : null}
+  </button>`; })}</nav>`;
+
+/** AISpark: значок ИИ — четырёхлучевая звезда с вогнутыми гранями и градиентом (как у ИИ-ассистентов). */
+let sparkSeq = 0;
+export function AISpark({ size = 16 }) {
+  const id = useRef('ds-spark-' + ++sparkSeq).current;
+  return html`<svg class="ds-spark" width=${size} height=${size} viewBox="0 0 24 24" aria-hidden="true">
+    <defs><linearGradient id=${id} x1="3" y1="21" x2="21" y2="3" gradientUnits="userSpaceOnUse">
+      <stop class="a" offset="0" /><stop class="b" offset=".55" /><stop class="c" offset="1" /></linearGradient></defs>
+    <path fill=${`url(#${id})`} d="M12 2c.6 5.4 4.6 9.4 10 10-5.4.6-9.4 4.6-10 10-.6-5.4-4.6-9.4-10-10 5.4-.6 9.4-4.6 10-10z" />
+  </svg>`;
+}
+
 /** Announcement: заметное сообщение в карточке — значок, заголовок, текст, действие и крестик. */
 export const Announcement = ({ icon = 'sparkles', title, children, action, onClose, tone }) => html`<div class=${cx('ds-announce', tone)} role="status">
   <${Icon} name=${icon} size=${18} class="ds-announce-ic" />

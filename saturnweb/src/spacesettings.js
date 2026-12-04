@@ -103,6 +103,20 @@ function NewProject({ spaceId, close, onCreated }) {
 }
 export const newProjectDialog = (spaceId, onCreated) => modal((close) => html`<${NewProject} spaceId=${spaceId} close=${close} onCreated=${onCreated} />`);
 
+/** Удалить пространство (владелец) с подтверждением; true — удалено. */
+export async function deleteSpaceAsk(s) {
+  const pages = S.db.pages.filter((p) => p.spaceId === s.id).length;
+  if (!await confirmBox(`Удалить пространство «${s.name}»?`, `Будут удалены все проекты, папки и ${pages} ${plural(pages, 'страница', 'страницы', 'страниц')}. Участники потеряют доступ. Восстановить нельзя.`)) return false;
+  S.deleteSpace(s.id);
+  return true;
+}
+
+/** Покинуть общее пространство (участник) с подтверждением; true — вышли. */
+export async function leaveSpaceAsk(s) {
+  if (!await confirmBox(`Покинуть «${s.name}»?`, 'Вернуться можно будет только по новому приглашению.', { ok: 'Покинуть' })) return false;
+  try { await S.leaveSpace(s.id); return true; } catch (e) { toast(e.message, true); return false; }
+}
+
 // MARK: - Настройки пространства
 
 
@@ -116,17 +130,8 @@ function General({ s, owner, close }) {
     // Хранится data-URI и показывается через <img>: скрипты и внешние ссылки внутри SVG браузер так не исполняет.
     D.updateSpace(s.id, { iconImage: 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(text))) });
   };
-  const removeSpace = async () => {
-    const pages = S.db.pages.filter((p) => p.spaceId === s.id).length;
-    if (!await confirmBox(`Удалить пространство «${s.name}»?`, `Будут удалены все проекты, папки и ${pages} ${plural(pages, 'страница', 'страницы', 'страниц')}. Участники потеряют доступ. Восстановить нельзя.`)) return;
-    S.deleteSpace(s.id);
-    close();
-    open({ type: 'dashboard' });
-  };
-  const leave = async () => {
-    if (!await confirmBox(`Покинуть «${s.name}»?`, 'Вернуться можно будет только по новому приглашению.', { ok: 'Покинуть' })) return;
-    try { await S.leaveSpace(s.id); close(); open({ type: 'dashboard' }); } catch (e) { toast(e.message, true); }
-  };
+  const removeSpace = async () => { if (await deleteSpaceAsk(s)) { close(); open({ type: 'dashboard' }); } };
+  const leave = async () => { if (await leaveSpaceAsk(s)) { close(); open({ type: 'dashboard' }); } };
   const team = S.spaceType(s) === 'team';
   return html`<${U.Group} label="Пространство" flush>
       <div class="cfg-identity"><${SpaceIcon} s=${s} size=${44} />

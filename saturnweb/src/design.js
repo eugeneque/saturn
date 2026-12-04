@@ -25,6 +25,7 @@ export function DesignView() {
   const [seg, setSeg] = useState('list');
   const [q, setQ] = useState('');
   const [tree, setTree] = useState('spec');
+  const [navPill, setNavPill] = useState('home');
   const [slider, setSlider] = useState(40);
   return html`<div class="dz">
     <header class="dz-head"><h1>Дизайн-система</h1>
@@ -87,7 +88,9 @@ export function DesignView() {
       <${DS.Announcement} tone="accent" title="Таскфлоу переехал" onClose=${() => toast('Скрыто')} action=${html`<button class="btn small primary">Открыть</button><button class="btn small">Позже</button>`}>Схема теперь открывается во всю страницу.<//>
     <//>
 
-    <${Block} title="Навигация и структура" id="nav" note="Tabs, Breadcrumb, Pagination, Accordion, Tree View, Carousel, Divider">
+    <${Block} title="Навигация и структура" id="nav" note="Tabs, Nav Pills, Breadcrumb, Pagination, Accordion, Tree View, Carousel, Divider">
+      <${DS.NavPills} active=${navPill} items=${[{ id: 'home', icon: 'house', label: 'Обзор', onClick: () => setNavPill('home') }, { id: 'mail', icon: 'mail', label: 'Почта', count: 3, onClick: () => setNavPill('mail') },
+        { id: 'cal', icon: 'calendar', label: 'Календарь', onClick: () => setNavPill('cal') }, { id: 'ai', glyph: html`<${DS.AISpark} />`, label: 'ИИ', onClick: () => setNavPill('ai') }]} />
       <${DS.Breadcrumb} items=${[{ label: 'Команда', icon: 'users', onClick: () => {} }, { label: 'Изделие', onClick: () => {} }, { label: 'Задачи' }]} />
       <${DS.Pagination} page=${page} pages=${12} onPage=${setPage} />
       <${DS.Divider} label="или" />

@@ -3874,6 +3874,21 @@ kbd, .kbd { display: inline-flex; align-items: center; justify-content: center; 
 .ds-tree-chev:hover { color: var(--ink); }
 .ds-tree-ic { flex: none; color: var(--muted); }
 
+/* NavPills (BoardUI Icon Tabs): выбранная кнопка — пилюля со значком и подписью, остальные — значок. */
+.ds-navpills { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.ds-navpill { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; min-width: 32px; height: 30px; padding: 0 8px; border: 0; border-radius: var(--radius-lg); background: none; color: var(--muted); font: 500 var(--text-md) var(--sans); white-space: nowrap; cursor: pointer; transition: background-color var(--dur-1), color var(--dur-1); }
+.ds-navpill .svg-i, .ds-navpill .ds-spark { font-size: var(--text-lg); flex: none; }
+.ds-navpill:hover { background: var(--hover); color: var(--ink); }
+.ds-navpill:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }
+.ds-navpill.on { padding: 0 10px 0 8px; background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); cursor: default; }
+.ds-navpill-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ds-navpill-dot { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--accent); box-shadow: 0 0 0 2px var(--sidebar, var(--bg)); }
+.ds-navpill.on .ds-navpill-dot { display: none; }
+.ds-spark { display: block; width: 1em; height: 1em; }
+.ds-spark .a { stop-color: var(--blue); }
+.ds-spark .b { stop-color: var(--indigo); }
+.ds-spark .c { stop-color: var(--pink); }
+
 /* Breadcrumb */
 .ds-crumbs { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .ds-crumb { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 2px 5px; border: 0; border-radius: var(--radius-md); background: none; color: var(--faint); font: inherit; font-size: var(--text-md); font-weight: 500; white-space: nowrap; transition: background-color var(--dur-1), color var(--dur-1); }
@@ -3942,3 +3957,24 @@ button.ds-crumb:hover { background: var(--hover); color: var(--muted); }
 /* В тёмной теме текст на мягкой заливке акцента — светлее, иначе он тонет. */
 :root[data-theme="dark"] .ds-token, :root[data-theme="dark"] .ds-badge.accent { color: color-mix(in oklab, var(--accent) 65%, white); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ds-token, :root:not([data-theme="light"]) .ds-badge.accent { color: color-mix(in oklab, var(--accent) 65%, white); } }
+
+/* ═════════ Единая шкала сайдбара и меню ═════════
+   Одна шкала для сайдбара, меню пользователя и контекстных меню: пункт — 13px (--text-md), подпись и заголовок группы —
+   12px (--text-sm), значок — 15px (--text-lg), строка — 30px. Раньше часть пунктов была 14px, значки меню — 17px. */
+.sidebar .side-row, .sidebar .tree-row, .sidebar .tree-row .name, .sidebar .tree-row input, .sidebar .tree-add, .sidebar .sec-item,
+.sidebar .side-event-title, .sidebar .side-ext-text > .ellipsis, .sidebar .side-user-name, .sidebar .ctx-name,
+.um-item, .um-space-name, .pop .mi { font-size: var(--text-md); }
+.sidebar .side-group, .sidebar .side-user-sub, .sidebar .side-event-time, .sidebar .ctx-sub, .sidebar .proj-code,
+.um-h, .um-space-sub, .um-mail, .pop .mi .k, .pop .mh { font-size: var(--text-sm); }
+.um-name { font-size: var(--text-base); }
+.sidebar .side-row .ico, .sidebar .tree-row .ico, .sidebar .tree-add .svg-i, .um-ico, .pop .mi .ico { font-size: var(--text-lg); }
+.sidebar .side-row, .sidebar .nav-row, .sidebar .proj-row, .sidebar .sec-item, .sidebar .tree-row, .um-item, .pop .mi { height: 30px; min-height: 30px; }
+.um-item { gap: 9px; padding: 0 10px; border-radius: var(--radius-md); }
+.um-space { gap: 9px; padding: 5px 10px 5px 8px; border-radius: var(--radius-md); }
+.um-h { display: flex; align-items: center; gap: 4px; padding: 10px 6px 4px 10px; }
+.um-h .icon-btn { width: 22px; height: 22px; min-width: 22px; min-height: 22px; margin-left: auto; font-size: var(--text-md); }
+
+/* Сайдбар: навигация вверху (Обзор, Почта, Календарь, ИИ) и «⋯» в строке логотипа. */
+.side-nav { margin: 2px 0 0; padding: 0 2px; }
+.side-brand .side-more { position: relative; width: 28px; height: 28px; color: var(--muted); opacity: 1; }
+.side-brand .side-more:hover { color: var(--ink); }

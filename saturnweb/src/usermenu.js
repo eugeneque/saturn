@@ -108,7 +108,7 @@ function Appearance() {
 }
 
 /**
- * Меню пользователя внизу сайдбара: кто вы, пространства (переключение, ⌃1…⌃9, новое), входящие, настройки,
+ * Меню пользователя внизу сайдбара: кто вы, пространства (переключение, ⌃1…⌃9, «+» у заголовка — новое), входящие, настройки,
  * оформление (подменю: тема и фон «Обзора»), приглашения и выход.
  */
 function UserMenu({ close, anchor, spaces, activeId, subtitle, pickSpace, newSpace }) {
@@ -137,13 +137,13 @@ function UserMenu({ close, anchor, spaces, activeId, subtitle, pickSpace, newSpa
       <span class="grow"><span class="um-name ellipsis">${user.name || 'Без имени'}</span><span class="um-mail ellipsis">${user.email}</span></span>
     </div>
     <div class="um-sep"></div>
-    <div class="um-h">Пространства</div>
+    <div class="um-h"><span>Пространства</span>
+      <button class="icon-btn" title="Новое пространство" aria-label="Новое пространство" onClick=${() => { close(); newSpace(); }}><${Icon} name="plus" /></button></div>
     <div class="um-list um-spaces">
       ${spaces.map((sp, i) => html`<button key=${sp.id} class=${'um-space' + (sp.id === activeId ? ' on' : '')} onClick=${() => { close(); pickSpace(sp.id); }}>
         <${SpaceIcon} s=${sp} size=${26} />
         <span class="grow um-space-text"><span class="ellipsis um-space-name">${sp.name}</span><span class="ellipsis um-space-sub">${subtitle(sp)}</span></span>
         ${sp.id === activeId ? html`<${Icon} name="check" class="um-check" />` : i < 9 ? html`<kbd class="sw-key">⌃${i + 1}</kbd>` : null}</button>`)}
-      <${Item} icon="plus" label="Новое пространство" onClick=${() => { close(); newSpace(); }} />
     </div>
     <div class="um-sep"></div>
     <div class="um-list">
