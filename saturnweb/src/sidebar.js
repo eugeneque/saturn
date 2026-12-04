@@ -1,4 +1,4 @@
-// Сайдбар: вверху логотип Artifact, «⋯» (приложения, Artifact MCP, «Что нового?», настройки) и «скрыть»; под ним —
+// Сайдбар: вверху логотип Artifact, «Создать» (страница, Мира, запись встречи), «⋯» (приложения, Artifact MCP, «Что нового?», настройки) и «скрыть»; под ним —
 // навигация «Обзор · Почта · Календарь · Записи», в проекте — плашка проекта (другой проект или всё пространство). Внизу —
 // пользователь: по клику меню с пространствами (⌃1…⌃9), входящими и настройками. Ниже — разделы выбранного проекта или
 // пространства («⋯» у заголовка пространства: пригласить, настройки, удалить) и, в пространстве, список проектов.
@@ -10,7 +10,7 @@ import { calendars, useCalendars } from './calendar/center.js';
 import { connectCalendar } from './calendar/sheets.js';
 import { FirstSteps } from './firststeps.js';
 import { mail, useMail } from './mail.js';
-import { isMeetingPage } from './meetings.js';
+import { isMeetingPage, recorder, startRecording } from './meetings.js';
 import { DATABASE } from './seed.js';
 import { deleteSpaceAsk, leaveSpaceAsk, newProjectDialog, removeFolder, spaceSettings, projectSettings, SpaceIcon } from './spacesettings.js';
 import { NavPills } from './ds.js';
@@ -398,6 +398,13 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
     { label: 'Настройки Artifact', icon: 'settings', action: () => go({ type: 'settings', id: 'general' }) },
     { label: 'Настроить сайдбар…', icon: 'sliders-horizontal', action: customizeSidebar },
   ], { width: 220 });
+  /** «Создать» в строке логотипа, как в Notion: страница в документации текущего проекта или пространства, Мира (пока не
+   *  активна) и запись встречи. */
+  const createMenu = (e) => menu(e.currentTarget, [
+    { label: 'Страница', icon: 'file', disabled: !act || limited && !ctx, action: () => newPage(ctx ? ctx.spaceId : act.id, ctx ? ctx.id : null) },
+    { label: 'Мира', icon: 'message-square', disabled: true, note: 'Скоро' },
+    { label: 'Записать встречу', icon: 'mic', disabled: recorder.phase !== 'idle', note: recorder.phase === 'recording' ? 'Идёт запись' : undefined, action: () => startRecording() },
+  ], { width: 220 });
   const hideMenu = (id, title) => ITEMS.some((i) => i.id === id) ? (e) => { e.preventDefault(); menu(e, [{ label: `Скрыть «${title}»`, action: () => setVisible([id], false) }, { label: 'Настроить сайдбар…', action: customizeSidebar }]); } : null;
   const navRow = (id, icon, title, count, onClick, on = isOn(route, id)) => html`<button key=${id} class=${'side-row nav-row' + (on ? ' on' : '')} onClick=${onClick || (() => go({ type: id }))} onContextMenu=${hideMenu(id, title)}>
     <span class="ico"><${Icon} name=${icon} /></span><span class="grow ellipsis">${title}</span>${count ? html`<span class="nav-count">${count}</span>` : null}</button>`;
@@ -551,6 +558,7 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
       <div class="side-brand">
         <span class="side-logo" aria-hidden="true"></span><span class="side-wordmark">Artifact</span>
         <span class="grow"></span>
+        <button class="icon-btn side-more" title="Создать: страница, запись встречи" aria-label="Создать" aria-haspopup="menu" onClick=${createMenu}><${Icon} name="square-pen" /></button>
         <button class="icon-btn side-more" title="Ещё: приложения, Artifact MCP, настройки" aria-label="Ещё" aria-haspopup="menu" onClick=${more}><${Icon} name="ellipsis" />${S.setting(SEEN_KEY) !== latest.version ? html`<span class="more-dot"></span>` : null}</button>
         <button class="icon-btn side-collapse" title="Скрыть сайдбар (⌘\\)" aria-label="Скрыть сайдбар" onClick=${onCollapse}><${Icon} name="chevrons-left" /></button>
       </div>
