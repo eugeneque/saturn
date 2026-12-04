@@ -90,7 +90,7 @@ export function DesignView() {
 
     <${Block} title="Навигация и структура" id="nav" note="Tabs, Nav Pills, Breadcrumb, Pagination, Accordion, Tree View, Carousel, Divider">
       <${DS.NavPills} active=${navPill} items=${[{ id: 'home', icon: 'house', label: 'Обзор', onClick: () => setNavPill('home') }, { id: 'mail', icon: 'mail', label: 'Почта', count: 3, onClick: () => setNavPill('mail') },
-        { id: 'cal', icon: 'calendar', label: 'Календарь', onClick: () => setNavPill('cal') }, { id: 'ai', glyph: html`<${DS.AISpark} />`, label: 'ИИ', onClick: () => setNavPill('ai') }]} />
+        { id: 'cal', icon: 'calendar', label: 'Календарь', onClick: () => setNavPill('cal') }, { id: 'rec', icon: 'audio-lines', label: 'Записи', onClick: () => setNavPill('rec') }]} />
       <${DS.Breadcrumb} items=${[{ label: 'Команда', icon: 'users', onClick: () => {} }, { label: 'Изделие', onClick: () => {} }, { label: 'Задачи' }]} />
       <${DS.Pagination} page=${page} pages=${12} onPage=${setPage} />
       <${DS.Divider} label="или" />

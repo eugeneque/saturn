@@ -88,12 +88,12 @@ test('записи встреч: личное пространство, стра
         assert.deepEqual(await page.evaluate(async () => { const p = '/app/src/store.js'; return (await import(p)).workSpaces().map((s: any) => s.id).sort(); }), ['home', 'team']);
         assert.equal((await api('/v1/w/bootstrap')).meeting.find((m: any) => m.pageId === 'macpage')?.source, 'macos');
 
-        // Раздел «Записи»: в сайдбаре и отдельной страницей; в дереве документов записи нет.
+        // Раздел «Записи»: кнопкой вверху сайдбара и отдельной страницей; в дереве документов записи нет.
         await page.evaluate(async () => { const p = '/app/src/workspace.js'; (await import(p)).open({ type: 'meetings' }); });
         await expect(page.locator('.recs-title')).toHaveText('Записи');
         await expect(page.locator('.recs-row')).toHaveCount(2);
         await expect(page.locator('.recs-row .recs-name')).toHaveText(['Созвон с подрядчиком', 'Планёрка']);
-        await expect(page.locator('.sec-row', { hasText: 'Записи' })).toBeVisible();
+        await expect(page.locator('.ds-navpill.on[aria-label="Записи"]')).toBeVisible();
 
         // Саммари: «Кратко» и «Подробно» с именами и датами, имя голоса подобрано, .txt расшифровки — в «Файлах».
         await page.evaluate(async () => { const p = '/app/src/meetings.js'; await (await import(p)).summarize('m1'); });

@@ -3874,20 +3874,21 @@ kbd, .kbd { display: inline-flex; align-items: center; justify-content: center; 
 .ds-tree-chev:hover { color: var(--ink); }
 .ds-tree-ic { flex: none; color: var(--muted); }
 
-/* NavPills (BoardUI Icon Tabs): выбранная кнопка — пилюля со значком и подписью, остальные — значок. */
+/* NavPills (BoardUI Icon Tabs): у выбранной кнопки подпись раскрывается по ширине (grid 0fr → 1fr), фон и цвет — плавно. */
 .ds-navpills { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.ds-navpill { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; min-width: 32px; height: 30px; padding: 0 8px; border: 0; border-radius: var(--radius-lg); background: none; color: var(--muted); font: 500 var(--text-md) var(--sans); white-space: nowrap; cursor: pointer; transition: background-color var(--dur-1), color var(--dur-1); }
-.ds-navpill .svg-i, .ds-navpill .ds-spark { font-size: var(--text-lg); flex: none; }
+.ds-navpill { position: relative; display: inline-flex; align-items: center; flex: none; min-width: 32px; height: 30px; padding: 0 8px; border: 0; border-radius: var(--radius-lg); background: transparent; color: var(--muted); font: 500 var(--text-md) var(--sans); white-space: nowrap; cursor: pointer;
+  transition: background-color var(--dur-2) var(--ease), color var(--dur-2) var(--ease), padding var(--dur-3) var(--ease); }
+.ds-navpill > .svg-i { font-size: var(--text-lg); flex: none; }
 .ds-navpill:hover { background: var(--hover); color: var(--ink); }
 .ds-navpill:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }
-.ds-navpill.on { padding: 0 10px 0 8px; background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); cursor: default; }
-.ds-navpill-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ds-navpill.on { padding-right: 10px; background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); cursor: default; }
+.ds-navpill-label { display: grid; grid-template-columns: 0fr; margin-left: 0; opacity: 0;
+  transition: grid-template-columns var(--dur-3) var(--ease), margin-left var(--dur-3) var(--ease), opacity var(--dur-2) var(--ease); }
+.ds-navpill-label > span { min-width: 0; overflow: hidden; }
+.ds-navpill.on .ds-navpill-label { grid-template-columns: 1fr; margin-left: 6px; opacity: 1; }
 .ds-navpill-dot { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--accent); box-shadow: 0 0 0 2px var(--sidebar, var(--bg)); }
 .ds-navpill.on .ds-navpill-dot { display: none; }
-.ds-spark { display: block; width: 1em; height: 1em; }
-.ds-spark .a { stop-color: var(--blue); }
-.ds-spark .b { stop-color: var(--indigo); }
-.ds-spark .c { stop-color: var(--pink); }
+@media (prefers-reduced-motion: reduce) { .ds-navpill, .ds-navpill-label { transition: none; } }
 
 /* Breadcrumb */
 .ds-crumbs { display: flex; align-items: center; gap: 4px; min-width: 0; }
