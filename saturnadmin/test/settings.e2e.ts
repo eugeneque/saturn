@@ -50,9 +50,10 @@ test('Настройки: устройства, пространства и пр
         // Пространства: создаём, видим в таблице, фильтр по типу.
         await page.locator('.setp-item', { hasText: 'Пространства' }).click();
         await page.getByRole('button', { name: 'Новое пространство' }).click();
-        await page.getByRole('dialog').locator('input').fill('Команда');
-        await page.getByRole('dialog').getByRole('button', { name: 'Общее' }).click();
-        await page.getByRole('dialog').getByRole('button', { name: 'Создать' }).click();
+        await page.getByRole('dialog').getByRole('radio', { name: /Для работы/ }).click();
+        await page.getByRole('dialog').getByRole('button', { name: /Продолжить/ }).click();
+        await page.getByRole('dialog').locator('input.input').fill('Команда');
+        await page.getByRole('dialog').getByRole('button', { name: 'Создать пространство' }).click();
         const spaces = page.getByRole('table', { name: 'Пространства' });
         await expect(spaces.getByText('Команда')).toBeVisible();
         await page.getByRole('button', { name: 'Тип' }).click();

@@ -27,6 +27,7 @@ export function DesignView() {
   const [tree, setTree] = useState('spec');
   const [navPill, setNavPill] = useState('home');
   const [slider, setSlider] = useState(40);
+  const [purpose, setPurpose] = useState('work');
   return html`<div class="dz">
     <header class="dz-head"><h1>Дизайн-система</h1>
       <p>Облик BoardUI на токенах Artifact. Новые экраны собираются из этих компонентов: <code>src/ui.js</code>, <code>src/ds.js</code>, <code>src/settingsui.js</code>.</p></header>
@@ -63,6 +64,12 @@ export function DesignView() {
         <${DS.CheckboxCard} icon="calendar" title="Календарь" detail="Сроки задач в календаре" checked=${checks.b} onChange=${(v) => setChecks({ ...checks, b: v })} />
       </div>
       <${DS.RadioCards} name="dz-plan" value=${plan} onChange=${setPlan} columns=${3} options=${[{ value: 'free', title: 'Бесплатный', detail: 'Для себя' }, { value: 'pro', title: 'Pro', detail: 'Модели и встречи' }, { value: 'team', title: 'Команда', detail: 'Общие пространства' }]} />
+      <div class="dz-wizard">
+        <${DS.WizardHead} title="Для чего это пространство?" subtitle="Wizard Head и Option Cards — шаги мастера" step=${0} steps=${2} onClose=${() => toast('Закрыть')} />
+        <${DS.OptionCards} label="Пример" value=${purpose} onChange=${setPurpose} options=${[
+          { value: 'work', title: 'Для работы', detail: 'У выбранной карточки раскрывается уточнение', art: html`<${Icon} name="building-2" size=${32} />`, extra: html`<span class="muted small">Уточнение варианта</span>` },
+          { value: 'personal', title: 'Для личной жизни', detail: 'Без уточнения', art: html`<${Icon} name="house" size=${32} />` }]} />
+      </div>
       <${Line}><input type="range" min="0" max="100" value=${slider} style=${{ '--fill': slider + '%', width: '220px' }} onInput=${(e) => setSlider(+e.target.value)} aria-label="Слайдер" />
         <${DS.ColorSwatches} colors=${COLORS} value=${color} onChange=${setColor} /><//>
     <//>

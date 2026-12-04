@@ -4,7 +4,6 @@ import { AppsView } from './apps.js';
 import { CalendarView } from './calendar/view.js';
 import { calendars } from './calendar/center.js';
 import { CollectionView } from './collection.js';
-import { DashboardView } from './dashboard.js';
 import { mail, MailView } from './mail.js';
 import { MeetingsView } from './meetingsview.js';
 import { MCPView } from './mcp.js';
@@ -12,15 +11,14 @@ import { PageView } from './page.js';
 import { ProView } from './pro.js';
 import { SettingsPage } from './settings.js';
 import { DesignView } from './design.js';
-import { OverviewView } from './overview.js';
 import { ProjectSettingsPage, SpaceSettingsPage } from './spacesettings.js';
-import { Sidebar } from './sidebar.js';
+import { newSpaceDialog, Sidebar } from './sidebar.js';
 import { TasksView } from './tasks.js';
 import { PlanningView } from './planning.js';
 import { WikiArticle, WikiHome, WikiHub, wikiPath, wikiPlace, wikiTitle } from './wiki.js';
 import { WhatsNewView } from './whatsnew.js';
 import * as S from './store.js';
-import { html, Icon } from './ui.js';
+import { EmptyState, html, Icon } from './ui.js';
 import * as W from './workspace.js';
 import { enter } from './motion.js';
 
@@ -62,7 +60,7 @@ function crumbs(r) {
     case 'pro': out.push({ title: 'Artifact Pro', icon: 'sparkles' }); break;
     case 'whatsNew': out.push({ title: 'Что нового?', icon: 'gift' }); break;
     case 'design': out.push({ title: 'Дизайн-система', icon: 'palette' }); break;
-    default: { const sp = S.activeSpace(); if (sp) out.push({ title: sp.name, emoji: sp.icon }); out.push({ title: 'Обзор', icon: 'layout-grid' }); }
+    default: { const sp = S.activeSpace(); if (sp) out.push({ title: sp.name, emoji: sp.icon }); }
   }
   return out;
 }
@@ -125,22 +123,28 @@ function Content() {
     case 'settings': return html`<${SettingsPage} section=${r.id} />`;
     case 'design': return html`<${DesignView} />`;
   }
-  return html`<${Overview} />`;
+  return html`<${Home} />`;
 }
 
-/**
- * «Обзор». Личное пространство — ваш дашборд: страница с Widget Polygon, виджеты которой следят за проектами любых
- * пространств, где у вас есть доступ. Общее пространство — общий для всех экран с инструментами дня.
- */
-function Overview() {
-  S.useData();
+/** «Домой»: отдельного «Обзора» нет — открывается корень активного пространства (участнику с доступом к части
+ *  проектов — первый открытый проект). Пока пространства нет — предложение создать его. */
+export const homeRoute = () => {
   const sp = S.activeSpace();
-  if (isPersonalOverview(W.activeRoute())) return html`<${OverviewView} key=${sp.id} sp=${sp} />`;
-  return html`<${DashboardView} />`;
+  if (!sp) return null;
+  if (sp.projects) { const p = S.projects(sp.id)[0]; return p ? { type: 'folder', id: p.id } : null; }
+  return { type: 'space', id: sp.id };
+};
+W.setHome(homeRoute);
+
+function Home() {
+  S.useData();
+  const target = homeRoute();
+  useEffect(() => { if (target) W.open({ type: 'dashboard' }); }, [target?.type, target?.id]);
+  if (target) return null;
+  return html`<${EmptyState} icon="layers" title="Здесь пока пусто"
+    action=${html`<button class="btn primary" onClick=${() => newSpaceDialog((id) => { S.setActiveSpace(id); W.open({ type: 'dashboard' }); })}>Создать пространство</button>`}>
+    Пространство объединяет проекты, документацию и wiki.<//>`;
 }
-/** Личный «Обзор» — свой экран во всю высоту, без верхней панели с путём. */
-const isPersonalOverview = (r) => !['space', 'folder', 'docs', 'page', 'wikis', 'wiki', 'wikiPage', 'mail', 'calendar', 'meetings', 'tasks', 'planning',
-  'projectSettings', 'spaceSettings', 'apps', 'mcp', 'pro', 'whatsNew', 'settings', 'design'].includes(r.type) && !!S.activeSpace() && S.spaceType(S.activeSpace()) === 'personal';
 
 /** Настройки проекта и пространства занимают весь экран: без сайдбара и панели вкладок. */
 const isSettingsRoute = (r) => r.type === 'projectSettings' || r.type === 'spaceSettings' || r.type === 'settings';
@@ -188,10 +192,7 @@ export function Shell({ onTheme }) {
       <${Sidebar} open=${side} collapsed=${hidden} onCollapse=${() => hide(true)} onNavigate=${() => setSide(false)} />
     </div>
     <div class="main" onClick=${() => side && setSide(false)}>
-      ${isPersonalOverview(W.activeRoute()) ? html`<div class="ov-float">
-          <button class="icon-btn menu-toggle" onClick=${(e) => { e.stopPropagation(); setSide(!side); }} title="Меню"><${Icon} name="menu" /></button>
-          ${hidden ? html`<button class="icon-btn" onClick=${() => hide(false)} title="Показать сайдбар (⌘\\)" aria-label="Показать сайдбар"><${Icon} name="panel-left" /></button>` : null}</div>`
-        : html`<${TopBar} onMenu=${(e) => { e.stopPropagation(); setSide(!side); }} sideHidden=${hidden} onToggleSide=${() => hide(!hidden)} />`}
+      <${TopBar} onMenu=${(e) => { e.stopPropagation(); setSide(!side); }} sideHidden=${hidden} onToggleSide=${() => hide(!hidden)} />
       <div class="content"><${Content} /></div>
     </div>`}
   </div>`;

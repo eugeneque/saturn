@@ -96,8 +96,10 @@ test('creation and editing keep text and actions visible in narrow and short win
         await page.setViewportSize({ width: 320, height: 350 });
         await page.evaluate(async () => { const path = '/app/src/sidebar.js'; (await import(path)).newSpaceDialog(); });
         const modal = page.locator('.modal');
-        const create = modal.getByRole('button', { name: 'Создать', exact: true });
-        await modal.locator('input').fill('Новое пространство с длинным названием');
+        await modal.getByRole('radio', { name: /Для работы/ }).click();
+        await modal.getByRole('button', { name: /Продолжить/ }).click();
+        const create = modal.getByRole('button', { name: 'Создать пространство', exact: true });
+        await modal.locator('input.input').fill('Новое пространство с длинным названием');
         await expect(create).toBeInViewport();
         await modal.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
         const formLayout = await modal.evaluate(el => ({ width: el.clientWidth, contentWidth: el.scrollWidth, bottom: el.getBoundingClientRect().bottom, viewportHeight: innerHeight,

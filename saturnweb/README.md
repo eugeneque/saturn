@@ -26,7 +26,7 @@
 | Где | Что |
 |---|---|
 | `src/ui.js` | Button, IconButton, Toggle (Switch), `menu` (Dropdown / Context Menu), `popover`, `modal`, `toast` (Notification), Avatar, Spinner, Skeleton, SearchField, EmptyState, Card, Badge; подсказки Tooltip ставятся сами по атрибуту `title` |
-| `src/ds.js` | Badge, StatusDot, Kbd, TagGroup, TokenInput, CheckboxCard, RadioCards, ColorSwatches, NumberField, InputOTP, Combobox, FileUpload, Meter, Pagination, Carousel, Accordion, TreeView, Breadcrumb, Announcement, Divider, SocialButton, HelpTip |
+| `src/ds.js` | Badge, StatusDot, Kbd, TagGroup, TokenInput, CheckboxCard, RadioCards, WizardHead, OptionCards, ColorSwatches, NumberField, InputOTP, Combobox, FileUpload, Meter, Pagination, Carousel, Accordion, TreeView, Breadcrumb, Announcement, Divider, SocialButton, HelpTip |
 | `src/settingsui.js` | Страницы настроек (Settings Modal): Group, Row, Empty, Field, SwitchRow и боковая панель `sheet` (Drawer) |
 | `app.css` | Классы без компонента: `.btn` (`primary`, `tinted`, `danger-ghost`, `small`), `.btn-group`, `.link-btn`, `.input`/`.textarea`/`.select`, `.seg` (Segmented Control), `.chip`, `.tag-chip`, `input[type=checkbox\|radio\|range]`, таблицы, календарь |
 

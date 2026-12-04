@@ -1,7 +1,8 @@
-// Сайдбар: вверху логотип Artifact, «Создать» (страница, Мира, запись встречи), «⋯» (приложения, Artifact MCP, «Что нового?», настройки) и «скрыть»; под ним —
-// навигация «Обзор · Почта · Календарь · Записи», в проекте — плашка проекта (другой проект или всё пространство). Внизу —
-// пользователь: по клику меню с пространствами (⌃1…⌃9), входящими и настройками. Ниже — разделы выбранного проекта или
-// пространства («⋯» у заголовка пространства: пригласить, настройки, удалить) и, в пространстве, список проектов.
+// Сайдбар: вверху логотип Artifact — меню (приложения, Artifact MCP, «Что нового?», настройки), справа «Создать» (страница,
+// Мира, запись встречи) и «скрыть» по наведению; под ним — навигация «Почта · Календарь · Записи». В проекте — кнопка
+// «назад в пространство» и плашка проекта: другой проект выбирают и создают только в пространстве. Внизу — пользователь:
+// по клику меню с пространствами (⌃1…⌃9), входящими и настройками. Ниже — разделы выбранного проекта или пространства
+// («⋯» у заголовка пространства: пригласить, настройки, удалить) и, в пространстве, список проектов.
 // Документация и Wiki раскрываются деревом прямо на месте — без отдельных экранов сайдбара и кнопок «назад».
 // Любой пункт и группу можно спрятать (правый клик или «Настроить сайдбар»); выбор хранится в аккаунте.
 import { useEffect, useRef, useState } from '../vendor/preact-htm.js';
@@ -16,7 +17,7 @@ import { deleteSpaceAsk, leaveSpaceAsk, newProjectDialog, removeFolder, spaceSet
 import { NavPills } from './ds.js';
 import { canInvite, openInviteDialog } from './invite.js';
 import * as S from './store.js';
-import { html, Icon, menu, modal, popover, promptBox, Toggle } from './ui.js';
+import { html, Icon, menu, popover, promptBox, Toggle } from './ui.js';
 import { activeRoute, open, prune, useWorkspace } from './workspace.js';
 import { WikiTree } from './wiki.js';
 import { LiveActivity } from './liveactivity.js';
@@ -27,7 +28,7 @@ const isOn = (r, type, id) => r.type === type && (id == null || r.id === id);
 // MARK: - Что можно спрятать
 
 const GROUPS = { general: 'Общее', events: 'Ближайшие события', projects: 'Проекты', spaces: 'Документация', ext: 'Сторонние' };
-/** «Обзор» и настройки не прячутся: через них всё возвращают. Встречи, приложения, MCP — в «⋯» группы «Общее». */
+/** Настройки не прячутся: через них всё возвращают. Встречи, приложения, MCP — в «⋯» группы «Общее». */
 const ITEMS = [
   { id: 'mail', group: 'general', icon: 'mail', title: 'Почта' },
   { id: 'calendar', group: 'general', icon: 'calendar', title: 'Календарь' },
@@ -38,8 +39,6 @@ const ITEMS = [
   { id: 'records', group: 'general', icon: 'audio-lines', title: 'Записи' },
   { id: 'ext', group: 'ext', icon: 'users', title: 'Сторонние' },
 ];
-/** Иконки на выбор при создании пространства. */
-const SPACE_ICONS = ['🪐', '💼', '🏠', '🚀', '📚', '🎯', '🌿', '🧪', '🎨', '🛠️'];
 const list = (key) => new Set((S.setting(key) || '').split(',').filter(Boolean));
 const hidden = () => list('sidebar.hidden');
 const folded = () => list('sidebar.folded');
@@ -77,45 +76,16 @@ function Customizer() {
         <${Toggle} on=${!h.has(i.id)} onChange=${(v) => setVisible([i.id], v)} />
       </label>`)}`)}
     <div class="row" style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px">
-      <span class="grow faint" style="font-size:11.5px">Обзор и настройки всегда на месте</span>
+      <span class="grow faint" style="font-size:11.5px">Настройки всегда на месте</span>
       <button class="btn small" disabled=${!h.size} onClick=${() => save('sidebar.hidden', new Set())}>Показать всё</button>
     </div>
     <button class="link-btn" style="margin-top:8px" onClick=${() => open({ type: 'settings', id: 'sidebar' })}>Пресеты и предпросмотр…</button>
   </div>`;
 }
 
-/** Создание пространства: имя, иконка и тип — личное (только вы) или общее (участники и доступы). */
-function NewSpaceDialog({ close, onCreated }) {
-  const [name, setName] = useState('');
-  const [icon, setIcon] = useState(SPACE_ICONS[0]);
-  const [type, setType] = useState('personal');
-  const submit = () => {
-    const n = name.trim() || (type === 'team' ? 'Общее пространство' : 'Личное пространство');
-    const id = S.createSpace(n, icon, type);
-    close(); onCreated?.(id);
-  };
-  return html`<form onSubmit=${(e) => { e.preventDefault(); submit(); }}>
-    <div class="modal-head"><div class="modal-title">Новое пространство</div></div>
-    <div class="modal-body">
-      <div class="space-icon-pick">${SPACE_ICONS.map((i) => html`<button type="button" key=${i} class=${'space-icon' + (icon === i ? ' on' : '')} onClick=${() => setIcon(i)}>${i}</button>`)}</div>
-      <input class="input" value=${name} onInput=${(e) => setName(e.target.value)} placeholder=${type === 'team' ? 'Например, «Команда продукта»' : 'Например, «Личное»'} autofocus />
-      <div class="space-type">
-        ${[{ id: 'personal', ic: 'lock-keyhole', t: 'Личное', d: 'Только вы: заметки, проекты, задачи.' }, { id: 'team', ic: 'users', t: 'Общее', d: 'Приглашайте людей и открывайте им нужные проекты.' }].map((o) => html`
-          <button type="button" key=${o.id} class=${'space-type-card' + (type === o.id ? ' on' : '')} onClick=${() => setType(o.id)}>
-            <span class="ico"><${Icon} name=${o.ic} /></span>
-            <span class="st-title">${o.t}</span>
-            <span class="st-sub">${o.d}</span>
-          </button>`)}
-      </div>
-    </div>
-    <div class="modal-foot">
-      <button type="button" class="btn" onClick=${close}>Отмена</button>
-      <button class="btn primary" disabled=${!name.trim()}>Создать</button>
-    </div>
-  </form>`;
-}
-
-export const newSpaceDialog = (onCreated) => modal((close) => html`<${NewSpaceDialog} close=${close} onCreated=${onCreated} />`);
+/** Новое пространство — мастер из двух шагов (src/spacewizard.js); отсюда — для старых импортов. */
+export { newSpaceDialog } from './spacewizard.js';
+import { newSpaceDialog } from './spacewizard.js';
 
 /** Заголовок группы, как в Notion: тихий текст, по наведению — шеврон и действия; клик сворачивает. */
 const GroupHead = ({ group, ids, title, children }) => {
@@ -143,47 +113,6 @@ const people = (n) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'участник
 /** Порядок в панели пространств: сначала общие, потом личные — по нему же ⌃1…⌃9. */
 const orderedSpaces = () => { const all = S.workSpaces(); return [...all.filter((s) => S.spaceType(s) === 'team'), ...all.filter((s) => S.spaceType(s) !== 'team')]; };
 const spaceSub = (s) => (S.spaceType(s) === 'team' ? `Общее · ${people(memberCount(s))}` : 'Личное пространство');
-
-// MARK: - Переключатель: проект или пространство целиком
-
-const plural = (n, one, few, many) => (n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many);
-
-/**
- * Одна плашка вверху сайдбара выбирает, с чем работаем: всё пространство или один из его проектов.
- * Ниже — другие пространства (⌃1…⌃9), внизу — новый проект, новое пространство и настройки.
- */
-function ContextSwitcher({ close, current, pickWhole, pickProject }) {
-  S.useData();
-  const [q, setQ] = useState('');
-  const act = S.activeSpace();
-  const projects = act ? S.projects(act.id) : [];
-  const needle = q.trim().toLowerCase();
-  const match = (...t) => !needle || t.some((x) => (x || '').toLowerCase().includes(needle));
-  const ps = projects.filter((p) => match(p.name, p.code));
-  const owner = S.isSpaceOwner(act);
-  const limited = !!act?.projects;
-  const choose = (fn) => () => { close(); fn(); };
-  const openTasks = (p) => S.db.tasks.filter((t) => t.projectId === p.id && !t.done && !['failed', 'rejected'].includes(t.status)).length;
-  return html`<div class="switcher ctx-switcher">
-    ${projects.length > 6 ? html`<label class="field sw-search"><${Icon} name="search" /><input value=${q} onInput=${(e) => setQ(e.target.value)} placeholder="Найти проект" autofocus /></label>` : null}
-    ${act ? html`<div class="sw-h">${act.name}</div>
-      ${!limited && match(act.name, 'всё пространство') ? html`<button class=${'sw-row' + (!current ? ' on' : '')} onClick=${choose(pickWhole)}>
-        <${SpaceIcon} s=${act} size=${26} />
-        <span class="grow sw-text"><span class="ellipsis sw-name">Всё пространство</span><span class="ellipsis sw-sub">Документация, wiki и все проекты</span></span>
-        ${!current ? html`<${Icon} name="check" />` : null}</button>` : null}
-      ${ps.map((p) => { const n = openTasks(p); return html`<button key=${p.id} class=${'sw-row' + (current?.id === p.id ? ' on' : '')} onClick=${choose(() => pickProject(p))}>
-        <${ProjectTile} p=${p} size=${26} />
-        <span class="grow sw-text"><span class="ellipsis sw-name">${p.name}</span><span class="ellipsis sw-sub">${[p.code, n ? `${n} ${plural(n, 'открытая задача', 'открытые задачи', 'открытых задач')}` : 'Нет открытых задач'].filter(Boolean).join(' · ')}</span></span>
-        ${current?.id === p.id ? html`<${Icon} name="check" />` : null}</button>`; })}
-      ${!projects.length && owner ? html`<button class="sw-row sw-muted" onClick=${choose(() => newProjectDialog(act.id, (id) => pickProject(S.folder(id))))}><span class="sw-plus"><${Icon} name="plus" /></span><span class="grow sw-name">Создать первый проект</span></button>` : null}` : null}
-    ${needle && !ps.length ? html`<div class="tree-empty" style="padding:8px 10px">Ничего не нашлось</div>` : null}
-    <div class="sw-foot">
-      ${act && owner ? html`<button class="sw-act" onClick=${choose(() => newProjectDialog(act.id, (id) => pickProject(S.folder(id))))}><${Icon} name="kanban" />Новый проект</button>` : null}
-      ${current ? html`<button class="sw-act" onClick=${choose(() => projectSettings(current.id))}><${Icon} name="settings" />Настройки проекта</button>`
-        : act ? html`<button class="sw-act" onClick=${choose(() => spaceSettings(act.id))}><${Icon} name="settings" />${owner ? 'Настройки пространства' : 'О пространстве'}</button>` : null}
-    </div>
-  </div>`;
-}
 
 // MARK: - Сайдбар пространства (второй слой)
 
@@ -377,9 +306,8 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
 
   // Плашка вверху: проект или всё пространство; там же — другие пространства.
   const pickSpace = (id) => { setPinned(''); S.setActiveSpace(id); setCollapsed(new Set()); go({ type: 'dashboard' }); };
-  const pickWhole = () => { setPinned(''); if (project) go({ type: 'dashboard' }); };
+  const pickWhole = () => { setPinned(''); go({ type: 'dashboard' }); };
   const pickProject = (p) => { if (!p) return; setPinned(p.id); go({ type: 'folder', id: p.id }); };
-  const switchCtx = (e) => popover(e.currentTarget, (close) => html`<${ContextSwitcher} close=${close} current=${ctx} pickWhole=${pickWhole} pickProject=${pickProject} />`, { width: 300, padding: 6 });
   // ⌃1…⌃9 — сразу в пространство по порядку в панели.
   useEffect(() => {
     const key = (e) => {
@@ -390,14 +318,17 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);
   }, []);
-  const more = (e) => menu(e.currentTarget, [
+  /** Меню логотипа, как меню рабочего пространства в Notion: приложения, MCP, новости и настройки. */
+  const brandMenu = (e) => menu(e.currentTarget, [
     { label: 'Приложения', icon: 'puzzle', action: () => go({ type: 'apps' }) },
     { label: 'Artifact MCP', icon: 'waypoints', action: () => go({ type: 'mcp' }) },
     '-',
     { label: 'Что нового?', icon: 'gift', key: S.setting(SEEN_KEY) !== latest.version ? '●' : undefined, action: () => go({ type: 'whatsNew' }) },
     { label: 'Настройки Artifact', icon: 'settings', action: () => go({ type: 'settings', id: 'general' }) },
     { label: 'Настроить сайдбар…', icon: 'sliders-horizontal', action: customizeSidebar },
-  ], { width: 220 });
+    '-',
+    { label: 'Скрыть сайдбар', icon: 'chevrons-left', key: '⌘\\', action: onCollapse },
+  ], { width: 230 });
   /** «Создать» в строке логотипа, как в Notion: страница в документации текущего проекта или пространства, Мира (пока не
    *  активна) и запись встречи. */
   const createMenu = (e) => menu(e.currentTarget, [
@@ -456,9 +387,8 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
   };
 
   /** Навигация вверху: у выбранного раздела раскрывается подпись, остальные — значки. */
-  const navActive = ['dashboard', 'mail', 'calendar', 'meetings'].includes(route.type) ? route.type : null;
+  const navActive = ['mail', 'calendar', 'meetings'].includes(route.type) ? route.type : null;
   const topNav = () => html`<${NavPills} label="Разделы" active=${navActive} items=${[
-    { id: 'dashboard', icon: 'house', label: 'Обзор', onClick: () => go({ type: 'dashboard' }) },
     shows('mail') && { id: 'mail', icon: 'mail', label: 'Почта', count: mail.unread(), onClick: () => go({ type: 'mail' }) },
     shows('calendar') && { id: 'calendar', icon: 'calendar', label: 'Календарь', onClick: () => go({ type: 'calendar' }) },
     shows('records') && { id: 'meetings', icon: 'audio-lines', label: 'Записи', onClick: () => go({ type: 'meetings' }) },
@@ -556,21 +486,24 @@ export function Sidebar({ open: mobileOpen, collapsed: hiddenSide, onCollapse, o
     <div class="side-inner">
     <div class="side-top">
       <div class="side-brand">
-        <span class="side-logo" aria-hidden="true"></span><span class="side-wordmark">Artifact</span>
-        <span class="grow"></span>
-        <button class="icon-btn side-more" title="Создать: страница, запись встречи" aria-label="Создать" aria-haspopup="menu" onClick=${createMenu}><${Icon} name="square-pen" /></button>
-        <button class="icon-btn side-more" title="Ещё: приложения, Artifact MCP, настройки" aria-label="Ещё" aria-haspopup="menu" onClick=${more}><${Icon} name="ellipsis" />${S.setting(SEEN_KEY) !== latest.version ? html`<span class="more-dot"></span>` : null}</button>
+        <button class="side-brand-btn" title="Приложения, Artifact MCP, что нового, настройки" aria-haspopup="menu" onClick=${brandMenu}>
+          <span class="side-logo" aria-hidden="true"></span><span class="side-wordmark">Artifact</span>
+          ${S.setting(SEEN_KEY) !== latest.version ? html`<span class="brand-dot" aria-label="Есть новости"></span>` : null}
+          <${Icon} name="chevron-down" class="side-brand-chev" />
+        </button>
         <button class="icon-btn side-collapse" title="Скрыть сайдбар (⌘\\)" aria-label="Скрыть сайдбар" onClick=${onCollapse}><${Icon} name="chevrons-left" /></button>
+        <button class="icon-btn side-create" title="Создать: страница, запись встречи" aria-label="Создать" aria-haspopup="menu" onClick=${createMenu}><${Icon} name="square-pen" /></button>
       </div>
       <div class="side-nav">${topNav()}</div>
-      ${ctx ? html`<button class="ctx-card" onClick=${switchCtx} title="Другой проект или всё пространство" aria-haspopup="dialog">
-        <${ProjectTile} p=${ctx} size=${24} />
-        <span class="grow ctx-text">
-          <span class="ctx-name ellipsis">${ctx.name}</span>
-          <span class="ctx-sub ellipsis">${[ctx.code, act?.name].filter(Boolean).join(' · ')}</span>
-        </span>
-        <${Icon} name="chevrons-up-down" class="ctx-chev" />
-      </button>` : null}
+      ${ctx ? html`<div class="ctx-card">
+        <button class="ctx-back" onClick=${pickWhole} title="Вернуться в пространство: проекты, документация, wiki">
+          <${Icon} name="arrow-left" /><${SpaceIcon} s=${act} size=${16} /><span class="ellipsis">${act?.name || 'Пространство'}</span>
+        </button>
+        <div class="ctx-cur">
+          <${ProjectTile} p=${ctx} size=${24} />
+          <span class="grow ctx-text"><span class="ctx-name ellipsis">${ctx.name}</span>${ctx.code ? html`<span class="ctx-sub ellipsis">${ctx.code}</span>` : null}</span>
+        </div>
+      </div>` : null}
     </div>
     <div class="side-scroll">
       ${body()}

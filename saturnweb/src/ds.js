@@ -77,6 +77,30 @@ export const RadioCards = ({ name, value, options, onChange, columns }) => html`
   </label>`)}
 </div>`;
 
+/** Шапка шага мастера (диалог из нескольких шагов): «назад» слева, «закрыть» справа, по центру заголовок, подзаголовок
+ *  и точки шагов. onBack не задан — стрелка остаётся на месте, но неактивна (шапка не прыгает между шагами). */
+export const WizardHead = ({ title, subtitle, step, steps, onBack, onClose }) => html`<div class="ds-wizard-head">
+  <div class="ds-wizard-bar">
+    <button type="button" class="icon-btn" aria-label="Назад" title="Назад" disabled=${!onBack} onClick=${onBack}><${Icon} name="arrow-left" /></button>
+    ${steps > 1 ? html`<span class="ds-wizard-dots" aria-label=${`Шаг ${step + 1} из ${steps}`}>${Array.from({ length: steps }, (_, i) => html`<i class=${cx(i === step && 'on', i < step && 'done')}></i>`)}</span>` : null}
+    <button type="button" class="icon-btn" aria-label="Закрыть" title="Закрыть" onClick=${onClose}><${Icon} name="x" /></button>
+  </div>
+  <h2 class="ds-wizard-title">${title}</h2>
+  ${subtitle ? html`<p class="ds-wizard-sub">${subtitle}</p>` : null}
+</div>`;
+
+/** Option Cards: крупные карточки-варианты с иллюстрацией (выбор «для чего» в мастерах). У выбранной под карточкой
+ *  раскрывается её extra — уточнение именно этого варианта. options — [{ value, title, detail, art, extra }]. */
+export const OptionCards = ({ value, options, onChange, label }) => html`<div class="ds-options" role="radiogroup" aria-label=${label}>
+  ${options.map((o) => html`<div key=${o.value} class=${cx('ds-option', value === o.value && 'on')}>
+    <button type="button" role="radio" aria-checked=${value === o.value} class="ds-option-main" onClick=${() => onChange(o.value)}>
+      ${o.art ? html`<span class="ds-option-art" aria-hidden="true">${o.art}</span>` : null}
+      <span class="ds-option-text"><span class="ds-option-title">${o.title}</span>${o.detail ? html`<span class="ds-option-detail">${o.detail}</span>` : null}</span>
+    </button>
+    ${o.extra ? html`<div class=${cx('fold', value === o.value && 'open')} inert=${value !== o.value}><div><div class="ds-option-extra">${o.extra}</div></div></div>` : null}
+  </div>`)}
+</div>`;
+
 /** Color Swatches: готовые цвета кругами (Color Picker BoardUI, без свободного выбора). */
 export const ColorSwatches = ({ colors, value, onChange, label = 'Цвет' }) => html`<div class="ds-swatches" role="radiogroup" aria-label=${label}>
   ${colors.map((c) => html`<button key=${c} type="button" role="radio" aria-checked=${value === c} aria-label=${c} class=${cx('ds-swatch', value === c && 'on')} style=${{ '--sw': c }} onClick=${() => onChange(c)}></button>`)}
