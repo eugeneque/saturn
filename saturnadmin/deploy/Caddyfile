@@ -6,7 +6,7 @@
     encode @compressible zstd gzip
 
     # Журнал запросов со временем ответа (duration, сек.) — чтобы разбирать «долго грузится».
-    # На сервере: /opt/saturn/caddy/data/access.log; заголовки не пишем, токены входа из /auth/<токен> вырезаем.
+    # На сервере: /opt/saturn/caddy/data/access.log; заголовки не пишем.
     log {
         output file /data/access.log {
             roll_size 20MiB
@@ -18,12 +18,11 @@
                 request>headers delete
                 resp_headers delete
                 request>tls delete
-                request>uri regexp ^/auth/[^?]+ /auth/…
             }
         }
     }
 
-    @app path /v1/* /auth/* /admin /admin/* /healthz
+    @app path /v1/* /admin /admin/* /healthz
     handle @app {
         reverse_proxy saturnadmin:8787
     }

@@ -8,7 +8,6 @@ import { chromium, webkit, expect } from '@playwright/test';
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'saturn-settings-'));
 process.env.WEB_DIR = resolve('../saturnweb');
-delete process.env.SMTP_URL;
 const { createApp } = await import('../src/app.ts');
 const { one, run } = await import('../src/db.ts');
 const { createSession } = await import('../src/auth.ts');
@@ -22,7 +21,6 @@ test('Настройки: устройства, пространства и пр
     const browser = await engine.launch();
     try {
         run('INSERT INTO users(id, email, name, nickname, created_at, onboarded_at) VALUES(?, ?, ?, ?, ?, ?)', 'set', 'set@test.local', 'Ева', 'eva', Date.now(), Date.now());
-        run("INSERT INTO beta_requests(user_id, status, created_at) VALUES(?, 'approved', ?)", 'set', Date.now());
         const token = createSession('app', 'set', 'Chrome', 'web');
         createSession('app', 'set', 'MacBook Pro', 'macos');
         const count = () => (one<{ n: number }>("SELECT COUNT(*) AS n FROM sessions WHERE kind = 'app' AND subject = 'set'"))!.n;

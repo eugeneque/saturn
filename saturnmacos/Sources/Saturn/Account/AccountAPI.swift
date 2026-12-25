@@ -2,7 +2,7 @@ import AppKit
 import CryptoKit
 import Foundation
 
-/// Клиент сервера аккаунтов (saturnadmin): вход по коду, запись на тест, подписка.
+/// Клиент сервера аккаунтов (saturnadmin): вход по логину и паролю, подписка.
 /// Описание API — saturnadmin/README.md.
 enum AccountAPI {
     static let serverKey = "saturn.server"
@@ -23,7 +23,7 @@ enum AccountAPI {
     struct Failure: LocalizedError {
         let message: String
         let status: Int
-        /// Машинный код ошибки от сервера: beta_waiting, beta_none, nickname_taken…
+        /// Машинный код ошибки от сервера: bad_credentials, nickname_taken…
         var code: String?
         var errorDescription: String? { message }
     }
@@ -35,23 +35,11 @@ enum AccountAPI {
     }
     struct Me: Decodable {
         let user: User
-        let beta: String
         let license: String
         /// Только в ответе на вход.
         let token: String?
     }
-    /// Ответ на запрос входа: `poll` — секрет, с которым ждём нажатия кнопки в письме.
-    struct LoginRequest: Decodable { let poll: String? }
-    /// Ответ опроса: `{pending: true}`, пока кнопку в письме не нажали, потом — как у входа по коду.
-    struct PollResult: Decodable {
-        let me: Me?
-        init(from decoder: Decoder) throws {
-            struct Pending: Decodable { let pending: Bool? }
-            me = try Pending(from: decoder).pending == true ? nil : Me(from: decoder)
-        }
-    }
     struct Empty: Decodable {}
-    struct BetaStatus: Decodable { let status: String }
     struct PublicKey: Decodable { let alg, key: String }
 
     static func call<T: Decodable>(_ method: String, _ path: String, body: [String: String]? = nil, token: String? = nil) async throws -> T {
@@ -112,16 +100,13 @@ enum AccountAPI {
         return "macOS \(v.majorVersion).\(v.minorVersion).\(v.patchVersion)"
     }
     static var deviceName: String { Host.current().localizedName ?? "Mac" }
-
-    /// Лендинг с анкетой на тест: на боевом сервере он на том же домене, что и API.
-    static var applyURL: URL { URL(string: "#apply", relativeTo: server)?.absoluteURL ?? server }
 }
 
 /// Токен подписки от сервера: `base64url(JSON).base64url(подпись Ed25519)`.
 /// Проверяется на устройстве, поэтому Pro работает без сети до `exp`, а правка локальных данных его не включит.
 struct License {
     struct Payload: Decodable {
-        let sub, email, plan, beta: String
+        let sub, email, plan: String
         /// Миллисекунды Unix; nil — бессрочно.
         let until: Double?
         let iat, exp: Double

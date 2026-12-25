@@ -1,12 +1,11 @@
 # Artifact Admin
 
 Сервер аккаунтов Artifact и админ-панель. Один процесс на Node 24 без сборки (TypeScript запускается напрямую),
-база — встроенный в Node SQLite, из зависимостей только `nodemailer`.
+база — встроенный в Node SQLite.
 
-- **Закрытая бета**: анкета на лендинге (`saturnsite`) → заявка в админке → «Пустить» (письмо со ссылкой на установщик) →
-  вход в приложение по коду. Код на почту уходит **только одобренным**; остальным API отвечает 403 с `code`.
-- **Админка** `/admin`: заявки (пустить / отклонить, сразу с Pro на выбранный срок), пользователи с поиском,
-  карточка (подписка, история периодов, устройства, блокировка, заметки), журнал действий.
+- **Вход**: через LDAP / Active Directory, а пока он не настроен — по паролю, который задаёт администратор. Регистрации и писем нет.
+- **Админка** `/admin`: пользователи с поиском, добавление и пароли (только без LDAP), карточка (подписка, история периодов,
+  устройства, блокировка, заметки), журнал действий.
 - **База данных** `/admin/db`: все таблицы `saturn.sqlite` с поиском и сортировкой; строку можно изменить, добавить или удалить —
   правка сразу пишется в базу и попадает в журнал. Для `w_pages` и `w_records` метки времени ставятся сами, удаление пишется в `w_deleted`,
   так что приложения получают правку при следующей синхронизации. Строку, изменённую после открытия формы, сохранить не даст.
@@ -17,11 +16,30 @@
 
 ```bash
 npm install
-ADMIN_EMAILS=you@example.com npm run dev
+ADMIN_EMAILS=you@example.com ADMIN_PASSWORD=dev-password npm run dev
 ```
 
-Откройте http://localhost:8787/admin. Без `SMTP_URL` письма с кодами печатаются в консоль.
+Откройте http://localhost:8787/admin и войдите с этой почтой и паролем; они же подходят для `/app/`.
 Проверки: `npm test` (сквозной сценарий) и `npm run check` (типы).
+
+## Вход пользователей
+
+**LDAP** включается переменной `LDAP_URL` (вместе с `LDAP_BASE_DN`; все параметры — в [`.env.example`](.env.example)). Сервер служебной записью
+`LDAP_BIND_DN` ищет человека по `LDAP_USER_FILTER`, затем проверяет пароль подключением от его имени. Пароль нигде не сохраняется.
+Аккаунт создаётся при первом входе; прежний аккаунт находится по почте (`LDAP_EMAIL_ATTR`), поэтому она должна совпадать.
+Почта из каталога определяет и доступ в админку, так что менять этот атрибут самим пользователям разрешать нельзя.
+Кого пускать, задаёт фильтр — например, `(&(sAMAccountName={login})(memberOf=cn=saturn,ou=groups,dc=example,dc=com))`.
+
+Удаление из каталога не завершает уже открытый сеанс: он живёт до 30 дней, токены интеграций — свой срок. Чтобы закрыть доступ сразу,
+заблокируйте человека в админке.
+
+**Без LDAP** пользователей добавляют в «Админка → Пользователи» с почтой и паролем; в базе — только хэш scrypt (`user_passwords`).
+При настроенном LDAP эти пароли не действуют.
+
+**Администраторы** — почты из `ADMIN_EMAILS`. Входят как все, а ещё им всегда подходит `ADMIN_PASSWORD`: для первого входа и на случай,
+если каталог недоступен.
+
+При первом запуске после перехода со входа по письму сервер один раз завершает все прежние сеансы и удаляет таблицы кодов и ссылок.
 
 ## Данные
 
@@ -31,13 +49,13 @@ ADMIN_EMAILS=you@example.com npm run dev
 |---|---|
 | `saturn.sqlite` | база |
 | `license-ed25519.pem` | ключ подписи токенов. **Потеряете — все приложения перестанут принимать новые токены.** |
-| `secret` | секрет для хэшей кодов входа |
+| `secret` | секрет для подписи ссылок на файлы |
 
 Бэкап — копия всей папки (для SQLite на ходу: `sqlite3 saturn.sqlite ".backup backup.sqlite"`).
 
 ## Развёртывание
 
-Боевой сервер: **https://139-100-236-186.sslip.io/admin** (VPS 139.100.236.186, Ubuntu 24.04).
+Адрес боевого сервера — переменная репозитория `SATURN_SERVER` (GitHub → Settings → Secrets and variables → Actions → Variables).
 
 Выкладка автоматическая: push в `main` с изменениями в `saturnadmin/` → GitHub Actions
 ([`.github/workflows/saturnadmin.yml`](../.github/workflows/saturnadmin.yml)) гоняет `npm run check` и `npm test`,
@@ -48,34 +66,42 @@ ADMIN_EMAILS=you@example.com npm run dev
 
 | Путь | Что это |
 |---|---|
-| `/opt/saturn/.env` | настройки (`DOMAIN`, `ADMIN_EMAILS`, `SMTP_URL`, необязательный `BRAVE_SEARCH_KEY` — веб-поиск Миры через Brave Search API; без него DuckDuckGo и Википедия…). Деплой его не трогает; после правки — `docker compose up -d` |
+| `/opt/saturn/.env` | настройки (`DOMAIN`, `ADMIN_EMAILS`, `ADMIN_PASSWORD`, `LDAP_*`, необязательный `BRAVE_SEARCH_KEY` — веб-поиск Миры через Brave Search API; без него DuckDuckGo и Википедия…). Деплой его не трогает; после правки — `docker compose up -d` |
 | `/opt/saturn/data` | `DATA_DIR`: база и ключ подписи — **бэкапить** |
 | `/opt/saturn/app` | код из репозитория, перезаписывается каждым деплоем |
 
 Перед приложением — Caddy с HTTPS (`deploy/Caddyfile`, сертификат Let's Encrypt для `DOMAIN`). Он же отдаёт лендинг
-(`/opt/saturn/site`, копия `saturnsite/` при каждом деплое) и установщики `/download/*` из `/opt/saturn/downloads` —
-ссылка `DOWNLOAD_URL` (по умолчанию `PUBLIC_URL/download/Saturn.dmg`) уходит в письме об одобрении:
+(`/opt/saturn/site`, копия `saturnsite/` при каждом деплое) и установщики `/download/*` из `/opt/saturn/downloads`:
 
 ```bash
-scp saturnmacos/build/Artifact.dmg deploy@139.100.236.186:/opt/saturn/downloads/Saturn.dmg
+scp saturnmacos/build/Artifact.dmg deploy@<домен>:/opt/saturn/downloads/Saturn.dmg
 ```
-Сменить домен: A-запись на сервер, поменять `DOMAIN` и `PUBLIC_URL` в `.env`, `docker compose up -d`.
+Сменить домен: A-запись на сервер, поменять `DOMAIN` и `PUBLIC_URL` в `.env`, `docker compose up -d`, затем `SATURN_SERVER`, `DEPLOY_HOST`
+и `DEPLOY_KNOWN_HOSTS` в GitHub и выпустить приложения заново: адрес вшит в них.
 
-Логи и коды входа (пока не задан `SMTP_URL`):
+Логи:
 
 ```bash
-ssh deploy@139.100.236.186 'cd /opt/saturn/app/deploy && docker compose logs -f saturnadmin'
+ssh deploy@<домен> 'cd /opt/saturn/app/deploy && docker compose logs -f saturnadmin'
 ```
 
-Новый сервер готовится один раз скриптом [`deploy/setup-server.sh`](deploy/setup-server.sh) (Docker, пользователь `deploy`, ufw),
-затем в секреты репозитория кладутся `DEPLOY_HOST`, `DEPLOY_SSH_KEY` (приватный ключ `deploy`) и `DEPLOY_KNOWN_HOSTS`.
+### Новый сервер
+
+1. Скопировать на него [`deploy/setup-server.sh`](deploy/setup-server.sh) и запустить (Docker, пользователь `deploy`, ufw):
+   `sudo bash setup-server.sh new <домен> <почты админов>`.
+2. Вписать в GitHub то, что скрипт показал в конце: переменную `SATURN_SERVER` и секреты `DEPLOY_HOST`, `DEPLOY_SSH_KEY`,
+   `DEPLOY_KNOWN_HOSTS`.
+3. Нужны прежние данные — до первого запуска перенести `/opt/saturn/data` целиком (владелец — uid 1000).
+4. Actions → saturnadmin → Run workflow, а когда сервер ответит — saturnmacos и saturnwin: сборка для macOS берёт с него ключ подписи.
+
+Установленные приложения ищут обновления на прежнем адресе, поэтому после смены сервера их нужно скачать заново.
 
 Персональные данные пользователей из РФ по 152-ФЗ должны храниться в России.
 
 ## Веб-версия
 
 `saturnweb` хранит данные здесь: `/v1/w/*` (страницы, пространства, виджеты, настройки, события, файлы, почта по IMAP,
-прокси CalDAV, модели, новости) и `/v1/mcp` — Artifact MCP по HTTP. Нужен одобренный доступ в бету.
+прокси CalDAV, модели, новости) и `/v1/mcp` — Artifact MCP по HTTP. Нужен вход.
 Пароли и ключи — в `w_secrets`, зашифрованы ключом `DATA_DIR/vault-key` (**бэкапить вместе с базой**).
 Файлы — `DATA_DIR/files`, кэш писем — `DATA_DIR/mail`. Для разработки `WEB_DIR=../saturnweb` — сервер сам отдаёт `/app/`.
 
@@ -107,18 +133,15 @@ ssh deploy@139.100.236.186 'cd /opt/saturn/app/deploy && docker compose logs -f 
 
 | Метод | Что делает |
 |---|---|
-| `POST /v1/auth/request` `{email, device?, platform?}` | Письмо для входа (не чаще раза в минуту): кнопка «Войти» со ссылкой `/auth/<link>` и 6-значный код. Ответ `{ok, poll}`. Только если заявку одобрили, иначе 403: `code` = `beta_waiting`, `beta_rejected`, `beta_none` или `blocked` |
-| `POST /v1/auth/poll` `{poll, device?, platform?, appVersion?, osVersion?}` | Приложение спрашивает раз в 2 с: `{pending: true}`, пока кнопку в письме не нажали, потом — как `verify`. 410 `login_expired` — ссылка устарела или ей уже вошли |
-| `POST /v1/auth/verify` `{email, code, device?, platform?, appVersion?, osVersion?}` | Код → `{token, user, beta, plan, license}` |
-| `GET /v1/me` | `{user, beta, plan, license}` — звать при старте и раз в день. Если доступ закрыли, сеанс жив, но `beta` ≠ `approved` — приложение показывает экран входа. Заголовки `X-Saturn-Platform`, `X-Saturn-Version`, `X-Saturn-OS` по желанию |
+| `POST /v1/auth/login` `{login, password, device?, platform?, appVersion?, osVersion?}` | Вход → `{token, user, beta, plan, license}`. Ошибки: 401 `bad_credentials`, 403 `blocked` или `ldap_no_email`, 429 — слишком много попыток, 503 `ldap_unavailable` |
+| `GET /v1/me` | `{user, beta, plan, license}` — звать при старте и раз в день. Заголовки `X-Saturn-Platform`, `X-Saturn-Version`, `X-Saturn-OS` по желанию |
 | `POST /v1/me/profile` `{name?, nickname}` | Онбординг: имя и ник (3–24 символа `a-z0-9_.`, уникален; 409 `nickname_taken`) → как `/v1/me` |
 | `GET /v1/me/sessions` | Сеансы аккаунта для «Настройки → Аккаунт → Устройства»: `{sessions: [{id, device, platform, createdAt, lastUsedAt, current}]}` |
 | `POST /v1/me/sessions/revoke` `{id}` или `{others: true}` | Выйти на другом устройстве или на всех, кроме текущего → `{ok, revoked}`; сервисным токенам недоступно |
-| `POST /v1/beta/apply` `{platform?, comment?}` | Записаться на тест → `{status}`. Без токена (лендинг): `{email, name, occupation?, comment?, contact?, platform?, consent: true, website: ""}` → `{ok}`; `website` — ловушка для ботов |
 | `POST /v1/auth/logout` | Завершить сеанс |
 | `GET /v1/license/public-key` | `{alg: "Ed25519", key}` — 32 байта в base64, вшиваются в приложение |
 
-`platform` — `macos`, `ios`, `android`, `windows` или `web`. `beta` — `none`, `waiting`, `approved`, `rejected`.
+`platform` — `macos`, `ios`, `android`, `windows` или `web`. `beta` — всегда `approved`: поле осталось для уже установленных приложений.
 `user` — `{id, email, name, nickname, onboarded}`. Ошибки могут нести машинный `code` рядом с `error`.
 
 ### Токен подписки (`license`)

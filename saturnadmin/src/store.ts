@@ -3,7 +3,6 @@ import { all, one, run, tx } from './db.ts';
 import { HttpError } from './http.ts';
 
 export const PLANS: Record<string, string> = { pro: 'Pro' };
-export const BETA_STATUSES: Record<string, string> = { waiting: 'Ждёт', approved: 'Пущен', rejected: 'Отклонён' };
 const DAY = 24 * 3600_000;
 
 export interface User {
@@ -12,6 +11,7 @@ export interface User {
     name: string;
     note: string;
     created_at: number;
+    /** Первый вход. */
     verified_at: number | null;
     last_seen_at: number | null;
     platform: string;
@@ -20,21 +20,6 @@ export interface User {
     blocked: number;
     nickname: string;
     onboarded_at: number | null;
-}
-
-export interface BetaRequest {
-    id: number;
-    user_id: string;
-    status: string;
-    source: string;
-    platform: string;
-    comment: string;
-    occupation: string;
-    contact: string;
-    consent_at: number | null;
-    created_at: number;
-    decided_at: number | null;
-    decided_by: string | null;
 }
 
 export interface Entitlement {
@@ -79,31 +64,6 @@ export function touchUser(id: string, info: { platform?: string; appVersion?: st
     );
 }
 
-// ── Бета ──────────────────────────────────────────────────────────
-
-export const betaRequest = (userId: string) => one<BetaRequest>('SELECT * FROM beta_requests WHERE user_id = ?', userId);
-
-export interface BetaForm { source: string; platform: string; comment: string; occupation?: string; contact?: string; consent?: boolean }
-
-/** Повторная заявка ничего не сбрасывает: решение уже принятой остаётся, у ждущей обновляются заполненные поля анкеты. */
-export function applyBeta(userId: string, f: BetaForm) {
-    const existing = betaRequest(userId);
-    const consentAt = f.consent ? Date.now() : null;
-    if (existing) {
-        if (existing.status === 'waiting') {
-            run(`UPDATE beta_requests SET comment = COALESCE(NULLIF(?, ''), comment), occupation = COALESCE(NULLIF(?, ''), occupation),
-                    contact = COALESCE(NULLIF(?, ''), contact), platform = COALESCE(NULLIF(?, ''), platform), consent_at = COALESCE(consent_at, ?)
-                 WHERE id = ?`,
-                f.comment, f.occupation ?? '', f.contact ?? '', f.platform, consentAt, existing.id);
-        }
-        return betaRequest(userId)!;
-    }
-    run('INSERT INTO beta_requests (user_id, status, source, platform, comment, occupation, contact, consent_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        userId, 'waiting', f.source, f.platform, f.comment, f.occupation ?? '', f.contact ?? '', consentAt, Date.now());
-    audit(f.source, 'beta.apply', userId, f.platform);
-    return betaRequest(userId)!;
-}
-
 /** Никнейм: латиница, цифры, точка и подчёркивание, 3–24 символа; уникален без учёта регистра (храним в нижнем). */
 export function setProfile(userId: string, f: { name: string; nickname: string }) {
     const nick = f.nickname.replace(/^@/, '').toLowerCase();
@@ -114,31 +74,6 @@ export function setProfile(userId: string, f: { name: string; nickname: string }
     run('UPDATE users SET name = COALESCE(NULLIF(?, \'\'), name), nickname = ?, onboarded_at = COALESCE(onboarded_at, ?) WHERE id = ?', f.name, nick, Date.now(), userId);
     if (before.nickname !== nick || (f.name && before.name !== f.name)) audit('app', 'user.profile', userId, `@${nick}${f.name ? ' · ' + f.name : ''}`);
     return getUser(userId)!;
-}
-
-export function setBetaStatus(userId: string, status: string, actor: string) {
-    if (!BETA_STATUSES[status]) throw new HttpError(400, 'Неизвестный статус');
-    if (!betaRequest(userId)) run('INSERT INTO beta_requests (user_id, status, source, created_at) VALUES (?, ?, ?, ?)', userId, 'waiting', 'admin', Date.now());
-    run('UPDATE beta_requests SET status = ?, decided_at = ?, decided_by = ? WHERE user_id = ?',
-        status, status === 'waiting' ? null : Date.now(), status === 'waiting' ? null : actor, userId);
-    audit(actor, `beta.${status}`, userId);
-}
-
-export const betaById = (id: number) =>
-    one<BetaRequest & { email: string }>('SELECT b.*, u.email FROM beta_requests b JOIN users u ON u.id = b.user_id WHERE b.id = ?', id);
-
-export function betaCounts() {
-    const counts: Record<string, number> = { waiting: 0, approved: 0, rejected: 0 };
-    for (const r of all<{ status: string; n: number }>('SELECT status, COUNT(*) AS n FROM beta_requests GROUP BY status')) counts[r.status] = r.n;
-    return counts;
-}
-
-export function betaList(status: string) {
-    return all<BetaRequest & { email: string; name: string }>(
-        `SELECT b.*, u.email, u.name FROM beta_requests b JOIN users u ON u.id = b.user_id
-         ${status === 'all' ? '' : 'WHERE b.status = ?'} ORDER BY b.created_at ${status === 'waiting' ? 'ASC' : 'DESC'} LIMIT 500`,
-        ...(status === 'all' ? [] : [status]),
-    );
 }
 
 // ── Подписки ──────────────────────────────────────────────────────
@@ -204,8 +139,8 @@ export function revoke(entitlementId: number, actor: string) {
 
 export function searchUsers(q: string) {
     const like = `%${q.replace(/[%_]/g, (c) => '\\' + c)}%`;
-    return all<User & { beta: string | null }>(
-        `SELECT u.*, b.status AS beta FROM users u LEFT JOIN beta_requests b ON b.user_id = u.id
+    return all<User>(
+        `SELECT u.* FROM users u
          WHERE ? = '' OR u.email LIKE ? ESCAPE '\\' OR u.name LIKE ? ESCAPE '\\' OR u.id = ?
          ORDER BY COALESCE(u.last_seen_at, u.created_at) DESC LIMIT 300`,
         q, like, like, q,

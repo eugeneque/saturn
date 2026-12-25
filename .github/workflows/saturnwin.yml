@@ -20,6 +20,10 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+      - name: Адрес сервера
+        env:
+          SATURN_SERVER: ${{ vars.SATURN_SERVER }}
+        run: '[[ "$SATURN_SERVER" =~ ^https://[^/]+$ ]] || { echo "::error::Задайте переменную репозитория SATURN_SERVER: https://домен, без / на конце"; exit 1; }'
       - name: Verify deployment credentials
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -34,7 +38,13 @@ jobs:
       # Номер сборки растёт с каждым запуском: electron-updater обновляет только на более новую версию.
       - name: Version
         run: npm version --no-git-tag-version "0.1.${{ github.run_number }}"
-      - run: npm run dist
+      # Адрес вшивается в приложение (package.json → src/config.js) и в ленту обновлений (electron-builder.yml).
+      - name: Build installer
+        env:
+          SATURN_SERVER: ${{ vars.SATURN_SERVER }}
+        run: |
+          npm pkg set saturnServer="$SATURN_SERVER"
+          npm run dist
       - uses: actions/upload-artifact@v4
         with:
           name: saturnwin-dist
@@ -73,10 +83,12 @@ jobs:
           scp dist/latest.yml "$DEPLOY_HOST:$DL/latest.yml.part"
           ssh "$DEPLOY_HOST" "mv -f $DL/latest.yml.part $DL/latest.yml"
       - name: Verify public download
+        env:
+          SATURN_SERVER: ${{ vars.SATURN_SERVER }}
         run: |
-          curl --fail --silent --show-error "https://139-100-236-186.sslip.io/download/win/latest.yml" -o published.yml
+          curl --fail --silent --show-error "$SATURN_SERVER/download/win/latest.yml" -o published.yml
           cmp dist/latest.yml published.yml
-          curl --fail --silent --show-error --head "https://139-100-236-186.sslip.io/download/win/Saturn-Setup.exe" -o /dev/null
+          curl --fail --silent --show-error --head "$SATURN_SERVER/download/win/Saturn-Setup.exe" -o /dev/null
       - name: Remove credentials
         if: always()
         run: rm -f ~/.ssh/id_ed25519

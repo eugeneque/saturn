@@ -16,11 +16,10 @@ import { admin, flash, requireAdmin, sendHtml as send } from './routes.ts';
 
 const TABLES: Record<string, string> = {
     users: 'Пользователи',
-    beta_requests: 'Заявки в бету',
+    user_passwords: 'Пароли пользователей (хэши)',
+    beta_requests: 'Заявки в бету (архив)',
     entitlements: 'Периоды подписки',
     sessions: 'Сеансы приложений и админки',
-    login_codes: 'Коды входа',
-    login_links: 'Ссылки входа из письма',
     audit: 'Журнал действий',
     w_pages: 'Страницы',
     w_records: 'Записи: пространства, папки, ящики, модели, виджеты…',

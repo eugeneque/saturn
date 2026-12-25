@@ -80,7 +80,6 @@ before(async () => {
     process.env.TRANSCRIBE_BASE_URL = `http://127.0.0.1:${(cloud.address() as AddressInfo).port}/api/v1`;
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => ((base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`), r())));
     run('INSERT INTO users(id, email, created_at, onboarded_at) VALUES(?, ?, ?, ?)', 'stt', 'stt@test.local', Date.now(), Date.now());
-    run("INSERT INTO beta_requests(user_id, status, created_at) VALUES(?, 'approved', ?)", 'stt', Date.now());
     token = createSession('app', 'stt', '', 'web');
 });
 after(() => { server.close(); cloud.close(); });

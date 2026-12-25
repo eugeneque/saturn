@@ -64,7 +64,7 @@ CREATE TEMP VIEW page_edits AS
   SELECT page_id, user_id, at FROM ${a}.w_page_edits WHERE owner_id = '${uid}';
 CREATE TEMP VIEW users AS SELECT id, name, nickname, email FROM ${a}.users WHERE id = '${uid}';
 `;
-const SHADOW = ['audit', 'beta_requests', 'entitlements', 'login_codes', 'login_links', 'sessions',
+const SHADOW = ['audit', 'entitlements', 'sessions', 'user_passwords',
     'w_comment_reactions', 'w_comments', 'w_deleted', 'w_files', 'w_mail', 'w_mcp_tokens', 'w_notifications',
     'w_page_grants', 'w_page_recovery', 'w_page_saves', 'w_page_shares', 'w_pages', 'w_project_activity',
     'w_public_pages', 'w_records', 'w_secrets', 'w_space_email_invites', 'w_space_invites', 'w_space_members',

@@ -2,8 +2,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-// Адрес сервера — тот же, что у всех платформ (см. README в корне репозитория). SATURN_SERVER — для разработки.
-const DEFAULT_SERVER = 'https://139-100-236-186.sslip.io';
+// Адрес сервера вшивает сборка: поле saturnServer в package.json (см. README). SATURN_SERVER — для разработки.
+const DEFAULT_SERVER = require('../package.json').saturnServer || 'http://localhost:8787';
 const DEFAULTS = { overlay: true, autostart: false };
 
 class Config {

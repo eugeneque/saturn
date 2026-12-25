@@ -25,7 +25,7 @@ function operation(r: Route) {
     const body = names(src, /\bbody\.(\w+)/g);
     const query = doc?.query ?? names(src, /searchParams\.get\(\s*['"](\w+)['"]/g).map((name) => ({ name, description: '', required: false }));
     const errors = { ...ERRORS, ...(doc?.errors ?? {}) };
-    if (doc?.public) delete errors[401];
+    if (doc?.public && !doc.errors?.[401]) delete errors[401];
     const status = doc?.status ?? 200;
     const op: Record<string, unknown> = {
         tags: [doc?.tag ?? tagOf(r.path)],

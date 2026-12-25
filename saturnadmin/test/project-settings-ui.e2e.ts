@@ -9,7 +9,6 @@ import { chromium, webkit, expect } from '@playwright/test';
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'saturn-settings-ui-'));
 process.env.WEB_DIR = resolve('../saturnweb');
-delete process.env.SMTP_URL;
 const { createApp } = await import('../src/app.ts');
 const { run } = await import('../src/db.ts');
 const { createSession } = await import('../src/auth.ts');
@@ -22,7 +21,6 @@ test('настройки проекта: панель типа, поля, тас
   const browser = await engine.launch();
   try {
     run('INSERT INTO users(id, email, name, created_at, onboarded_at) VALUES(?, ?, ?, ?, ?)', 'arch', 'arch@test.local', 'Архитектор', Date.now(), Date.now());
-    run("INSERT INTO beta_requests(user_id, status, created_at) VALUES(?, 'approved', ?)", 'arch', Date.now());
     const token = createSession('app', 'arch', '', 'web');
     const api = async (path: string, body?: object) => {
       const res = await fetch(origin + path, { method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });

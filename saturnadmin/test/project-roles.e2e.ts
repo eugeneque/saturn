@@ -7,7 +7,6 @@ import { chromium, webkit, expect } from '@playwright/test';
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'saturn-dialogs-'));
 process.env.WEB_DIR = resolve('../saturnweb');
-delete process.env.SMTP_URL;
 const { createApp } = await import('../src/app.ts');
 const { run } = await import('../src/db.ts');
 const { createSession } = await import('../src/auth.ts');
@@ -22,7 +21,6 @@ test('project roles UI protects architect and makes reader tasks read-only', { t
         const tokens: Record<string, string> = {};
         for (const id of ['architect', 'moderator', 'reader']) {
             run('INSERT INTO users(id, email, name, created_at, onboarded_at) VALUES(?, ?, ?, ?, ?)', id, id + '@test.local', id, Date.now(), Date.now());
-            run("INSERT INTO beta_requests(user_id, status, created_at) VALUES(?, 'approved', ?)", id, Date.now());
             tokens[id] = createSession('app', id, '', 'web');
         }
         const api = async (user: string, path: string, body?: object) => {

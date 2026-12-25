@@ -25,6 +25,7 @@
       "port": 8787,
       "env": {
         "ADMIN_EMAILS": "dev@saturn.test",
+        "ADMIN_PASSWORD": "dev-password",
         "DATA_DIR": "data-dev",
         "WEB_DIR": "../saturnweb",
         "WHISPER_CLI": "../saturnmacos/vendor/whisper.cpp/build/bin/whisper-cli",

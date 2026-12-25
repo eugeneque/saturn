@@ -7,7 +7,6 @@ import { chromium, expect } from '@playwright/test';
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'saturn-roles-'));
 process.env.WEB_DIR = resolve('../saturnweb');
-delete process.env.SMTP_URL;
 const { createApp } = await import('../src/app.ts');
 const { run } = await import('../src/db.ts');
 const { createSession } = await import('../src/auth.ts');
@@ -21,7 +20,6 @@ test('роли проекта: создание и участники, роли 
     try {
         const user = (id: string, email: string, name: string) => {
             run('INSERT INTO users(id, email, name, created_at, onboarded_at) VALUES(?, ?, ?, ?, ?)', id, email, name, Date.now(), Date.now());
-            run("INSERT INTO beta_requests(user_id, status, created_at) VALUES(?, 'approved', ?)", id, Date.now());
             return createSession('app', id, '', 'web');
         };
         const arch = user('arch', 'arch@test.local', 'Анна'), dev = user('dev', 'dev@test.local', 'Иван'), qa = user('qa', 'qa@test.local', 'Пётр');

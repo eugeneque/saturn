@@ -1,20 +1,18 @@
 import AppKit
 
-/// Аккаунт Artifact у текущего профиля: вход по письму (кнопка или код) и подписка.
-/// Artifact в закрытой бете: пока аккаунт не одобрен в админке, вместо приложения — экран входа (`GateView`).
+/// Аккаунт Artifact у текущего профиля: вход по логину и паролю и подписка.
+/// Пока человек не вошёл, вместо приложения — экран входа (`GateView`).
 /// Сеанс и токен подписки — в Связке ключей под "<профиль>/account.*". План профиля (`Profile.plan`)
 /// и доступ выставляются только из проверенного токена: при старте, при смене профиля и при каждом обновлении.
 @MainActor
 final class AccountCenter: ObservableObject {
-    enum Phase: Equatable { case signedOut, codeSent(email: String, at: Date), signedIn }
+    enum Phase: Equatable { case signedOut, signedIn }
 
     /// Что показать вместо приложения, пока доступа нет.
     enum Access: Equatable {
         case granted
-        /// Нужно войти: почта → кнопка в письме или код.
+        /// Нужно войти.
         case signedOut
-        /// Вошли, но заявку ещё не одобрили или доступ закрыли (beta: waiting | rejected | none).
-        case denied(beta: String)
         /// Токен устарел (больше 14 дней без сети) или его не удалось проверить.
         case unverified
     }
@@ -45,25 +43,18 @@ final class AccountCenter: ObservableObject {
     private var invitationTimer: Timer?
     @Published private(set) var busy = false
     @Published var error: String?
-    /// Код последней ошибки сервера: по нему экран входа предлагает оставить заявку.
-    @Published private(set) var errorCode: String?
 
-    /// none | waiting | approved | rejected
-    var beta: String { license?.payload.beta ?? "none" }
     var email: String { license?.payload.email ?? "" }
 
     var access: Access {
         guard phase == .signedIn else { return .signedOut }
         guard let license else { return .unverified }
-        if license.payload.beta != "approved" { return .denied(beta: license.payload.beta) }
         return license.isFresh ? .granted : .unverified
     }
 
     private weak var profiles: ProfileStore?
     private var profileID = ""
     private var timer: Timer?
-    /// Ждёт, пока в письме нажмут «Войти».
-    private var pollTask: Task<Void, Never>?
 
     private var sessionKey: String { "\(profileID)/account.token" }
     private var licenseKey: String { "\(profileID)/account.license" }
@@ -78,17 +69,15 @@ final class AccountCenter: ObservableObject {
         self.profiles = profiles
         profileID = profiles.current.id
         error = nil
-        errorCode = nil
         user = nil
         invitations = []
         commentReplies = []
         knownReplies = nil
-        stopPolling()
         let stored = Keychain.get(licenseKey).flatMap { License(token: $0, server: AccountAPI.server) }
         license = stored
         phase = Keychain.get(sessionKey) == nil ? .signedOut : .signedIn
         applyPlan()
-        // Раз в 6 часов: свежий токен (он живёт 14 дней) и новости вроде «пустили в бету».
+        // Раз в 6 часов: свежий токен (он живёт 14 дней).
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.refresh() }
@@ -100,67 +89,22 @@ final class AccountCenter: ObservableObject {
         Task { await refresh(); await refreshInvitations(); await refreshCommentReplies() }
     }
 
-    func sendCode(to email: String) async {
-        let email = email.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !email.isEmpty else { return }
+    /// Вход: LDAP или пароль, заданный в админке, — решает сервер.
+    func login(_ login: String, password: String) async {
+        let login = login.trimmingCharacters(in: .whitespaces)
+        guard !login.isEmpty, !password.isEmpty else { return }
         await run {
             try await self.pinServerKey()
-            let r: AccountAPI.LoginRequest = try await AccountAPI.call("POST", "v1/auth/request", body: [
-                "email": email, "device": AccountAPI.deviceName, "platform": "macos",
-            ])
-            self.phase = .codeSent(email: email, at: Date())
-            if let poll = r.poll { self.startPolling(poll) }
-        }
-    }
-
-    func verify(code: String) async {
-        guard case .codeSent(let email, _) = phase else { return }
-        await run {
-            let me: AccountAPI.Me = try await AccountAPI.call("POST", "v1/auth/verify", body: self.deviceFields.merging([
-                "email": email, "code": code.trimmingCharacters(in: .whitespaces),
+            let me: AccountAPI.Me = try await AccountAPI.call("POST", "v1/auth/login", body: self.deviceFields.merging([
+                "login": login, "password": password,
             ]) { $1 })
             self.signedIn(me)
         }
     }
 
-    /// Вернуться к вводу почты, не дожидаясь письма.
-    func changeEmail() {
-        stopPolling()
-        phase = .signedOut
+    /// Сменили сервер — ошибка прежнего больше не относится к делу.
+    func clearError() {
         error = nil
-        errorCode = nil
-    }
-
-    /// Раз в две секунды спрашиваем сервер, нажали ли кнопку в письме. Без сети — просто пробуем дальше.
-    private func startPolling(_ poll: String) {
-        stopPolling()
-        pollTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(2))
-                guard let self, !Task.isCancelled, case .codeSent = self.phase else { return }
-                do {
-                    let r: AccountAPI.PollResult = try await AccountAPI.call("POST", "v1/auth/poll", body: self.deviceFields.merging(["poll": poll]) { $1 })
-                    guard !Task.isCancelled, let me = r.me else { continue }
-                    self.signedIn(me)
-                    // Кнопку могли нажать на телефоне — показываем Artifact.
-                    NSApp.activate()
-                    return
-                } catch let e as AccountAPI.Failure where e.status == 410 || e.status == 403 {
-                    // Запросили новое письмо — этот опрос уже не нужен.
-                    guard !Task.isCancelled else { return }
-                    // Ссылка устарела или доступ закрыли — код из письма тоже не поможет, начинаем заново.
-                    self.changeEmail()
-                    self.error = e.message
-                    self.errorCode = e.code
-                    return
-                } catch {}
-            }
-        }
-    }
-
-    private func stopPolling() {
-        pollTask?.cancel()
-        pollTask = nil
     }
 
     private var deviceFields: [String: String] {
@@ -168,7 +112,6 @@ final class AccountCenter: ObservableObject {
     }
 
     private func signedIn(_ me: AccountAPI.Me) {
-        stopPolling()
         if let token = me.token { Keychain.set(token, for: sessionKey) }
         user = me.user
         phase = .signedIn
@@ -266,7 +209,6 @@ final class AccountCenter: ObservableObject {
     // MARK: -
 
     private func forget() {
-        stopPolling()
         Keychain.delete(sessionKey)
         Keychain.delete(licenseKey)
         license = nil
@@ -302,13 +244,11 @@ final class AccountCenter: ObservableObject {
     private func run(_ work: @escaping () async throws -> Void) async {
         busy = true
         error = nil
-        errorCode = nil
         defer { busy = false }
         do {
             try await work()
         } catch {
             self.error = error.localizedDescription
-            errorCode = (error as? AccountAPI.Failure)?.code
         }
     }
 }

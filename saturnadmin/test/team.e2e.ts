@@ -7,7 +7,6 @@ import { chromium, expect } from '@playwright/test';
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'saturn-team-'));
 process.env.WEB_DIR = resolve('../saturnweb');
-delete process.env.SMTP_URL;
 const { createApp } = await import('../src/app.ts');
 const { run } = await import('../src/db.ts');
 const { createSession } = await import('../src/auth.ts');
@@ -20,7 +19,6 @@ test('командная работа: шара страницы в «Сторо
     try {
         for (const [id, email, name] of [['boss', 'boss@test.local', 'Босс'], ['guest', 'guest@test.local', 'Гость']] as const) {
             run('INSERT INTO users(id, email, name, created_at, onboarded_at) VALUES(?, ?, ?, ?, ?)', id, email, name, Date.now(), Date.now());
-            run("INSERT INTO beta_requests(user_id, status, created_at) VALUES(?, 'approved', ?)", id, Date.now());
         }
         const bossToken = createSession('app', 'boss', '', 'web');
         const guestToken = createSession('app', 'guest', '', 'web');

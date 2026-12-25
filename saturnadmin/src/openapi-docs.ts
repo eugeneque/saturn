@@ -36,7 +36,7 @@ export const SCHEMAS: Record<string, Schema> = {
     User: obj({ id: str(), email: str(), name: str(), nickname: str(), onboarded: bool() }, ['id', 'email']),
     Me: obj({
         user: ref('User'),
-        beta: obj({}, [], 'Статус доступа к бете'),
+        beta: str('Всегда approved — поле оставлено для совместимости приложений'),
         plan: obj({ plan: str('free или платный план'), until: { type: ['integer', 'null'], description: 'Окончание плана, мс' } }),
         license: str('Подписанный токен лицензии (Ed25519), проверяется ключом из /v1/license/public-key'),
     }),
@@ -99,26 +99,17 @@ const sinceQuery = [{ name: 'since', description: 'Время в мс, с кот
 
 export const DOCS: Record<string, OpDoc> = {
     // ───── Вход и профиль ─────
-    'POST /v1/auth/request': { tag: 'Вход и профиль', public: true, summary: 'Шаг 1 входа: отправить письмо со ссылкой и кодом',
-        description: 'Лимит: 10 запросов за 10 минут с IP. В ответе `poll` — секрет, с которым клиент ждёт нажатия кнопки в письме (шаг 2а).',
-        body: obj({ email: str('Почта', { format: 'email' }), device: str('Название устройства'), platform: str('macos, ios, android, web, windows') }, ['email']),
-        response: obj({ ok: bool(), poll: str() }), errors: { 429: 'Слишком много запросов' } },
-    'POST /v1/auth/poll': { tag: 'Вход и профиль', public: true, summary: 'Шаг 2а: проверить, нажата ли кнопка в письме',
-        body: obj({ poll: str('Секрет из /v1/auth/request'), device: str(), platform: str(), appVersion: str(), osVersion: str() }, ['poll']),
-        response: { oneOf: [obj({ pending: { const: true } }, ['pending']), { allOf: [obj({ token: str('Токен сеанса для заголовка Authorization: Bearer') }, ['token']), ref('Me')] }] } },
-    'POST /v1/auth/verify': { tag: 'Вход и профиль', public: true, summary: 'Шаг 2б: войти по коду из письма',
-        body: obj({ email: str('', { format: 'email' }), code: str('Код из письма'), device: str(), platform: str(), appVersion: str(), osVersion: str() }, ['email', 'code']),
-        response: { allOf: [obj({ token: str() }, ['token']), ref('Me')] }, errors: { 429: 'Слишком много попыток' } },
+    'POST /v1/auth/login': { tag: 'Вход и профиль', public: true, summary: 'Войти по логину и паролю',
+        description: 'Проверяет LDAP, а если он не настроен — пароль, заданный в админке. Аккаунт из каталога создаётся при первом входе. Лимит за 10 минут: 30 запросов с IP и 10 на один логин.',
+        body: obj({ login: str('Почта или логин в каталоге'), password: str('Пароль', { format: 'password' }), device: str('Название устройства'), platform: str('macos, ios, android, web, windows'), appVersion: str(), osVersion: str() }, ['login', 'password']),
+        response: { allOf: [obj({ token: str('Токен сеанса для заголовка Authorization: Bearer') }, ['token']), ref('Me')] },
+        errors: { 401: 'Неверный логин или пароль (bad_credentials)', 403: 'Аккаунт заблокирован (blocked) или в каталоге нет почты (ldap_no_email)', 429: 'Слишком много попыток', 503: 'LDAP недоступен (ldap_unavailable)' } },
     'POST /v1/auth/logout': { tag: 'Вход и профиль', summary: 'Завершить текущий сеанс', response: ok },
-    'GET /v1/me': { tag: 'Вход и профиль', summary: 'Профиль, статус беты, план и свежая лицензия', description: 'Клиенты вызывают раз в день и при старте.', response: ref('Me') },
+    'GET /v1/me': { tag: 'Вход и профиль', summary: 'Профиль, план и свежая лицензия', description: 'Клиенты вызывают раз в день и при старте.', response: ref('Me') },
     'POST /v1/me/profile': { tag: 'Вход и профиль', summary: 'Сохранить имя и никнейм (онбординг)', body: obj({ name: str('до 100 символов'), nickname: str('до 40 символов') }), response: ref('Me') },
     'GET /v1/me/sessions': { tag: 'Вход и профиль', summary: 'Сеансы аккаунта по устройствам', description: 'Устройство, платформа, время входа и последней активности; current — сеанс этого запроса.' },
     'POST /v1/me/sessions/revoke': { tag: 'Вход и профиль', summary: 'Завершить сеанс на другом устройстве', body: obj({ id: str('id из списка сеансов'), others: { type: 'boolean', description: 'true — завершить все, кроме текущего' } }) },
     'GET /v1/license/public-key': { tag: 'Вход и профиль', public: true, summary: 'Публичный ключ для проверки лицензии', response: obj({ alg: { const: 'Ed25519' }, key: str() }) },
-    'POST /v1/beta/apply': { tag: 'Вход и профиль', public: true, summary: 'Заявка на участие в бете',
-        description: 'С токеном — из приложения. Без токена — анкета с сайта (нужно `consent`). Лимит: 5 в час с IP. Поле `website` — ловушка для ботов, его оставлять пустым.',
-        body: obj({ email: str('', { format: 'email' }), name: str(), occupation: str(), comment: str(), contact: str(), platform: str(), consent: bool('Согласие на обработку данных'), website: str('Ловушка для ботов') }),
-        response: obj({ ok: bool(), status: str('Только при вызове с токеном') }) },
 
     // ───── Синхронизация и записи ─────
     'GET /v1/w/bootstrap': { tag: 'Синхронизация', summary: 'Все данные пользователя для первой загрузки',
@@ -202,7 +193,6 @@ export const DOCS: Record<string, OpDoc> = {
     'GET /v1/w/invite-links': { tag: 'Пространства и приглашения', summary: 'Ссылки пространства или проекта с откликами', query: [{ name: 'spaceId', description: 'id пространства', required: true }, { name: 'projectId', description: 'Только ссылки проекта' }], response: obj({ links: arr(obj({ id: str(), token: str(), state: { enum: ['active', 'expired', 'revoked'] }, projectId: { type: ['string', 'null'] }, createdAt: int(), expiresAt: { type: ['integer', 'null'] }, uses: arr(obj({})) })) }) },
     'POST /v1/w/invite-links/:id/revoke': { tag: 'Пространства и приглашения', summary: 'Отозвать ссылку', response: ok },
     'GET /v1/w/join/:token': { tag: 'Пространства и приглашения', public: true, summary: 'Данные приглашения по ссылке', description: 'Доступен и без входа. Ошибки с кодом: 404 invite_missing, 410 invite_revoked, 410 invite_expired.', response: obj({ kind: { enum: ['space', 'project'] }, space: obj({}), project: { type: ['object', 'null'] }, inviter: obj({}), expiresAt: { type: ['integer', 'null'] }, me: { type: ['object', 'null'] } }), errors: { 404: 'invite_missing', 410: 'invite_revoked / invite_expired' } },
-    'POST /v1/w/join/:token/register': { tag: 'Пространства и приглашения', public: true, summary: 'Зарегистрироваться по приглашению', description: 'Лимит: 10 за 10 минут с IP. Дальше вход обычным письмом с кодом.', body: obj({ email: str('', { format: 'email' }), name: str(), consent: bool() }, ['email']), response: obj({ ok: bool(), existing: bool() }) },
     'POST /v1/w/join/:token': { tag: 'Пространства и приглашения', summary: 'Принять или отклонить приглашение по ссылке', body: obj({ action: { enum: ['accept', 'decline'] } }, ['action']), response: obj({ ok: bool(), spaceId: str(), projectId: { type: ['string', 'null'] } }) },
 
     // ───── Аналитика и интеграции ─────

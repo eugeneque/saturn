@@ -32,20 +32,6 @@ export const RELEASES = [
     link: { title: 'Настроить сайдбар', target: 'customize-sidebar' },
   },
   {
-    version: '0.2.1',
-    date: '2026-10-28',
-    title: 'Вход одной кнопкой',
-    lead: [
-      'Чтобы войти, больше не нужно копировать код: нажмите кнопку в письме, и Artifact откроется уже с аккаунтом. Код остался запасным путём.',
-    ],
-    cover: ['mail-open', 'badge-check', 'refresh-cw'],
-    palette: ['#23395B', '#5BC0EB', '#F4D35E', '#EE964B', '#F95738'],
-    highlights: [
-      { icon: 'mail-open', title: 'Вход кнопкой в письме', tint: '#3B82F6' },
-      { icon: 'badge-check', title: 'Код — запасной путь', tint: '#8B5CF6' },
-    ],
-  },
-  {
     version: '0.2',
     date: '2026-10-28',
     title: 'Закрытая бета',

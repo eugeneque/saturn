@@ -145,7 +145,6 @@ for (const platform of ['saturnweb/editor', 'saturnmacos/Resources/editor']) {
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'saturn-table-layout-'));
 process.env.WEB_DIR = resolve('../saturnweb');
-delete process.env.SMTP_URL;
 const { createApp } = await import('../src/app.ts');
 const { run } = await import('../src/db.ts');
 const { createSession } = await import('../src/auth.ts');
@@ -157,7 +156,6 @@ test('anonymous public page preserves author layout and adapts large tables', as
     const browser = await engine.launch();
     try {
         run('INSERT INTO users(id, email, created_at, onboarded_at) VALUES(?, ?, ?, ?)', 'layout', 'layout@test.local', Date.now(), Date.now());
-        run("INSERT INTO beta_requests(user_id, status, created_at) VALUES(?, 'approved', ?)", 'layout', Date.now());
         const token = createSession('app', 'layout', '', 'web');
         const api = async (path: string, body: object) => {
             const response = await fetch(origin + path, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });

@@ -7,10 +7,9 @@ import { after, before, test } from 'node:test';
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'saturndb-'));
 process.env.ADMIN_EMAILS = 'boss@saturn.test';
-delete process.env.SMTP_URL;
+process.env.ADMIN_PASSWORD = 'boss-password';
 
 const { createApp } = await import('../src/app.ts');
-const { outbox } = await import('../src/mail.ts');
 
 const server = createApp();
 let base = '';
@@ -18,7 +17,6 @@ let token = '';
 let cookie = '';
 let csrf = '';
 
-const code = () => outbox.at(-1)!.subject.slice(0, 6);
 const post = (path: string, body: object, auth = token) =>
     fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${auth}` }, body: JSON.stringify(body) }).then((r) => r.json());
 const get = (path: string) => fetch(base + path, { headers: { authorization: `Bearer ${token}` } }).then((r) => r.json());
@@ -38,10 +36,8 @@ const fieldsOf = (h: string) => {
 
 before(async () => {
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => ((base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`), r())));
-    await post('/v1/auth/request', { email: 'boss@saturn.test' }, '');
-    token = (await post('/v1/auth/verify', { email: 'boss@saturn.test', code: code(), platform: 'macos' }, '')).token;
-    await form('/admin/login', { email: 'boss@saturn.test' });
-    const login = await form('/admin/login/verify', { email: 'boss@saturn.test', code: code() });
+    token = (await post('/v1/auth/login', { login: 'boss@saturn.test', password: 'boss-password', platform: 'macos' }, '')).token;
+    const login = await form('/admin/login', { login: 'boss@saturn.test', password: 'boss-password' });
     cookie = login.headers.get('set-cookie')!.split(';')[0];
     csrf = /name="_csrf" value="([^"]+)"/.exec(await page('/admin/db'))![1];
 });

@@ -25,7 +25,7 @@ nsis:
 protocols:
   - name: Artifact
     schemes: [saturn]
-# Лента обновлений (latest.yml) лежит рядом с установщиком: /download/win/ на сервере.
+# Лента обновлений (latest.yml) лежит рядом с установщиком: /download/win/ на сервере. SATURN_SERVER обязателен для сборки.
 publish:
   - provider: generic
-    url: https://139-100-236-186.sslip.io/download/win/
+    url: ${env.SATURN_SERVER}/download/win/

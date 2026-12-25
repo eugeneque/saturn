@@ -1,4 +1,4 @@
-// Точка входа: вход в бету → онбординг → оболочка приложения. Аналог RootView в UI/Gate.swift.
+// Точка входа: вход → онбординг → оболочка приложения. Аналог RootView в UI/Gate.swift.
 import { useEffect, useState } from '../vendor/preact-htm.js';
 import { onUnauthorized, token, upload } from './api.js';
 import { access, account, refresh, signOut, useAccount } from './account.js';
@@ -62,7 +62,7 @@ function App() {
     return () => { alive = false; };
   }, [state, a.me?.user?.id, loginPage, join]);
 
-  // Раз в день — свежий статус беты и подписки, как в macOS.
+  // Раз в день — свежий статус подписки, как в macOS.
   useEffect(() => { const t = setInterval(refresh, 6 * 3600_000); return () => clearInterval(t); }, []);
   useEffect(() => {
     // Ушли со вкладки — сохраняем; вернулись — забираем то, что изменили на других устройствах.

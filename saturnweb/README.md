@@ -1,7 +1,7 @@
 # Artifact для браузера
 
 Веб-версия Artifact: то же, что в macOS-приложении, кроме Artifact в вырезе камеры. Адрес — **`/app/`** на домене
-сервера (`https://139-100-236-186.sslip.io/app/`). Вход — та же закрытая бета и тот же аккаунт.
+сервера. Вход — тот же аккаунт.
 
 Без сборки: ES-модули, [Preact + htm](https://github.com/developit/htm) одним файлом в `vendor/`, значки Lucide
 (`src/icons.js`). Движение — локальный Motion 14.14.0 (`src/motion.js`, `vendor/motion.global.js`), с отключением при
@@ -38,10 +38,10 @@
 ## Запуск локально
 
 ```bash
-cd saturnadmin && WEB_DIR=../saturnweb ADMIN_EMAILS=dev@saturn.test DATA_DIR=data-dev npm run dev
+cd saturnadmin && WEB_DIR=../saturnweb ADMIN_EMAILS=dev@saturn.test ADMIN_PASSWORD=dev-password DATA_DIR=data-dev npm run dev
 ```
 
-Откройте http://localhost:8787/app/ — код входа печатается в консоль сервера. На боевом сервере `/app/` отдаёт
+Откройте http://localhost:8787/app/ — вход: `dev@saturn.test` / `dev-password`. На боевом сервере `/app/` отдаёт
 Caddy из `/opt/saturn/web` (копия этой папки при каждом деплое, см. `.github/workflows/saturnadmin.yml`).
 
 ## Что где

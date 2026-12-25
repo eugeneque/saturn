@@ -8,7 +8,6 @@ import { api } from './api.ts';
 import { config } from './config.ts';
 import { upload } from './files.ts';
 import { guardedDownload } from './integration.ts';
-import { link, LINK_HEADERS } from './link.ts';
 import { clientIp, HttpError, json, readBody, redirect, Router, type Ctx } from './http.ts';
 import './mailbox.ts';
 import { mcp } from './mcp.ts';
@@ -42,7 +41,7 @@ function routerFor(path: string) {
     if (path.startsWith('/v1/w/')) return ws;
     if (path === '/v1/mcp') return mcp;
     if (path.startsWith('/v1/')) return api;
-    return path.startsWith('/auth/') ? link : admin;
+    return admin;
 }
 
 const TYPES: Record<string, string> = {
@@ -71,7 +70,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const path = url.pathname;
     if (config.webDir && (path === '/app' || path.startsWith('/app/'))) return serveWeb(path, res);
     const isApi = path.startsWith('/v1/');
-    const isLink = path.startsWith('/auth/');
 
     if (isApi) {
         res.setHeader('access-control-allow-origin', '*');
@@ -80,8 +78,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         if (req.method === 'OPTIONS') return void res.writeHead(204).end();
     } else if (path.startsWith('/admin')) {
         for (const [k, v] of Object.entries(ADMIN_HEADERS)) res.setHeader(k, v);
-    } else if (isLink) {
-        for (const [k, v] of Object.entries(LINK_HEADERS)) res.setHeader(k, v);
     }
 
     try {

@@ -267,8 +267,8 @@ function AccountSection() {
     ${stale.length ? html`<div class="st-callout accent"><${Icon} name="shield-check" /><span class="grow">${stale.length} ${plural(stale.length, 'устройство не заходило', 'устройства не заходили', 'устройств не заходили')} больше месяца — завершите их сеансы, если они вам больше не нужны.</span>
       <button class="btn small primary" onClick=${() => revokeOthers(stale)}>Завершить</button></div>` : null}
     <${Section} title="Безопасность аккаунта">
-      <${Row} title="Почта" detail=${u.email}><${Tag} tone="success">Подтверждена<//><//>
-      <${Row} title="Способ входа" badge=${html`<${Tag} tone="accent">Без пароля<//>`} detail="Ссылка или одноразовый код из письма. Пароль не хранится, поэтому его нельзя украсть или подобрать." />
+      <${Row} title="Почта" detail=${u.email} />
+      <${Row} title="Способ входа" detail="Логин и пароль. Пароль меняет администратор, а если подключён корпоративный каталог (LDAP) — сам каталог." />
       <${Row} title="Другие устройства" detail=${sessions == null ? 'Загружаем сеансы…' : others.length ? `Вход выполнен ещё на ${others.length} ${plural(others.length, 'устройстве', 'устройствах', 'устройствах')}` : 'Вы вошли только на этом устройстве'}>
         <button class="btn" disabled=${!others.length} onClick=${() => revokeOthers()}>Выйти на других устройствах</button><//>
     <//>

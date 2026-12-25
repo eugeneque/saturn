@@ -5,7 +5,13 @@ import { db } from './db.ts';
 import { prepareModels } from './transcribe.ts';
 
 if (config.adminEmails.length === 0) console.warn('ADMIN_EMAILS пуст — войти в админку никто не сможет.');
-if (!config.smtpUrl) console.warn('SMTP_URL не задан — письма (и коды входа) печатаются в консоль.');
+if (config.ldap) {
+    console.log(`Вход через LDAP: ${config.ldap.url}`);
+    if (config.ldap.url.startsWith('ldap:') && !config.ldap.startTls) console.warn('LDAP без шифрования: пароли идут по сети открыто. Используйте ldaps:// или LDAP_STARTTLS=1.');
+} else {
+    console.log('LDAP не настроен — пользователей и пароли заводят в админке.');
+    if (!config.adminPassword) console.warn('ADMIN_PASSWORD не задан — на новом сервере войти в админку будет нечем.');
+}
 
 // Модели Whisper (~575 МБ) скачиваются один раз в DATA_DIR/models, пока сервер уже работает.
 void prepareModels();

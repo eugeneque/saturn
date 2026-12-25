@@ -3,7 +3,7 @@ import { config } from './config.ts';
 
 export class HttpError extends Error {
     status: number;
-    /** Машинный код для приложений, когда им нужно не только показать текст (например, beta_waiting). */
+    /** Машинный код для приложений, когда им нужно не только показать текст (например, nickname_taken). */
     code?: string;
     constructor(status: number, message: string, code?: string) {
         super(message);

@@ -160,7 +160,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Obse
         }
 
         if CommandLine.arguments.contains("--show") { showMain() }
-        // Закрытая бета: без одобренного аккаунта сразу открываем окно со входом (аккаунт подключается в очереди выше).
+        // Без входа в аккаунт сразу открываем окно со входом (аккаунт подключается в очереди выше).
         DispatchQueue.main.async { [weak self] in
             guard let self, CommandLine.arguments.count == 1, self.account.access != .granted else { return }
             self.showMain()

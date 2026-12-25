@@ -1,7 +1,5 @@
 import { randomBytes } from 'node:crypto';
 import { appUser, member } from './api.ts';
-import { isAdminEmail } from './config.ts';
-import { betaRequest, ensureUser, setBetaStatus } from './store.ts';
 import { blocks, fromMarkdown, plain, toJson } from './blocks.ts';
 import { bearer, findSession } from './auth.ts';
 import { addColumn, all, db, one, run, tx } from './db.ts';
@@ -1886,7 +1884,7 @@ function noteOpened(l: LinkRow, userId: string) {
     run('INSERT OR IGNORE INTO w_invite_link_uses (link_id, user_id, status, opened_at) VALUES (?, ?, ?, ?)', l.id, userId, 'opened', Date.now());
 }
 
-/** Страница приглашения: что за пространство или проект и кто зовёт. Без входа — тоже, чтобы показать регистрацию. */
+/** Страница приглашения: что за пространство или проект и кто зовёт. Без входа — тоже: страница показывает приглашение и форму входа. */
 ws.on('GET', '/v1/w/join/:token', c => {
     limit(`join:ip:${c.ip}`, 120, 10 * 60_000);
     const { l, space, project } = liveLink(c.params.token);
@@ -1909,30 +1907,7 @@ ws.on('GET', '/v1/w/join/:token', c => {
     });
 });
 
-/** Пришёл по приглашению — значит, допущен в Artifact: заявку в бету одобряем сразу. */
-function admitByInvite(userId: string, userEmail: string, linkId: string) {
-    if (isAdminEmail(userEmail) || betaRequest(userId)?.status === 'approved') return;
-    setBetaStatus(userId, 'approved', 'invite:' + linkId);
-}
-
-/** Регистрация по приглашению: аккаунт и допуск. Войти человек дальше по обычному письму с кодом. */
-ws.on('POST', '/v1/w/join/:token/register', c => {
-    limit(`join-register:ip:${c.ip}`, 10, 10 * 60_000);
-    const { l } = liveLink(c.params.token);
-    const e = emailOf(c.body.email);
-    const name = str(c.body.name, 100);
-    const existing = one<{ id: string }>('SELECT id FROM users WHERE lower(email)=?', e);
-    if (!existing && !name) throw new HttpError(400, 'Как к вам обращаться?');
-    if (!existing && !(c.body.consent === true)) throw new HttpError(400, 'Нужно согласие на обработку персональных данных');
-    const user = ensureUser(e, name);
-    if (user.blocked) throw new HttpError(403, 'Аккаунт заблокирован', 'blocked');
-    admitByInvite(user.id, user.email, l.id);
-    noteOpened(l, user.id);
-    touch([l.owner_id, l.creator_id]);
-    json(c.res, 200, { ok: true, existing: !!existing });
-});
-
-/** Ответ на приглашение. Вход нужен, допуск в бету — нет: приглашение его и даёт. */
+/** Ответ на приглашение. */
 ws.on('POST', '/v1/w/join/:token', c => {
     const { user } = appUser(c);
     const action = str(c.body.action, 20);
@@ -1942,7 +1917,6 @@ ws.on('POST', '/v1/w/join/:token', c => {
     const now = Date.now();
     tx(() => {
         if (action === 'accept') {
-            admitByInvite(user.id, user.email, l.id);
             const m = membership(l.owner_id, l.space_id, user.id);
             if (l.owner_id !== user.id) {
                 if (!m) run('INSERT INTO w_space_members (owner_id, space_id, user_id, projects) VALUES (?, ?, ?, ?)', l.owner_id, l.space_id, user.id, l.project_id ? JSON.stringify([l.project_id]) : null);

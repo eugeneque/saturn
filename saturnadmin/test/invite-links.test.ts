@@ -7,7 +7,6 @@ import { after, before, test } from 'node:test';
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'saturn-invite-links-'));
 process.env.ADMIN_EMAILS = 'owner@saturn.test';
-delete process.env.SMTP_URL;
 
 const { createApp } = await import('../src/app.ts');
 const { one, run } = await import('../src/db.ts');
@@ -28,9 +27,8 @@ async function call(path: string, body?: object, auth: string | null = owner) {
     return data;
 }
 
-function signup(id: string, email: string, beta = 'approved') {
+function signup(id: string, email: string) {
     run('INSERT INTO users(id, email, name, created_at, onboarded_at) VALUES(?, ?, ?, ?, ?)', id, email, id, Date.now(), Date.now());
-    if (beta) run('INSERT INTO beta_requests(user_id, status, created_at) VALUES(?, ?, ?)', id, beta, Date.now());
     return createSession('app', id, '', 'web');
 }
 
@@ -81,7 +79,7 @@ test('links: ttl, several perpetual links, accept/decline tracking', async () =>
     await assert.rejects(call(`/v1/w/join/${hour.token}`, { action: 'accept' }, bob), { status: 410, code: 'invite_expired' });
 });
 
-test('project link: moderator invites, access limited to the project; registration admits to beta', async () => {
+test('project link: moderator invites, access limited to the project; no self-registration', async () => {
     const mod = signup('mod', 'mod@saturn.test');
     run("INSERT INTO w_space_members(owner_id, space_id, user_id, role) VALUES('owner','team','mod','moderator')");
     const link = await call('/v1/w/invite-links', { spaceId: 'team', projectId: 'proj', ttl: '7d' }, mod);
@@ -89,19 +87,15 @@ test('project link: moderator invites, access limited to the project; registrati
     assert.equal(info.kind, 'project');
     assert.equal(info.project.name, 'Apollo');
 
-    // Нового человека нет на платформе: регистрация по ссылке сразу даёт допуск.
-    await assert.rejects(call(`/v1/w/join/${link.token}/register`, { email: 'new@saturn.test', name: 'New' }, null), { status: 400 });
-    await call(`/v1/w/join/${link.token}/register`, { email: 'new@saturn.test', name: 'New', consent: true }, null);
-    const created = one<{ id: string }>('SELECT id FROM users WHERE email=?', 'new@saturn.test')!;
-    assert.equal(one<{ status: string }>('SELECT status FROM beta_requests WHERE user_id=?', created.id)!.status, 'approved');
+    // Регистрации по ссылке нет: аккаунт даёт администратор или каталог.
+    await assert.rejects(call(`/v1/w/join/${link.token}/register`, { email: 'new@saturn.test', name: 'New', consent: true }, null), { status: 404 });
+    assert.equal(one('SELECT id FROM users WHERE email=?', 'new@saturn.test'), undefined);
 
-    // Пользователь без допуска в бету принимает приглашение — допуск появляется.
-    const waiting = signup('wait', 'wait@saturn.test', 'waiting');
+    const waiting = signup('wait', 'wait@saturn.test');
     await call(`/v1/w/join/${link.token}`, { action: 'accept' }, waiting);
-    assert.equal(one<{ status: string }>("SELECT status FROM beta_requests WHERE user_id='wait'")!.status, 'approved');
     assert.equal(one<{ projects: string }>("SELECT projects FROM w_space_members WHERE user_id='wait'")!.projects, '["proj"]');
 
     const { links } = await call('/v1/w/invite-links?spaceId=team&projectId=proj', undefined, mod);
     assert.equal(links.length, 1);
-    assert.deepEqual(links[0].uses.map((u: any) => u.status).sort(), ['accepted', 'opened']);
+    assert.deepEqual(links[0].uses.map((u: any) => u.status).sort(), ['accepted']);
 });

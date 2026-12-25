@@ -7,19 +7,16 @@ import { after, before, test } from 'node:test';
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'saturnweb-'));
 process.env.ADMIN_EMAILS = 'boss@saturn.test';
-delete process.env.SMTP_URL;
+process.env.ADMIN_PASSWORD = 'boss-password';
 
 const { createApp } = await import('../src/app.ts');
-const { outbox } = await import('../src/mail.ts');
 
 const server = createApp();
 let base = '';
 let token = '';
 before(async () => {
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => ((base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`), r())));
-    await call('/v1/auth/request', { email: 'boss@saturn.test' });
-    const code = outbox.at(-1)!.subject.slice(0, 6);
-    token = (await call('/v1/auth/verify', { email: 'boss@saturn.test', code, platform: 'web' })).token;
+    token = (await call('/v1/auth/login', { login: 'boss@saturn.test', password: 'boss-password', platform: 'web' })).token;
 });
 after(() => server.close());
 
@@ -143,9 +140,7 @@ test('MCP: токен, инструменты, запрет записи по у
 
 test('синхронизация с macOS: изменения, удаления, конфликт и пароли только приложениям', async () => {
     const t0 = (await call('/v1/w/changes?since=' + Date.now())).now;
-    await call('/v1/auth/request', { email: 'boss@saturn.test' });
-    const code = outbox.at(-1)!.subject.slice(0, 6);
-    const mac = (await call('/v1/auth/verify', { email: 'boss@saturn.test', code, platform: 'macos' }, '')).token;
+    const mac = (await call('/v1/auth/login', { login: 'boss@saturn.test', password: 'boss-password', platform: 'macos' }, '')).token;
 
     // Mac присылает пространство, страницу и ящик с паролем.
     await call('/v1/w/sync', { ops: [
@@ -189,7 +184,6 @@ test('приглашение открывает только выбранное 
     const { run } = await import('../src/db.ts');
     const { createSession } = await import('../src/auth.ts');
     run("INSERT INTO users (id, email, created_at) VALUES (?, ?, ?)", 'collab', 'collab@test.local', Date.now());
-    run("INSERT INTO beta_requests (user_id, status, created_at) VALUES (?, 'approved', ?)", 'collab', Date.now());
     const guest = createSession('app', 'collab', '', 'web');
     await call('/v1/w/records', {kind: 'space', id: 'shared-test', data: {name: 'Команда'}});
     await call('/v1/w/pages/shared-page', {spaceId: 'shared-test', title: 'Общее'});
@@ -212,7 +206,6 @@ test('приглашение открывает только выбранное 
     await assert.rejects(call('/v1/w/invites', {spaceId: 'shared-test', email: 'future@test.local'}, guest), {status: 403});
     await call('/v1/w/invites', {spaceId: 'shared-test', email: 'future@test.local'});
     run("INSERT INTO users (id, email, created_at) VALUES (?, ?, ?)", 'future', 'future@test.local', Date.now());
-    run("INSERT INTO beta_requests (user_id, status, created_at) VALUES (?, 'approved', ?)", 'future', Date.now());
     const future = createSession('app', 'future', '', 'web');
     const futureInvite = (await call('/v1/w/invites', undefined, future)).invitations[0];
     assert.notEqual(futureInvite.senderEmail, 'collab@test.local');

@@ -13,7 +13,6 @@ process.env.WHISPER_MODEL = '/nonexistent/whisper.bin';
 process.env.WHISPER_VAD = '/nonexistent/vad.bin';
 process.env.SHERPA_DIARIZE = '/nonexistent/sherpa';
 delete process.env.TRANSCRIBE_API_KEY;
-delete process.env.SMTP_URL;
 const { createApp } = await import('../src/app.ts');
 const { run } = await import('../src/db.ts');
 const { createSession } = await import('../src/auth.ts');
@@ -25,7 +24,6 @@ test('живая активность записи: волна, таймер, п
     const browser = await chromium.launch({ headless: true, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
     try {
         run('INSERT INTO users(id, email, created_at, onboarded_at) VALUES(?, ?, ?, ?)', 'live', 'live@test.local', Date.now(), Date.now());
-        run("INSERT INTO beta_requests(user_id, status, created_at) VALUES(?, 'approved', ?)", 'live', Date.now());
         const token = createSession('app', 'live', '', 'web');
         const api = async (path: string, body?: object) => {
             const res = await fetch(origin + path, { method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });

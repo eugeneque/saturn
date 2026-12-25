@@ -7,7 +7,6 @@ import { chromium, webkit, expect } from '@playwright/test';
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'saturn-design-system-'));
 process.env.WEB_DIR = resolve('../saturnweb');
-delete process.env.SMTP_URL;
 const { createApp } = await import('../src/app.ts');
 const { run } = await import('../src/db.ts');
 const { createSession } = await import('../src/auth.ts');
@@ -20,7 +19,6 @@ test('Motion dialogs and menus preserve focus, keyboard behavior and reduced mot
     const browser = await engine.launch();
     try {
         run('INSERT INTO users(id, email, created_at, onboarded_at) VALUES(?, ?, ?, ?)', 'design', 'design@test.local', Date.now(), Date.now());
-        run("INSERT INTO beta_requests(user_id, status, created_at) VALUES(?, 'approved', ?)", 'design', Date.now());
         const token = createSession('app', 'design', '', 'web');
         const page = await browser.newPage({ viewport: { width: 1100, height: 760 }, reducedMotion: 'no-preference' });
         const errors: string[] = [];

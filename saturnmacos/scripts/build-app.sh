@@ -48,10 +48,10 @@ for s in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Artifact.icns"
 
-# Сервер аккаунтов и его публичный ключ подписи (GET /v1/license/public-key) — по умолчанию боевые (см. README в корне).
-# Свой сервер: SATURN_SERVER=http://localhost:8787 SATURN_LICENSE_KEY= ./scripts/build-app.sh — ключ возьмётся при входе.
-SATURN_SERVER="${SATURN_SERVER-https://139-100-236-186.sslip.io}"
-SATURN_LICENSE_KEY="${SATURN_LICENSE_KEY-rXrqOo75JXc3987MH/5VAz72dbhSAxvlfJGfbNkWdg8=}"
+# Сервер аккаунтов и его публичный ключ подписи (GET /v1/license/public-key). Для выпуска их задаёт release.sh.
+# Без SATURN_SERVER — локальный сервер; без SATURN_LICENSE_KEY приложение возьмёт ключ у сервера при первом входе.
+SATURN_SERVER="${SATURN_SERVER:-http://localhost:8787}"
+SATURN_LICENSE_KEY="${SATURN_LICENSE_KEY:-}"
 # Обновления: лента версий на том же сервере и публичный ключ, которым Sparkle проверяет подпись обновления.
 # Закрытый ключ — в Связке ключей Мака, где выпускают версии (scripts/release.sh). Потеряете его — тестерам
 # придётся скачать Artifact заново вручную.

@@ -3,7 +3,7 @@
 // Сервер — saturnadmin/src/workspace.ts, раздел «Приглашения по ссылке».
 import { useEffect, useState } from '../vendor/preact-htm.js';
 import { api, store, token as session } from './api.js';
-import { access, refresh, requestLogin, changeEmail, signOut, useAccount, verifyCode } from './account.js';
+import { login, refresh, signOut, useAccount } from './account.js';
 import * as S from './store.js';
 import { ProjectTile } from './project-tile.js';
 import { Avatar, confirmBox, html, Icon, modal, Spinner, toast } from './ui.js';
@@ -168,51 +168,19 @@ function TargetIcon({ info, size = 72 }) {
   return html`<span class="join-space-ico" style=${box}>${s.icon || html`<${Icon} name="users" size=${Math.round(size * 0.45)} />`}</span>`;
 }
 
-/** Нет аккаунта или не вошли — регистрация (или вход) прямо на странице приглашения. */
-function JoinRegister({ token, info }) {
+/** Не вошли — вход прямо на странице приглашения. Аккаунт выдаёт администратор или каталог (LDAP). */
+function JoinLogin() {
   const a = useAccount();
-  const [mode, setMode] = useState('register');
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState(a.email || '');
-  const [consent, setConsent] = useState(false);
-  const [code, setCode] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const digits = (s) => s.replace(/\D/g, '').slice(0, 6);
-  const submit = async (e) => {
-    e.preventDefault();
-    const mail = email.trim().toLowerCase();
-    setBusy(true); setError('');
-    try {
-      await api(`/v1/w/join/${token}/register`, mode === 'register' ? { email: mail, name: name.trim(), consent } : { email: mail }, { token: null });
-      await requestLogin(mail);
-    } catch (err) { setError(err.message); }
-    setBusy(false);
-  };
-  const verify = (c) => { if (digits(c).length === 6 && !a.busy) verifyCode(digits(c)); };
-
-  if (a.phase === 'sent') return html`<div class="join-form">
-    <h2 class="join-title">Проверьте почту</h2>
-    <p class="join-sub">Письмо ушло на <b>${a.email}</b>. Нажмите в нём «Войти» или введите код — и приглашение откроется здесь же.</p>
-    <div class="row join-wait"><${Spinner} /> Ждём подтверждения</div>
-    <input class="join-input" placeholder="Код из письма — 6 цифр" inputmode="numeric" autocomplete="one-time-code" aria-label="Код из письма" value=${code}
-      onInput=${(e) => { const v = digits(e.target.value); setCode(v); if (v.length === 6) verify(v); }} />
-    <button class="join-btn primary" disabled=${a.busy || digits(code).length !== 6} onClick=${() => verify(code)}>${a.busy ? html`<${Spinner} />` : 'Войти по коду'}</button>
-    ${a.error ? html`<div class="join-error" role="alert">${a.error}</div>` : null}
-    <button class="join-link" onClick=${() => { setCode(''); changeEmail(); }}>Другая почта</button>
-  </div>`;
-
+  const [name, setName] = useState(a.login || '');
+  const [password, setPassword] = useState('');
+  const submit = (e) => { e.preventDefault(); if (name.trim() && password && !a.busy) login(name.trim(), password); };
   return html`<form class="join-form" onSubmit=${submit}>
-    <h2 class="join-title">${mode === 'register' ? 'Регистрация в Artifact' : 'Вход в Artifact'}</h2>
-    <p class="join-sub">${mode === 'register' ? 'Создайте аккаунт, чтобы ответить на приглашение, — пароль не нужен, вход по письму.' : 'Войдите, чтобы ответить на приглашение.'}</p>
-    ${mode === 'register' ? html`<input class="join-input" placeholder="Как к вам обращаться" autocomplete="name" aria-label="Имя" value=${name} onInput=${(e) => setName(e.target.value)} required maxlength="100" />` : null}
-    <input class="join-input" type="email" placeholder="you@example.com" autocomplete="email" aria-label="Почта" value=${email} onInput=${(e) => setEmail(e.target.value)} required />
-    ${mode === 'register' ? html`<label class="join-check"><input type="checkbox" checked=${consent} onChange=${(e) => setConsent(e.target.checked)} /> <span>Согласен на обработку персональных данных</span></label>` : null}
-    <button class="join-btn primary" disabled=${busy || a.busy || !email.includes('@') || (mode === 'register' && (!name.trim() || !consent))}>
-      ${busy || a.busy ? html`<${Spinner} />` : mode === 'register' ? 'Зарегистрироваться' : 'Прислать письмо для входа'}</button>
-    ${error || a.error ? html`<div class="join-error" role="alert">${error || a.error}</div>` : null}
-    <button type="button" class="join-link" onClick=${() => { setError(''); setMode(mode === 'register' ? 'login' : 'register'); }}>
-      ${mode === 'register' ? 'Уже есть аккаунт? Войти' : 'Нет аккаунта? Зарегистрироваться'}</button>
+    <h2 class="join-title">Вход в Artifact</h2>
+    <p class="join-sub">Войдите, чтобы ответить на приглашение. Нет аккаунта — обратитесь к администратору.</p>
+    <input class="join-input" name="login" placeholder="Логин или почта" autocomplete="username" autocapitalize="none" spellcheck="false" aria-label="Логин или почта" value=${name} onInput=${(e) => setName(e.target.value)} required />
+    <input class="join-input" name="password" type="password" placeholder="Пароль" autocomplete="current-password" aria-label="Пароль" value=${password} onInput=${(e) => setPassword(e.target.value)} required />
+    <button class="join-btn primary" disabled=${a.busy || !name.trim() || !password}>${a.busy ? html`<${Spinner} />` : 'Войти'}</button>
+    ${a.error ? html`<div class="join-error" role="alert">${a.error}</div>` : null}
   </form>`;
 }
 
@@ -257,7 +225,7 @@ export function JoinPage({ token, onDone }) {
   } else if (!info) {
     body = html`<div class="join-form center"><${Spinner} /></div>`;
   } else if (!signedIn) {
-    body = html`<${JoinHeader} info=${info} /><${JoinRegister} token=${token} info=${info} />`;
+    body = html`<${JoinHeader} info=${info} /><${JoinLogin} />`;
   } else {
     const me = info.me || {};
     const where = info.project ? 'проект' : 'пространство';
@@ -270,7 +238,7 @@ export function JoinPage({ token, onDone }) {
             <button class="join-btn primary" onClick=${() => goApp({ spaceId: info.space.id, projectId: info.project?.id })}>Открыть ${where}</button>`
         : declined ? html`<p class="join-sub center">Вы отказались от приглашения. Передумаете — его можно принять, пока ссылка действует.</p>
             <button class="join-btn primary" disabled=${!!busy} onClick=${() => respond('accept')}>${busy === 'accept' ? html`<${Spinner} />` : 'Всё-таки принять'}</button>
-            ${access() === 'granted' ? html`<button class="join-btn" onClick=${() => goApp()}>Перейти в Artifact</button>` : null}`
+            <button class="join-btn" onClick=${() => goApp()}>Перейти в Artifact</button>`
         : html`<button class="join-btn primary" disabled=${!!busy} onClick=${() => respond('accept')}>${busy === 'accept' ? html`<${Spinner} />` : 'Принять приглашение'}</button>
             <button class="join-btn" disabled=${!!busy} onClick=${() => respond('decline')}>${busy === 'decline' ? html`<${Spinner} />` : 'Отклонить приглашение'}</button>`}
         <div class="join-who">Вы вошли как ${a.me.user.email} · <button class="join-link inline" onClick=${() => signOut()}>сменить аккаунт</button></div>

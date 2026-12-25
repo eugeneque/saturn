@@ -9,7 +9,6 @@ import { chromium, expect } from '@playwright/test';
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'saturn-records-'));
 process.env.WEB_DIR = resolve('../saturnweb');
-delete process.env.SMTP_URL;
 const { createApp } = await import('../src/app.ts');
 const { run } = await import('../src/db.ts');
 const { createSession } = await import('../src/auth.ts');
@@ -21,7 +20,6 @@ test('записи встреч: личное пространство, стра
     const browser = await chromium.launch({ headless: true });
     try {
         run('INSERT INTO users(id, email, name, created_at, onboarded_at) VALUES(?, ?, ?, ?, ?)', 'rec', 'rec@test.local', 'Анна', Date.now(), Date.now());
-        run("INSERT INTO beta_requests(user_id, status, created_at) VALUES(?, 'approved', ?)", 'rec', Date.now());
         const token = createSession('app', 'rec', '', 'web');
         const raw = (path: string, body?: object) => fetch(origin + path, { method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
         const api = async (path: string, body?: object) => { const res = await raw(path, body); const json = await res.json(); assert.ok(res.ok, JSON.stringify(json)); return json; };

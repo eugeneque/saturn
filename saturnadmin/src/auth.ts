@@ -1,112 +1,82 @@
-import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { config } from './config.ts';
+import { promisify } from 'node:util';
+import { config, isAdminEmail } from './config.ts';
 import { one, run } from './db.ts';
-import { HttpError } from './http.ts';
-import { codeMail, sendMail } from './mail.ts';
+import { HttpError, limit, str } from './http.ts';
+import { ldapLogin, type Identity } from './ldap.ts';
 
 export type Purpose = 'app' | 'admin';
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
-const CODE_TTL = 10 * MIN;
-const RESEND_AFTER = MIN;
-const MAX_ATTEMPTS = 5;
-const SESSION_TTL: Record<Purpose, number> = { app: 365 * DAY, admin: 7 * DAY };
+/** С LDAP сеанс короче: уволенный из каталога не должен оставаться в приложении до года. */
+const SESSION_TTL: Record<Purpose, number> = { app: (config.ldap ? 30 : 365) * DAY, admin: 7 * DAY };
 
-/** Секрет для хэшей кодов: при утечке базы 6 цифр не перебрать без него. */
+/** Секрет сервера: им подписываются короткоживущие ссылки на файлы. */
 const secretPath = join(config.dataDir, 'secret');
 if (!existsSync(secretPath)) writeFileSync(secretPath, randomBytes(32).toString('hex'), { mode: 0o600 });
 const secret = readFileSync(secretPath, 'utf8').trim();
 
-const codeHash = (email: string, code: string) => createHmac('sha256', secret).update(`${email}:${code}`).digest('hex');
 export const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
 export const randomToken = () => randomBytes(32).toString('base64url');
 
-export async function requestCode(email: string, purpose: Purpose) {
-    await sendMail(codeMail(email, issueCode(email, purpose), purpose === 'admin'));
+const MIN_PASSWORD = 8;
+const scryptAsync = promisify(scrypt) as (password: string, salt: Buffer, length: number) => Promise<Buffer>;
+
+async function hashPassword(password: string) {
+    const salt = randomBytes(16);
+    return `scrypt:${salt.toString('base64url')}:${(await scryptAsync(password.normalize('NFKC'), salt, 32)).toString('base64url')}`;
 }
 
-/** Новый код вместо старого. Письмо отправляет вызывающий: приложению в нём нужна ещё и ссылка. */
-export function issueCode(email: string, purpose: Purpose, force = false) {
-    const now = Date.now();
-    const prev = one<{ sent_at: number }>('SELECT sent_at FROM login_codes WHERE email = ? AND purpose = ?', email, purpose);
-    if (!force && prev && now - prev.sent_at < RESEND_AFTER) throw new HttpError(429, 'Код уже отправлен — новый можно запросить через минуту');
-    const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
-    run(
-        `INSERT INTO login_codes (email, purpose, code_hash, expires_at, attempts, sent_at) VALUES (?, ?, ?, ?, 0, ?)
-         ON CONFLICT (email, purpose) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0, sent_at = excluded.sent_at`,
-        email, purpose, codeHash(email, code), now + CODE_TTL, now,
-    );
-    return code;
+/** Для несуществующего пользователя считаем такой же хэш: по времени ответа нельзя узнать, есть ли аккаунт. */
+async function passwordMatches(password: string, stored: string | undefined) {
+    const [, salt, hash] = (stored ?? `scrypt:${'A'.repeat(22)}:${'A'.repeat(43)}`).split(':');
+    const expected = Buffer.from(hash, 'base64url');
+    const actual = await scryptAsync(password.normalize('NFKC'), Buffer.from(salt, 'base64url'), expected.length);
+    return timingSafeEqual(actual, expected) && stored !== undefined;
 }
 
-/** Бросает HttpError, если код не подошёл; удачный код сразу гасится. */
-export function verifyCode(email: string, purpose: Purpose, code: string) {
-    const row = one<{ code_hash: string; expires_at: number; attempts: number }>(
-        'SELECT code_hash, expires_at, attempts FROM login_codes WHERE email = ? AND purpose = ?', email, purpose,
-    );
-    if (!row || row.expires_at < Date.now()) throw new HttpError(400, 'Код устарел — запросите новый');
-    if (row.attempts >= MAX_ATTEMPTS) {
-        run('DELETE FROM login_codes WHERE email = ? AND purpose = ?', email, purpose);
-        throw new HttpError(429, 'Слишком много попыток — запросите новый код');
-    }
-    const ok = /^\d{6}$/.test(code) && timingSafeEqual(Buffer.from(codeHash(email, code)), Buffer.from(row.code_hash));
-    if (!ok) {
-        run('UPDATE login_codes SET attempts = attempts + 1 WHERE email = ? AND purpose = ?', email, purpose);
-        throw new HttpError(400, 'Неверный код');
-    }
-    run('DELETE FROM login_codes WHERE email = ? AND purpose = ?', email, purpose);
-    // Вошли по коду — ссылка из того же письма больше не нужна.
-    if (purpose === 'app') run('DELETE FROM login_links WHERE email = ?', email);
+export function checkNewPassword(password: string) {
+    if (password.length < MIN_PASSWORD) throw new HttpError(400, `Пароль — не короче ${MIN_PASSWORD} символов`);
 }
 
-export interface LoginLink {
-    email: string;
-    device: string;
-    expires_at: number;
-    approved_at: number | null;
+/** Пароль, который задал админ. Прежние сеансы приложений завершаются. */
+export async function setPassword(userId: string, password: string) {
+    checkNewPassword(password);
+    const hash = await hashPassword(password);
+    run('INSERT INTO user_passwords (user_id, hash, updated_at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET hash = excluded.hash, updated_at = excluded.updated_at',
+        userId, hash, Date.now());
+    run("DELETE FROM sessions WHERE kind = 'app' AND subject = ?", userId);
 }
+
+export const hasPassword = (userId: string) => one('SELECT 1 FROM user_passwords WHERE user_id = ?', userId) !== undefined;
+
+const sameSecret = (a: string, b: string) => timingSafeEqual(createHash('sha256').update(a).digest(), createHash('sha256').update(b).digest());
 
 /**
- * Вход кнопкой в письме. `link` уходит в письмо, `poll` — приложению: оно опрашивает сервер,
- * пока человек не подтвердит вход по ссылке (на этом же Mac или на телефоне). Ожидающий вход на почту — один.
+ * Кто входит. Настроен LDAP — проверяет каталог, иначе — пароль, заданный в админке.
+ * Администраторам из ADMIN_EMAILS в обоих случаях подходит ещё и ADMIN_PASSWORD.
  */
-export function createLoginLink(email: string, device: string, platform: string) {
-    const link = randomToken();
-    const poll = randomToken();
-    const now = Date.now();
-    run('DELETE FROM login_links WHERE email = ? OR expires_at < ?', email, now);
-    run(
-        'INSERT INTO login_links (link_hash, poll_hash, email, device, platform, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        tokenHash(link), tokenHash(poll), email, device, platform, now, now + CODE_TTL,
-    );
-    return { link, poll };
-}
-
-export function findLoginLink(link: string) {
-    const row = one<LoginLink>('SELECT email, device, expires_at, approved_at FROM login_links WHERE link_hash = ?', tokenHash(link));
-    return row && row.expires_at > Date.now() ? row : null;
-}
-
-/** Нажали «Войти» на странице из письма. Подтверждённому входу даём ещё минуту, чтобы приложение успело его забрать. */
-export function approveLoginLink(link: string) {
-    const now = Date.now();
-    return run(
-        'UPDATE login_links SET approved_at = ?, expires_at = MAX(expires_at, ?) WHERE link_hash = ? AND expires_at > ?',
-        now, now + MIN, tokenHash(link), now,
-    ).changes > 0;
-}
-
-/** Почта, если вход подтвердили (запись сразу гасится), null — ещё ждём. */
-export function takeLoginLink(poll: string) {
-    const row = one<LoginLink>('SELECT email, device, expires_at, approved_at FROM login_links WHERE poll_hash = ?', tokenHash(poll));
-    if (!row || row.expires_at < Date.now()) throw new HttpError(410, 'Ссылка из письма устарела — запросите вход заново', 'login_expired');
-    if (!row.approved_at) return null;
-    run('DELETE FROM login_links WHERE poll_hash = ?', tokenHash(poll));
-    run("DELETE FROM login_codes WHERE email = ? AND purpose = 'app'", row.email);
-    return row.email;
+export async function authenticate(rawLogin: unknown, rawPassword: unknown, ip: string): Promise<Identity> {
+    const login = str(rawLogin, 254).toLowerCase();
+    // Пробелы по краям — часть пароля, поэтому не str().
+    const password = typeof rawPassword === 'string' ? rawPassword : '';
+    if (!login || !password || password.length > 1000) throw new HttpError(400, 'Введите логин и пароль');
+    limit(`login:ip:${ip}`, 30, 10 * MIN);
+    limit(`login:${ip}:${login}`, 10, 10 * MIN);
+    if (config.adminPassword && isAdminEmail(login) && sameSecret(password, config.adminPassword)) return { email: login, name: '' };
+    let found: Identity | null;
+    if (config.ldap) {
+        found = await ldapLogin(login, password);
+    } else {
+        const row = one<Identity & { hash: string }>(
+            'SELECT u.email, u.name, p.hash FROM users u JOIN user_passwords p ON p.user_id = u.id WHERE u.email = ?', login);
+        found = await passwordMatches(password, row?.hash) ? { email: row!.email, name: row!.name } : null;
+    }
+    if (!found) throw new HttpError(401, 'Неверный логин или пароль', 'bad_credentials');
+    return found;
 }
 
 export interface Session {

@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'saturn-activity-'));
-delete process.env.SMTP_URL;
 const { createApp } = await import('../src/app.ts');
 const { run } = await import('../src/db.ts');
 const { createSession } = await import('../src/auth.ts');
@@ -23,7 +22,6 @@ before(async () => {
  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
  for (const id of ['owner', 'guest', 'stranger', 'pageguest']) {
   run('INSERT INTO users(id,email,name,created_at,onboarded_at) VALUES(?,?,?,?,?)', id, id+'@test.local', id, Date.now(), Date.now());
-  run("INSERT INTO beta_requests(user_id,status,created_at) VALUES(?,'approved',?)", id, Date.now());
   tokens[id] = createSession('app', id, '', 'web');
  }
  await call('records', { kind: 'space', id: 'space', data: { name: 'Space' } });

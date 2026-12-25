@@ -9,7 +9,6 @@ import { chromium, expect } from '@playwright/test';
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'saturn-wizard-'));
 process.env.WEB_DIR = resolve('../saturnweb');
-delete process.env.SMTP_URL;
 const { createApp } = await import('../src/app.ts');
 const { run } = await import('../src/db.ts');
 const { createSession } = await import('../src/auth.ts');
@@ -21,7 +20,6 @@ test('сайдбар и мастер нового пространства', { t
   const browser = await chromium.launch({ headless: true });
   try {
     run('INSERT INTO users(id, email, name, created_at, onboarded_at) VALUES(?, ?, ?, ?, ?)', 'wz', 'wz@test.local', 'Анна', Date.now(), Date.now());
-    run("INSERT INTO beta_requests(user_id, status, created_at) VALUES(?, 'approved', ?)", 'wz', Date.now());
     const token = createSession('app', 'wz', '', 'web');
     const api = async (path: string, body?: object) => {
       const res = await fetch(origin + path, { method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });

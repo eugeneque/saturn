@@ -7,7 +7,6 @@ import { chromium, expect } from '@playwright/test';
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'saturn-link-'));
 process.env.WEB_DIR = resolve('../saturnweb');
-delete process.env.SMTP_URL;
 const { createApp } = await import('../src/app.ts');
 const { run } = await import('../src/db.ts');
 const { createSession } = await import('../src/auth.ts');
@@ -21,7 +20,6 @@ test('ссылка на чужую страницу: без доступа — �
         const tokens: Record<string, string> = {};
         for (const u of ['owner', 'guest']) {
             run('INSERT INTO users(id, email, created_at, onboarded_at) VALUES(?, ?, ?, ?)', u, `${u}@test.local`, Date.now(), Date.now());
-            run("INSERT INTO beta_requests(user_id, status, created_at) VALUES(?, 'approved', ?)", u, Date.now());
             tokens[u] = createSession('app', u, '', 'web');
         }
         const api = async (who: string, path: string, body?: object) => {

@@ -19,7 +19,7 @@
 | `saturnios`, `saturnandroid` | Пока только README-заглушки |
 | `saturnwin` | Windows-приложение на Electron: окно — веб-версия с сервера, плюс нативная часть (трей, панель, медиа) |
 | `saturnweb` | Веб-версия (`/app/`): ES-модули без сборки, Preact + htm из `vendor/` |
-| `saturnsite` | Статичный публичный сайт: лендинг, запись на тест, скачивание |
+| `saturnsite` | Статичный публичный сайт: лендинг, скачивание |
 | `saturnadmin` | Сервер аккаунтов и админ-панель: Node 24, TypeScript запускается напрямую без сборки, база — встроенный SQLite |
 | `docs` | Документация, в т.ч. `saturn-openapi.json` — спецификация API |
 
@@ -34,7 +34,7 @@
 - `saturnadmin`: `npm run check` (tsc --noEmit), `npm test` (`node --test test/*.test.ts`); точечные наборы — `npm run test:metrics`, `npm run test:collaboration`; регрессии редактора — `node --test test/table.e2e.ts test/table-safety.e2e.ts test/table-layout.e2e.ts` (с `TEST_BROWSER=webkit` — в WebKit).
 - `saturnmacos`: `./scripts/build-app.sh` (из папки `saturnmacos`), установщик — `./scripts/build-dmg.sh`, выпуск — `VERSION=x.y.z NOTES="…" ./scripts/release.sh`. Для отладки рендера: `swift build && .build/debug/Saturn --snapshot /tmp/snap`.
 - `saturnwin`: `npm test`, смоук — `node scripts/smoke.js`, установщик — `npm run dist` (собирается и на macOS).
-- `saturnweb` и `saturnsite`: сборки нет; веб локально поднимается вместе с сервером: `cd saturnadmin && WEB_DIR=../saturnweb ADMIN_EMAILS=dev@saturn.test DATA_DIR=data-dev npm run dev` → http://localhost:8787/app/.
+- `saturnweb` и `saturnsite`: сборки нет; веб локально поднимается вместе с сервером: `cd saturnadmin && WEB_DIR=../saturnweb ADMIN_EMAILS=dev@saturn.test ADMIN_PASSWORD=dev-password DATA_DIR=data-dev npm run dev` → http://localhost:8787/app/.
 
 # Связанные копии кода
 
@@ -48,7 +48,7 @@ Push в `main` запускает workflow по изменённым папка�
 - `saturnmacos.yml` — тесты, сборка и подпись DMG, публикация архива и ленты обновлений `appcast.xml`.
 - `saturnwin.yml` — тесты, установщик, выкладка `latest.yml` и `Saturn-Setup.exe` на сервер.
 
-Push сам по себе не доставка: изменения доедут после зелёного workflow. Боевой сервер — `https://139-100-236-186.sslip.io` (админка `/admin`, веб `/app/`).
+Push сам по себе не доставка: изменения доедут после зелёного workflow. Адрес боевого сервера — переменная репозитория `SATURN_SERVER` (админка `/admin`, веб `/app/`).
 
 # Соглашения
 

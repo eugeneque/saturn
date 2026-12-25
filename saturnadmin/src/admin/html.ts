@@ -1,5 +1,5 @@
 import { config } from '../config.ts';
-import { BETA_STATUSES, PLANS, type PlanStatus } from '../store.ts';
+import { PLANS, type PlanStatus } from '../store.ts';
 
 /** Уже готовый HTML — вставляется как есть. Всё остальное в шаблоне экранируется. */
 export class Safe {
@@ -50,8 +50,6 @@ export function planText(p: PlanStatus | null) {
 }
 
 export const planChip = (p: PlanStatus | null) => html`<span class="chip ${p ? 'chip-accent' : ''}">${planText(p)}</span>`;
-export const betaChip = (status: string | null | undefined) =>
-    status ? html`<span class="chip chip-${status}">${BETA_STATUSES[status] ?? status}</span>` : html`<span class="muted">—</span>`;
 
 const PLATFORM_NAMES: Record<string, string> = { macos: 'macOS', ios: 'iOS', android: 'Android', windows: 'Windows', web: 'Веб' };
 export const platformName = (p: string) => PLATFORM_NAMES[p] ?? (p || '—');
@@ -65,12 +63,12 @@ export function durationOptions(selected: number | 'forever') {
 
 // ── Каркас страницы ───────────────────────────────────────────────
 
-export interface AdminView { email: string; csrf: string; waiting: number }
+export interface AdminView { email: string; csrf: string }
 export const csrfField = (a: AdminView) => html`<input type="hidden" name="_csrf" value="${a.csrf}">`;
 
 export function page(title: string, body: Safe, a?: AdminView, active = '', flash = '') {
-    const nav = (href: string, key: string, label: string, badge?: number) =>
-        html`<a href="${href}" class="${active === key ? 'active' : ''}">${label}${badge ? html`<span class="badge">${badge}</span>` : ''}</a>`;
+    const nav = (href: string, key: string, label: string) =>
+        html`<a href="${href}" class="${active === key ? 'active' : ''}">${label}</a>`;
     return html`<!doctype html>
 <html lang="ru">
 <head>
@@ -85,7 +83,7 @@ export function page(title: string, body: Safe, a?: AdminView, active = '', flas
 ${a
         ? html`<header class="top">
   <a class="brand" href="/admin"><span class="dot"></span>Artifact Admin</a>
-  <nav>${nav('/admin/requests', 'requests', 'Заявки', a.waiting)}${nav('/admin/users', 'users', 'Пользователи')}${nav('/admin/audit', 'audit', 'Журнал')}${nav('/admin/db', 'db', 'База данных')}</nav>
+  <nav>${nav('/admin/users', 'users', 'Пользователи')}${nav('/admin/audit', 'audit', 'Журнал')}${nav('/admin/db', 'db', 'База данных')}</nav>
   <form method="post" action="/admin/logout" class="who">${csrfField(a)}<span class="muted">${a.email}</span><button class="link">Выйти</button></form>
 </header>`
         : ''}

@@ -10,7 +10,6 @@ import { chromium, webkit, expect } from '@playwright/test';
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'saturn-ds-'));
 process.env.WEB_DIR = resolve('../saturnweb');
-delete process.env.SMTP_URL;
 const { createApp } = await import('../src/app.ts');
 const { run } = await import('../src/db.ts');
 const { createSession } = await import('../src/auth.ts');
@@ -23,7 +22,6 @@ test('витрина дизайн-системы: компоненты BoardUI �
   const browser = await engine.launch();
   try {
     run('INSERT INTO users(id, email, created_at, onboarded_at) VALUES(?, ?, ?, ?)', 'ds', 'ds@test.local', Date.now(), Date.now());
-    run("INSERT INTO beta_requests(user_id, status, created_at) VALUES(?, 'approved', ?)", 'ds', Date.now());
     const token = createSession('app', 'ds', '', 'web');
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
     const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));

@@ -26,6 +26,145 @@
     }
   ],
   "paths": {
+    "/v1/auth/login": {
+      "post": {
+        "tags": [
+          "Вход и профиль"
+        ],
+        "summary": "Войти по логину и паролю",
+        "description": "Проверяет LDAP, а если он не настроен — пароль, заданный в админке. Аккаунт из каталога создаётся при первом входе. Лимит за 10 минут: 30 запросов с IP и 10 на один логин.",
+        "operationId": "post_auth_login",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Успех",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "token": {
+                          "type": "string",
+                          "description": "Токен сеанса для заголовка Authorization: Bearer"
+                        }
+                      },
+                      "required": [
+                        "token"
+                      ]
+                    },
+                    {
+                      "$ref": "#/components/schemas/Me"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Неверный запрос",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Неверный логин или пароль (bad_credentials)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Аккаунт заблокирован (blocked) или в каталоге нет почты (ldap_no_email)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Не найдено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Слишком много попыток",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "LDAP недоступен (ldap_unavailable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "login": {
+                    "type": "string",
+                    "description": "Почта или логин в каталоге"
+                  },
+                  "password": {
+                    "type": "string",
+                    "description": "Пароль",
+                    "format": "password"
+                  },
+                  "device": {
+                    "type": "string",
+                    "description": "Название устройства"
+                  },
+                  "platform": {
+                    "type": "string",
+                    "description": "macos, ios, android, web, windows"
+                  },
+                  "appVersion": {
+                    "type": "string"
+                  },
+                  "osVersion": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "login",
+                  "password"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/auth/logout": {
       "post": {
         "tags": [
@@ -89,437 +228,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/auth/poll": {
-      "post": {
-        "tags": [
-          "Вход и профиль"
-        ],
-        "summary": "Шаг 2а: проверить, нажата ли кнопка в письме",
-        "operationId": "post_auth_poll",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Успех",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "pending": {
-                          "const": true
-                        }
-                      },
-                      "required": [
-                        "pending"
-                      ]
-                    },
-                    {
-                      "allOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "token": {
-                              "type": "string",
-                              "description": "Токен сеанса для заголовка Authorization: Bearer"
-                            }
-                          },
-                          "required": [
-                            "token"
-                          ]
-                        },
-                        {
-                          "$ref": "#/components/schemas/Me"
-                        }
-                      ]
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Неверный запрос",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Нет прав",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Не найдено",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "security": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "poll": {
-                    "type": "string",
-                    "description": "Секрет из /v1/auth/request"
-                  },
-                  "device": {
-                    "type": "string"
-                  },
-                  "platform": {
-                    "type": "string"
-                  },
-                  "appVersion": {
-                    "type": "string"
-                  },
-                  "osVersion": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "poll"
-                ]
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/auth/request": {
-      "post": {
-        "tags": [
-          "Вход и профиль"
-        ],
-        "summary": "Шаг 1 входа: отправить письмо со ссылкой и кодом",
-        "description": "Лимит: 10 запросов за 10 минут с IP. В ответе `poll` — секрет, с которым клиент ждёт нажатия кнопки в письме (шаг 2а).",
-        "operationId": "post_auth_request",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Успех",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ok": {
-                      "type": "boolean"
-                    },
-                    "poll": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Неверный запрос",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Нет прав",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Не найдено",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Слишком много запросов",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "security": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "email": {
-                    "type": "string",
-                    "description": "Почта",
-                    "format": "email"
-                  },
-                  "device": {
-                    "type": "string",
-                    "description": "Название устройства"
-                  },
-                  "platform": {
-                    "type": "string",
-                    "description": "macos, ios, android, web, windows"
-                  }
-                },
-                "required": [
-                  "email"
-                ]
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/auth/verify": {
-      "post": {
-        "tags": [
-          "Вход и профиль"
-        ],
-        "summary": "Шаг 2б: войти по коду из письма",
-        "operationId": "post_auth_verify",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Успех",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "token": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "token"
-                      ]
-                    },
-                    {
-                      "$ref": "#/components/schemas/Me"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Неверный запрос",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Нет прав",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Не найдено",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Слишком много попыток",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "security": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "email": {
-                    "type": "string",
-                    "format": "email"
-                  },
-                  "code": {
-                    "type": "string",
-                    "description": "Код из письма"
-                  },
-                  "device": {
-                    "type": "string"
-                  },
-                  "platform": {
-                    "type": "string"
-                  },
-                  "appVersion": {
-                    "type": "string"
-                  },
-                  "osVersion": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "email",
-                  "code"
-                ]
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/beta/apply": {
-      "post": {
-        "tags": [
-          "Вход и профиль"
-        ],
-        "summary": "Заявка на участие в бете",
-        "description": "С токеном — из приложения. Без токена — анкета с сайта (нужно `consent`). Лимит: 5 в час с IP. Поле `website` — ловушка для ботов, его оставлять пустым.",
-        "operationId": "post_beta_apply",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Успех",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ok": {
-                      "type": "boolean"
-                    },
-                    "status": {
-                      "type": "string",
-                      "description": "Только при вызове с токеном"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Неверный запрос",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Нет прав",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Не найдено",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "security": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "email": {
-                    "type": "string",
-                    "format": "email"
-                  },
-                  "name": {
-                    "type": "string"
-                  },
-                  "occupation": {
-                    "type": "string"
-                  },
-                  "comment": {
-                    "type": "string"
-                  },
-                  "contact": {
-                    "type": "string"
-                  },
-                  "platform": {
-                    "type": "string"
-                  },
-                  "consent": {
-                    "type": "boolean",
-                    "description": "Согласие на обработку данных"
-                  },
-                  "website": {
-                    "type": "string",
-                    "description": "Ловушка для ботов"
-                  }
                 }
               }
             }
@@ -833,7 +541,7 @@
         "tags": [
           "Вход и профиль"
         ],
-        "summary": "Профиль, статус беты, план и свежая лицензия",
+        "summary": "Профиль, план и свежая лицензия",
         "description": "Клиенты вызывают раз в день и при старте.",
         "operationId": "get_me",
         "parameters": [],
@@ -1193,6 +901,16 @@
           },
           "429": {
             "description": "Слишком много запросов",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "invalid_client: клиент не найден, отозван, истёк или секрет неверен",
             "content": {
               "application/json": {
                 "schema": {
@@ -4983,102 +4701,6 @@
                 },
                 "required": [
                   "action"
-                ]
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/w/join/{token}/register": {
-      "post": {
-        "tags": [
-          "Пространства и приглашения"
-        ],
-        "summary": "Зарегистрироваться по приглашению",
-        "description": "Лимит: 10 за 10 минут с IP. Дальше вход обычным письмом с кодом.",
-        "operationId": "post_w_join_token_register",
-        "parameters": [
-          {
-            "name": "token",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Успех",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ok": {
-                      "type": "boolean"
-                    },
-                    "existing": {
-                      "type": "boolean"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Неверный запрос",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Нет прав",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Не найдено",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "security": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "email": {
-                    "type": "string",
-                    "format": "email"
-                  },
-                  "name": {
-                    "type": "string"
-                  },
-                  "consent": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "email"
                 ]
               }
             }
@@ -12314,9 +11936,8 @@
             "$ref": "#/components/schemas/User"
           },
           "beta": {
-            "type": "object",
-            "properties": {},
-            "description": "Статус доступа к бете"
+            "type": "string",
+            "description": "Всегда approved — поле оставлено для совместимости приложений"
           },
           "plan": {
             "type": "object",

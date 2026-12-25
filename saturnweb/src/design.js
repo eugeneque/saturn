@@ -51,7 +51,7 @@ export function DesignView() {
         <label><span class="ds-label">Дата</span><input class="input" type="date" /></label>
         <label class="dz-wide"><span class="ds-label">Описание</span><textarea class="textarea" rows="3" placeholder="Пара предложений…"></textarea></label>
         <div class="dz-wide"><${DS.TokenInput} label="Стандарты" value=${tokens} onChange=${setTokens} suggestions=${['IEC 62052-11', 'ГОСТ 31819.21', 'СТО 34.01']} /></div>
-        <div><span class="ds-label">Код из письма</span><${DS.InputOTP} value=${otp} onChange=${setOtp} onComplete=${() => toast('Код введён')} /></div>
+        <div><span class="ds-label">Код</span><${DS.InputOTP} value=${otp} onChange=${setOtp} onComplete=${() => toast('Код введён')} /></div>
       </div>
     <//>
 

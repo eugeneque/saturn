@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Карточка аккаунта на странице Pro: кто вошёл, подписка, бета. Вход — на экране `GateView`, до приложения.
+/// Карточка аккаунта на странице Pro: кто вошёл и подписка. Вход — на экране `GateView`, до приложения.
 struct AccountPanel: View {
     @EnvironmentObject var account: AccountCenter
     @EnvironmentObject var profiles: ProfileStore
@@ -22,15 +22,6 @@ struct AccountPanel: View {
                 Spacer()
                 Button("Обновить") { Task { await account.refresh() } }.buttonStyle(QuietButtonStyle())
                 Button("Выйти") { Task { await account.signOut() } }.buttonStyle(QuietButtonStyle())
-            }
-            Rectangle().fill(Theme.line).frame(height: 1)
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "checkmark.seal").font(.system(size: 15)).frame(width: 32, height: 32).background(Circle().fill(Theme.bg))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Вы в бете").font(Theme.text(14, weight: .medium))
-                    Text("Спасибо, что тестируете Artifact. Ошибки и идеи — в ответ на любое наше письмо.")
-                        .font(Theme.text(12.5)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-                }
             }
             if let error = account.error {
                 Text(error).font(Theme.text(12.5)).foregroundStyle(.red)

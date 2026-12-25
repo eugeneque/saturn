@@ -9,7 +9,6 @@ const { savePage } = await import('../../src/workspace.ts');
 const users = ['native-a', 'native-b'];
 const tokens = users.map(id => {
     run('INSERT INTO users(id, email, created_at, onboarded_at) VALUES(?, ?, ?, ?)', id, `${id}@test.local`, Date.now(), Date.now());
-    run("INSERT INTO beta_requests(user_id, status, created_at) VALUES(?, 'approved', ?)", id, Date.now());
     return createSession('app', id, '', 'macos');
 });
 run("INSERT INTO w_records(user_id, kind, id, data, sort, updated_at) VALUES(?, 'space', 'native-team', ?, 0, ?)", users[0], JSON.stringify({name:'Native team'}), Date.now());

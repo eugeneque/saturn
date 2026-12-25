@@ -116,16 +116,14 @@ enum Changelog {
         Release(
             version: "0.2.1",
             date: "2026-10-28",
-            title: "Вход одной кнопкой и автообновление",
+            title: "Автообновление",
             lead: [
-                "Чтобы войти, больше не нужно копировать код: нажмите кнопку в письме, и Artifact откроется уже с аккаунтом. Код остался запасным путём.",
                 "Artifact сам узнаёт о новых версиях, проверяет их подпись и ставит — тестерам больше не нужно скачивать установщик заново.",
             ],
-            cover: ["envelope.open", "checkmark.seal", "arrow.triangle.2.circlepath"],
+            cover: ["checkmark.seal", "arrow.triangle.2.circlepath"],
             palette: [0x23395B, 0x5BC0EB, 0xF4D35E, 0xEE964B, 0xF95738],
             highlights: [
-                Highlight(symbol: "envelope.open.fill", title: "Вход кнопкой в письме", tint: 0x3B82F6, size: .wide),
-                Highlight(symbol: "arrow.triangle.2.circlepath", title: "Автообновление", detail: "Через Sparkle", tint: 0x10B981),
+                Highlight(symbol: "arrow.triangle.2.circlepath", title: "Автообновление", detail: "Через Sparkle", tint: 0x10B981, size: .wide),
                 Highlight(symbol: "checkmark.seal.fill", title: "Подписанные версии", tint: 0x8B5CF6),
             ]
         ),

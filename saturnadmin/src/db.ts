@@ -24,19 +24,6 @@ CREATE TABLE IF NOT EXISTS users (
     blocked      INTEGER NOT NULL DEFAULT 0
 );
 
--- Одна заявка на пользователя: waiting → approved | rejected.
-CREATE TABLE IF NOT EXISTS beta_requests (
-    id         INTEGER PRIMARY KEY,
-    user_id    TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
-    status     TEXT NOT NULL DEFAULT 'waiting',
-    source     TEXT NOT NULL DEFAULT '',
-    platform   TEXT NOT NULL DEFAULT '',
-    comment    TEXT NOT NULL DEFAULT '',
-    created_at INTEGER NOT NULL,
-    decided_at INTEGER,
-    decided_by TEXT
-);
-
 -- Подписка — набор периодов. ends_at NULL — бессрочно. Продление — новый период с конца предыдущего.
 CREATE TABLE IF NOT EXISTS entitlements (
     id         INTEGER PRIMARY KEY,
@@ -53,26 +40,11 @@ CREATE TABLE IF NOT EXISTS entitlements (
 );
 CREATE INDEX IF NOT EXISTS entitlements_user ON entitlements(user_id);
 
-CREATE TABLE IF NOT EXISTS login_codes (
-    email      TEXT NOT NULL,
-    purpose    TEXT NOT NULL,
-    code_hash  TEXT NOT NULL,
-    expires_at INTEGER NOT NULL,
-    attempts   INTEGER NOT NULL DEFAULT 0,
-    sent_at    INTEGER NOT NULL,
-    PRIMARY KEY (email, purpose)
-);
-
--- Вход кнопкой в письме: ссылка уходит на почту, секрет опроса остаётся у приложения. Храним только хэши.
-CREATE TABLE IF NOT EXISTS login_links (
-    link_hash   TEXT PRIMARY KEY,
-    poll_hash   TEXT NOT NULL UNIQUE,
-    email       TEXT NOT NULL,
-    device      TEXT NOT NULL DEFAULT '',
-    platform    TEXT NOT NULL DEFAULT '',
-    created_at  INTEGER NOT NULL,
-    expires_at  INTEGER NOT NULL,
-    approved_at INTEGER
+-- Пароли пользователей, заведённых в админке (когда LDAP не настроен). Отдельно от users, чтобы хэш не попадал в выборки.
+CREATE TABLE IF NOT EXISTS user_passwords (
+    user_id    TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    hash       TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
 );
 
 -- kind = app (subject — users.id) или admin (subject — почта админа). Хранится только хэш токена.
@@ -108,10 +80,6 @@ export function addColumn(table: string, column: string, def: string) {
 // Профиль, который человек заполняет при первом входе в приложение.
 addColumn('users', 'nickname', "TEXT NOT NULL DEFAULT ''");
 addColumn('users', 'onboarded_at', 'INTEGER');
-// Анкета с сайта: чем занимается, как связаться, согласие на обработку данных.
-addColumn('beta_requests', 'occupation', "TEXT NOT NULL DEFAULT ''");
-addColumn('beta_requests', 'contact', "TEXT NOT NULL DEFAULT ''");
-addColumn('beta_requests', 'consent_at', 'INTEGER');
 db.exec("CREATE UNIQUE INDEX IF NOT EXISTS users_nickname ON users(nickname) WHERE nickname != ''");
 
 export const one = <T>(sql: string, ...params: SQLInputValue[]) => db.prepare(sql).get(...params) as T | undefined;
@@ -129,3 +97,27 @@ export function tx<T>(fn: () => T): T {
         throw e;
     }
 }
+
+/**
+ * Переход со входа по письму (коды и ссылки) на LDAP и пароли — один раз, пока в базе есть таблица кодов.
+ * Все прежние сеансы завершаются. Среди них были и сеансы ожидания: их владельцев в бету не пускали,
+ * а проверки беты больше нет — по той же причине гасим токены тех, чью заявку не одобрили.
+ * Таблица заявок (beta_requests) остаётся как архив, сервер её больше не читает.
+ */
+export function dropMailLogin() {
+    const has = (table: string) => one("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", table) !== undefined;
+    if (!has('login_codes')) return;
+    tx(() => {
+        run('DELETE FROM sessions');
+        if (has('beta_requests')) {
+            const denied = all<{ id: string; email: string }>(
+                "SELECT id, email FROM users WHERE id NOT IN (SELECT user_id FROM beta_requests WHERE status = 'approved')")
+                .filter((u) => !config.adminEmails.includes(u.email));
+            for (const table of ['w_mcp_tokens', 'w_service_tokens', 'w_oauth_clients'].filter(has)) {
+                for (const u of denied) run(`DELETE FROM ${table} WHERE user_id = ?`, u.id);
+            }
+        }
+        db.exec('DROP TABLE login_codes; DROP TABLE IF EXISTS login_links');
+    });
+}
+dropMailLogin();
