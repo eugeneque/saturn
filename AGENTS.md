@@ -44,11 +44,11 @@
 
 Push в `main` запускает workflow по изменённым папкам (`.github/workflows/`):
 
-- `saturnadmin.yml` — `npm run check` + `npm test`, затем rsync на VPS и `docker compose up -d --build`; job красный, если `/healthz` не ответил.
-- `saturnmacos.yml` — тесты, сборка и подпись DMG, публикация архива и ленты обновлений `appcast.xml`.
-- `saturnwin.yml` — тесты, установщик, выкладка `latest.yml` и `Saturn-Setup.exe` на сервер.
+- `saturnadmin.yml` — `npm run check` + `npm test`. На сервер не выкладывает: корпоративный сервер забирает `main` сам (`update.sh`, см. `saturnadmin/deploy/CORPORATE.md`); выкладка на отдельный сервер с Docker — только вручную.
+- `saturnmacos.yml` — тесты; если задана переменная репозитория `SATURN_SERVER` — сборка и подпись DMG, публикация архива и ленты обновлений `appcast.xml`.
+- `saturnwin.yml` — тесты; если задана `SATURN_SERVER` — установщик, выкладка `latest.yml` и `Saturn-Setup.exe` на сервер.
 
-Push сам по себе не доставка: изменения доедут после зелёного workflow. Адрес боевого сервера — переменная репозитория `SATURN_SERVER` (админка `/admin`, веб `/app/`).
+Push сам по себе не доставка: на сервере изменения появятся после `update.sh` (вручную, из админки или ночью; админка `/admin`, веб `/app/`).
 
 # Соглашения
 

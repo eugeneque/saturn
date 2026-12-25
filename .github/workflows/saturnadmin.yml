@@ -1,4 +1,5 @@
-# Сервер аккаунтов, лендинг и веб-версия: тесты на каждый push/PR, выкладка на сервер — после push в main.
+# Сервер аккаунтов, лендинг и веб-версия: тесты на каждый push/PR.
+# Корпоративный сервер забирает main сам (update.sh). Job deploy — для отдельного сервера с Docker, только вручную: Run workflow.
 # Секреты репозитория: DEPLOY_HOST, DEPLOY_SSH_KEY (приватный ключ пользователя deploy), DEPLOY_KNOWN_HOSTS.
 # Сервер готовится один раз скриптом saturnadmin/deploy/setup-server.sh: он же показывает значения секретов.
 name: saturnadmin
@@ -6,9 +7,9 @@ name: saturnadmin
 on:
   push:
     branches: [main]
-    paths: ['saturnadmin/**', 'saturnsite/**', 'saturnweb/**', '.github/workflows/saturnadmin.yml']
+    paths: ['saturnadmin/**', 'saturnsite/**', 'saturnweb/**', 'install.sh', 'update.sh', '.github/workflows/saturnadmin.yml']
   pull_request:
-    paths: ['saturnadmin/**', 'saturnsite/**', 'saturnweb/**', '.github/workflows/saturnadmin.yml']
+    paths: ['saturnadmin/**', 'saturnsite/**', 'saturnweb/**', 'install.sh', 'update.sh', '.github/workflows/saturnadmin.yml']
   workflow_dispatch:
 
 defaults:
@@ -26,6 +27,7 @@ jobs:
           cache: npm
           cache-dependency-path: saturnadmin/package-lock.json
       - run: npm ci
+      - run: bash -n ../install.sh ../update.sh
       - run: npm run check
       - run: npm test
       - run: npx playwright install --with-deps chromium
@@ -36,7 +38,7 @@ jobs:
 
   deploy:
     needs: test
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     concurrency: { group: deploy-saturnadmin, cancel-in-progress: false }
     steps:

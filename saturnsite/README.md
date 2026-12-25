@@ -17,7 +17,7 @@ python3 -m http.server 8790 -d saturnsite
 
 ## На сервере
 
-Сайт раздаёт тот же Caddy, что и API (`saturnadmin/deploy/Caddyfile`): `/` — эта папка, `/v1/*` и `/admin` — saturnadmin,
-`/download/*` — установщики из `/opt/saturn/downloads`. Выкладывается тем же workflow, что и сервер, при изменениях в `saturnsite/`.
+Сайт раздаёт тот же nginx, что и API (`install.sh`): `/` — эта папка, `/v1/*` и `/admin` — saturnadmin,
+`/download/*` — установщики из `/var/www/artifact/download`. Обновляется вместе с сервером (`update.sh`).
 
 Перед публичным запуском впишите реквизиты оператора персональных данных в `privacy.html`.

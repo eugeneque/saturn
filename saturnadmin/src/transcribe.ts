@@ -36,7 +36,7 @@ import { record, records, secret, ws } from './workspace.ts';
  * без эха микрофона и поддакиваний внутри чужой речи.
  *
  * Программы и модели: WHISPER_CLI, FFMPEG, SHERPA_DIARIZE, WHISPER_MODEL и WHISPER_VAD — иначе модели скачиваются
- * в DATA_DIR/models при запуске сервера и сверяются по sha256.
+ * в DATA_DIR/models при запуске сервера и сверяются по sha256. LOCAL_TRANSCRIBE=0 — не скачивать: только облако.
  */
 
 const env = process.env;
@@ -86,6 +86,10 @@ async function fetchModel(file: { name: string; url: string; sha256: string }, p
 
 /** Модели — один раз на сервер; при ошибке следующий запрос попробует снова. */
 export function prepareModels() {
+    if (env.LOCAL_TRANSCRIBE === '0') {
+        prepareError = 'расшифровка на самом сервере выключена (LOCAL_TRANSCRIBE=0), подключите RouterAI';
+        return Promise.resolve();
+    }
     preparing ??= (async () => {
         try {
             if (!env.WHISPER_MODEL) await fetchModel(FILES.model, modelPath);
@@ -310,7 +314,7 @@ async function voices(job: Job, t: Track, units: Unit[], chunks: number): Promis
 
 async function viaLocal(job: Job, tracks: Track[], tmp: string): Promise<TrackUnits[]> {
     await prepareModels();
-    if (!existsSync(modelPath) || !existsSync(vadPath)) throw new Error(prepareError ? `Модель Whisper не скачалась: ${prepareError}` : 'Модель Whisper ещё загружается на сервер');
+    if (!existsSync(modelPath) || !existsSync(vadPath)) throw new Error(prepareError ? `Whisper недоступен: ${prepareError}` : 'Модель Whisper ещё загружается на сервер');
     const total = tracks.reduce((s, t) => s + t.duration, 0) || 1;
     let before = 0;
     const out: TrackUnits[] = [];

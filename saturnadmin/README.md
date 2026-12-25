@@ -55,12 +55,16 @@ ADMIN_EMAILS=you@example.com ADMIN_PASSWORD=dev-password npm run dev
 
 ## Развёртывание
 
-Адрес боевого сервера — переменная репозитория `SATURN_SERVER` (GitHub → Settings → Secrets and variables → Actions → Variables).
+Боевой сервер — корпоративный, общий с другими проектами: ставится `install.sh`, обновляется `update.sh` из корня репозитория.
+Подробно — [`deploy/CORPORATE.md`](deploy/CORPORATE.md).
 
-Выкладка автоматическая: push в `main` с изменениями в `saturnadmin/` → GitHub Actions
+### Отдельный сервер с Docker
+
+Запасной вариант. Адрес — переменная репозитория `SATURN_SERVER` (GitHub → Settings → Secrets and variables → Actions → Variables).
+
+Выкладка — вручную: Actions → saturnadmin → Run workflow. GitHub Actions
 ([`.github/workflows/saturnadmin.yml`](../.github/workflows/saturnadmin.yml)) гоняет `npm run check` и `npm test`,
 затем rsync'ом кладёт код в `/opt/saturn/app` и делает `docker compose up -d --build`. Если `/healthz` не ответил — job красный.
-Запустить вручную: Actions → saturnadmin → Run workflow.
 
 На сервере:
 
@@ -85,9 +89,9 @@ scp saturnmacos/build/Artifact.dmg deploy@<домен>:/opt/saturn/downloads/Sat
 ssh deploy@<домен> 'cd /opt/saturn/app/deploy && docker compose logs -f saturnadmin'
 ```
 
-### Новый сервер
+#### Подготовить такой сервер
 
-Только для отдельного сервера: скрипт занимает порты 80 и 443 и включает ufw. Если порты заняты другим сайтом, он остановится.
+Скрипт занимает порты 80 и 443 и включает ufw. Если порты заняты другим сайтом, он остановится.
 
 1. Скопировать на него [`deploy/setup-server.sh`](deploy/setup-server.sh) и запустить (Docker, пользователь `deploy`, ufw):
    `sudo bash setup-server.sh new <домен> <почты админов>`.

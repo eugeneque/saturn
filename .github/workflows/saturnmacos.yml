@@ -1,3 +1,4 @@
+# Сборка и тесты — на каждый push в main; выпуск — только когда задана переменная репозитория SATURN_SERVER.
 name: saturnmacos
 on:
   push:
@@ -20,10 +21,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Адрес сервера
+        if: vars.SATURN_SERVER != ''
         env:
           SATURN_SERVER: ${{ vars.SATURN_SERVER }}
         run: '[[ "$SATURN_SERVER" =~ ^https://[^/]+$ ]] || { echo "::error::Задайте переменную репозитория SATURN_SERVER: https://домен, без / на конце"; exit 1; }'
       - name: Verify release credentials
+        if: vars.SATURN_SERVER != ''
         env:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
           MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
@@ -45,6 +48,7 @@ jobs:
           python3 -m unittest discover -s scripts/tests -v
           bash -n scripts/build-app.sh scripts/release.sh
       - name: Signing and deployment credentials
+        if: vars.SATURN_SERVER != ''
         env:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
           MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
@@ -72,6 +76,7 @@ jobs:
           printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_ed25519
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
       - name: Build, sign, publish and verify public download
+        if: vars.SATURN_SERVER != ''
         env:
           SATURN_SERVER: ${{ vars.SATURN_SERVER }}
           DEPLOY_HOST: deploy@${{ secrets.DEPLOY_HOST }}
@@ -79,7 +84,7 @@ jobs:
           NOTES: 'Обновление Artifact из main: ${{ github.sha }}'
         run: ./scripts/release.sh
       - name: Remove credentials
-        if: always()
+        if: always() && vars.SATURN_SERVER != ''
         run: |
           security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
           rm -f "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/sparkle-key" ~/.ssh/id_ed25519

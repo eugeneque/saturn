@@ -3,6 +3,7 @@ import { extname, join, normalize } from 'node:path';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { admin, sendHtml } from './admin/routes.ts';
 import './admin/database.ts';
+import './admin/update.ts';
 import { html, page } from './admin/html.ts';
 import { api } from './api.ts';
 import { config } from './config.ts';

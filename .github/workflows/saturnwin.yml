@@ -1,3 +1,4 @@
+# Тесты — на каждый push в main; установщик и публикация — только когда задана переменная репозитория SATURN_SERVER.
 name: saturnwin
 on:
   push:
@@ -21,10 +22,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Адрес сервера
+        if: vars.SATURN_SERVER != ''
         env:
           SATURN_SERVER: ${{ vars.SATURN_SERVER }}
         run: '[[ "$SATURN_SERVER" =~ ^https://[^/]+$ ]] || { echo "::error::Задайте переменную репозитория SATURN_SERVER: https://домен, без / на конце"; exit 1; }'
       - name: Verify deployment credentials
+        if: vars.SATURN_SERVER != ''
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
         run: '[ -n "$DEPLOY_SSH_KEY" ] || { echo "::error::Missing repository secret: DEPLOY_SSH_KEY"; exit 1; }'
@@ -37,15 +40,18 @@ jobs:
       - run: npm test
       # Номер сборки растёт с каждым запуском: electron-updater обновляет только на более новую версию.
       - name: Version
+        if: vars.SATURN_SERVER != ''
         run: npm version --no-git-tag-version "0.1.${{ github.run_number }}"
       # Адрес вшивается в приложение (package.json → src/config.js) и в ленту обновлений (electron-builder.yml).
       - name: Build installer
+        if: vars.SATURN_SERVER != ''
         env:
           SATURN_SERVER: ${{ vars.SATURN_SERVER }}
         run: |
           npm pkg set saturnServer="$SATURN_SERVER"
           npm run dist
       - uses: actions/upload-artifact@v4
+        if: vars.SATURN_SERVER != ''
         with:
           name: saturnwin-dist
           path: |
@@ -57,6 +63,7 @@ jobs:
   # Публикация на Linux: на Windows-раннере Git Bash не может выставить права на ~/.ssh.
   publish:
     needs: release
+    if: vars.SATURN_SERVER != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

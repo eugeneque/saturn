@@ -42,7 +42,7 @@ cd saturnadmin && WEB_DIR=../saturnweb ADMIN_EMAILS=dev@saturn.test ADMIN_PASSWO
 ```
 
 Откройте http://localhost:8787/app/ — вход: `dev@saturn.test` / `dev-password`. На боевом сервере `/app/` отдаёт
-Caddy из `/opt/saturn/web` (копия этой папки при каждом деплое, см. `.github/workflows/saturnadmin.yml`).
+nginx из `/var/www/artifact/app` (копия этой папки при каждом обновлении, см. `install.sh`).
 
 ## Что где
 

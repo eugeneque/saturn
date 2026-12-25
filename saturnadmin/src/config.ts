@@ -44,10 +44,12 @@ export const config = {
     /** Сколько дней приложение может работать без сети на одном токене подписки. */
     licenseDays: Number(env.LICENSE_DAYS ?? 14),
     timeZone: env.DISPLAY_TZ ?? 'Europe/Moscow',
-    /** Папка saturnweb для разработки: сервер сам отдаёт /app/. На боевом сервере веб-версию отдаёт Caddy. */
+    /** Папка saturnweb для разработки: сервер сам отдаёт /app/. На боевом сервере веб-версию отдаёт nginx или Caddy. */
     /** FILES_SIGNED=1: /v1/f/{id} отдаёт файл только с Bearer-токеном, у которого есть доступ, или по подписанной ссылке с сроком. */
     signedFiles: env.FILES_SIGNED === '1',
     webDir: env.WEB_DIR ? resolve(env.WEB_DIR) : '',
+    /** Состояние обновлений с GitHub (update.sh). Задаёт install.sh; пусто — страницы «Обновление» в админке нет. */
+    updateStateDir: env.UPDATE_STATE_DIR ?? '',
     /** Ключ Brave Search API для веб-поиска Миры. Без него — DuckDuckGo, а если тот не ответил — Википедия. */
     braveSearchKey: env.BRAVE_SEARCH_KEY ?? '',
 };

@@ -173,7 +173,7 @@ export function occurrences(text, from, to) {
   for (const e of events) {
     const start = stamp(first(e, 'DTSTART'));
     if (!start || first(e, 'STATUS')?.value.toUpperCase() === 'CANCELLED') continue;
-    const uid = first(e, 'UID')?.value || crypto.randomUUID();
+    const uid = first(e, 'UID')?.value || (crypto.randomUUID?.() ?? `${start.date.getTime()}-${out.length}`); // без HTTPS randomUUID нет
     const end = stamp(first(e, 'DTEND'));
     const dur = end ? end.date - start.date : first(e, 'DURATION') ? duration(first(e, 'DURATION').value) ?? 0 : start.allDay ? DAY : 0;
     const title = unescape(first(e, 'SUMMARY')?.value || '');

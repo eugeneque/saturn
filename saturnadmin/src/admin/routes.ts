@@ -326,6 +326,7 @@ const ACTIONS: Record<string, string> = {
     'user.code': 'Выдан код входа вручную',
     'user.block': 'Заблокирован',
     'user.unblock': 'Разблокирован',
+    'server.update': 'Запущено обновление сервера',
     'db.insert': 'Добавлена строка в базу',
     'db.update': 'Изменена строка в базе',
     'db.delete': 'Удалена строка из базы',
