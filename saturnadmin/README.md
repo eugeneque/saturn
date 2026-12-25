@@ -87,6 +87,8 @@ ssh deploy@<домен> 'cd /opt/saturn/app/deploy && docker compose logs -f sat
 
 ### Новый сервер
 
+Только для отдельного сервера: скрипт занимает порты 80 и 443 и включает ufw. Если порты заняты другим сайтом, он остановится.
+
 1. Скопировать на него [`deploy/setup-server.sh`](deploy/setup-server.sh) и запустить (Docker, пользователь `deploy`, ufw):
    `sudo bash setup-server.sh new <домен> <почты админов>`.
 2. Вписать в GitHub то, что скрипт показал в конце: переменную `SATURN_SERVER` и секреты `DEPLOY_HOST`, `DEPLOY_SSH_KEY`,
